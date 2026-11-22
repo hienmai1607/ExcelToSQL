@@ -51,7 +51,7 @@ Prettier 3.10.1 (pinned) formats `src/` and `tests/` at 120 columns, with single
 - **Every page has an address**, `/workbench/<page>`. Switching pages updates it, and Back/Forward switch pages. The existing unsaved-changes guard (`bridge:navigate`) can still refuse to leave, in which case the address is restored.
 - **Only pages the user can open are accepted.** The address check uses the same list as the navigation (`navigationGroups` / `navigablePage`). Any other page in the address falls back to the user's own page.
 - **`/workbench/opportunities/<number>`** opens that Opportunity's details. Opening or closing details updates the address, so Back closes them. An unknown or inaccessible number shows a message and returns to the list.
-- **`/workbench/recipe-sheets/RCP-<id>`** opens that sheet. Sheet numbers are `RCP-` plus the zero-padded ID. Sheets opened from inside a Recipe Request keep that page's address.
+- **`/workbench/recipe-sheets/RCP-<id>`** and **`/workbench/recipe-requests/RCP-<id>`** open that sheet on the respective page. A sheet opened from a Recipe Request gets the Recipe Requests address; closing it, or pressing Back, returns to the request. Sheet numbers are `RCP-` plus the zero-padded ID.
 - **The API serves page addresses.** `WorkbenchFiles` returns `index.html` for paths without a file, so a bookmarked or refreshed address works. Missing assets with an extension still return 404.
 
 ### Recipe pricing reads (`core/npd_api.py` `all_prices`)

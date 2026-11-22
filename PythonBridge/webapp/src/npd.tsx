@@ -144,17 +144,19 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
     [focusItem, setFocusItem] = useState<number | undefined>(),
     [sheet, setSheet] = useState<number | null>(null);
   const refresh = () => setRevision(n => n + 1);
-  // On Recipe Sheets, /workbench/recipe-sheets/RCP-<id> opens that sheet (bookmark, shared link, Back/Forward)
-  // and opening or closing a sheet updates the address. The first render never rewrites the address.
+  // On Recipe Sheets and Recipe Requests, /workbench/<page>/RCP-<id> opens that sheet (bookmark, shared link,
+  // Back/Forward) and opening or closing a sheet updates the address; a sheet opened from a request keeps the
+  // Recipe Requests page. The first render never rewrites the address.
+  const sheetPage = page === 'recipe-sheets' || page === 'recipe-requests';
   const route = useRoute(),
     shownSheet = useRef<number | null | undefined>(undefined);
   useEffect(() => {
-    if (page !== 'recipe-sheets' || route.page !== 'recipe-sheets') return;
+    if (!sheetPage || route.page !== page) return;
     const wanted = sheetIdFrom(route.record);
     if (wanted !== sheet) setSheet(wanted);
   }, [page, route.page, route.record]);
   useEffect(() => {
-    if (page !== 'recipe-sheets') return;
+    if (!sheetPage) return;
     if (shownSheet.current === undefined) {
       shownSheet.current = sheet;
       return;
@@ -162,7 +164,7 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
     if (sheet === shownSheet.current) return;
     shownSheet.current = sheet;
     const record = sheet ? sheetNumber(sheet) : null;
-    if (readRoute().page === 'recipe-sheets' && readRoute().record !== record) goTo({page: 'recipe-sheets', record});
+    if (readRoute().page === page && readRoute().record !== record) goTo({page, record});
   }, [sheet]);
   useEffect(() => setSelected(null), [resource, index, applied, size]);
   useEffect(() => {
@@ -632,7 +634,8 @@ function NPDMaster({
     [values, setValues] = useState<Record<string, string>>(() =>
       Object.fromEntries(Object.keys(defaults).map(k => [k, String(row?.[k] ?? initial[k] ?? defaults[k])]))
     ),
-    [busy, setBusy] = useState(false),
+    // An existing record is reloaded on open: start disabled so nothing typed before it arrives is overwritten.
+    [busy, setBusy] = useState(!!row),
     [error, setError] = useState(''),
     [uncertain, setUncertain] = useState(false),
     [nested, setNested] = useState(false),

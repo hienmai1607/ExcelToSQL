@@ -127,6 +127,14 @@ test('a Recipe Sheet link opens the sheet and closing it updates the address', a
   await expect.poll(() => pathOf(page)).toBe('/workbench/recipe-sheets');
 });
 
+test('a sheet opened on Recipe Requests has its own address there too', async ({page}) => {
+  await setup(page, './recipe-requests/RCP-0000027820');
+  const dialog = page.getByRole('dialog', {name: 'RCP-0000027820', exact: true});
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', {name: 'Close recipe sheet', exact: true}).click();
+  await expect.poll(() => pathOf(page)).toBe('/workbench/recipe-requests');
+});
+
 test('a page the user cannot open falls back to their own page', async ({page}) => {
   await setup(page, './administrator-only-page', ['Opportunity']);
   await expect.poll(() => pathOf(page)).toBe('/workbench/opportunities');
