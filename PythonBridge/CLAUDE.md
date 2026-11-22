@@ -26,6 +26,7 @@ python -m uvicorn main:app --app-dir core --host 127.0.0.1 --port 8000
 npm.cmd ci
 npm.cmd run build          # tsc --noEmit + vite build -> webapp/dist (dist is committed)
 npm.cmd run dev            # http://127.0.0.1:5173/workbench/ against API on :8000
+npm.cmd run format         # Prettier (CI runs format:check); stylesheets are not formatted
 npx.cmd playwright test tests/npd.spec.ts            # one spec
 npx.cmd playwright test tests/npd.spec.ts -g "Recipe Sheets"   # one test
 ```
@@ -72,8 +73,13 @@ Apply SQL with `sqlcmd -S DESKTOP-5BGMJSC -E -C -d test -b -i <file>`. SQL contr
 
 ## Change conventions
 
-- **SQL migrations** are numbered sequentially in `sql/` (latest: `163_*`). They must be rerunnable (guarded `IF COL_LENGTH…`/`OBJECT_ID` checks, `SET XACT_ABORT ON`) and start by checking that their prerequisite migration has been applied.
+- **SQL migrations** are numbered sequentially in `sql/` (latest: `164_*`). They must be rerunnable (guarded `IF COL_LENGTH…`/`OBJECT_ID` checks, `SET XACT_ABORT ON`) and start by checking that their prerequisite migration has been applied.
 - **VM releases** bundle migration ranges into `sql/deploy/upgrade_<from>_to_<to>_vm.sql`, built by `scripts/Build-VMUpgrade*.ps1`, with a matching `docs/vm-upgrade-*.md`. Ship API and `webapp/dist` from the same commit. VM deployment is done by the user, not as part of a change.
 - **Each feature gets a doc in `docs/`** covering behaviour, the migration (or "no SQL migration required"), deployment steps and verification commands. Link it from the related doc or the README.
 - **Restart and refresh.** After API changes, restart uvicorn (the running process doesn't reload). After UI changes, run `npm.cmd run build`; users then hard-refresh.
+- **Workbench conventions.**
+  - Pages and large dialogs load lazily (`lazyComponent`).
+  - Every stylesheet must be imported in `webapp/src/styles.ts` at the position matching its module, because the cascade order is fixed there.
+  - Screen addresses live in `webapp/src/route.ts`; links to records use `/workbench/<page>/<record>`.
+  - CI (`.github/workflows/pythonbridge-ci.yml`) skips the Playwright tests listed in `webapp/tests/quarantine.txt`. Remove a line from that file when its test is fixed.
 - **Untracked folders.** `backups/`, `logs/`, `artifacts/` and `test-results/` are local outputs and are not tracked.

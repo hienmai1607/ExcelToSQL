@@ -1,0 +1,183 @@
+/* Opportunity editor field sizing (November 2026).
+   A box is as wide as what it holds: numbers, rates and percentages are compact, dates are date-sized,
+   short choices are medium, and free text (Description, Product, comments) takes the remaining room.
+   Rows wrap instead of stretching each box to a column, so more fields fit per row and the dialog is
+   shorter. Scoped to the New/Edit Opportunity dialog; loaded last (see styles.ts). */
+.opportunity-entry-dialog {
+  --entry-pct: 6.75rem;
+  --entry-number: 9rem;
+  --entry-money: 11rem;
+  --entry-date: 10rem;
+  --entry-choice: 13rem;
+  --entry-text: 18rem;
+}
+
+/* Rows of fields: wrap at natural widths. */
+.opportunity-entry-dialog .opportunity-header-fields,
+.opportunity-entry-dialog .opportunity-product-fields,
+.opportunity-entry-dialog .shipment-entry-grid,
+.opportunity-entry-dialog .pallet-requirement-grid {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 16px !important;
+}
+.opportunity-entry-dialog :is(.opportunity-header-fields, .opportunity-product-fields, .shipment-entry-grid, .pallet-requirement-grid) > * {
+  flex: 0 0 auto;
+  min-width: var(--entry-choice);
+  width: max-content;
+  min-width: 0;
+  grid-column: auto !important;
+}
+/* Product Info numbers sit in a display:contents wrapper; size its fields like direct children. */
+.opportunity-entry-dialog .opportunity-product-fields > .opportunity-numbers > * {
+  flex: 0 0 auto;
+  min-width: var(--entry-choice);
+  width: max-content;
+  min-width: 0;
+}
+.opportunity-entry-dialog .opportunity-bid-dates {
+  display: contents;
+}
+
+/* Header: Customer and Description share the free space; dates and rates are compact. */
+.opportunity-entry-dialog .opportunity-header-fields > label:first-child {
+  flex: 1 1 14rem;
+  max-width: 22rem;
+}
+.opportunity-entry-dialog .opportunity-header-fields > label:nth-child(2) {
+  flex: 3 1 var(--entry-text);
+}
+.opportunity-entry-dialog .opportunity-bid-dates > label,
+.opportunity-entry-dialog .opportunity-header-fields > .opportunity-delivery-date {
+  /* Dates are always the same size; their labels fit within it. */
+  width: var(--entry-date);
+}
+.opportunity-entry-dialog .opportunity-header-fields > .opportunity-rate {
+  min-width: var(--entry-number);
+  width: max-content;
+}
+.opportunity-entry-dialog .opportunity-header-fields > .opportunity-entry-summary {
+  flex: 1 1 100%;
+  width: auto;
+}
+
+/* Product Info: the Product choice takes the free space; numbers and display values are compact. */
+.opportunity-entry-dialog .opportunity-product-fields > :first-child:not(.opportunity-numbers) {
+  flex: 1 1 18rem;
+  max-width: 34rem;
+}
+.opportunity-entry-dialog .opportunity-product-fields :is(.opportunity-numbers) > :has(input[inputmode='decimal'], input[inputmode='numeric']),
+.opportunity-entry-dialog .opportunity-product-fields :is(.opportunity-numbers) > :has(output),
+.opportunity-entry-dialog .opportunity-product-fields :is(.opportunity-numbers) > :has(input[readonly]) {
+  min-width: var(--entry-number);
+  width: max-content;
+}
+.opportunity-entry-dialog .opportunity-product-fields > .product-grade-snapshot {
+  width: auto;
+}
+
+/* Shipment, logistics, Co-Man and Others: money and counts compact, percentages smaller,
+   choices medium, free text (Payment term) medium-wide. */
+.opportunity-entry-dialog .shipment-entry-grid > :has(input[inputmode='decimal'], input[inputmode='numeric']) {
+  min-width: var(--entry-money);
+  width: max-content;
+}
+.opportunity-entry-dialog .shipment-entry-grid > :has(input[inputmode='numeric']) {
+  /* Whole counts such as Interest days. */
+  min-width: var(--entry-number);
+  width: max-content;
+}
+.opportunity-entry-dialog .shipment-entry-grid > :has(input[aria-label$='%'], input[aria-label$='% *']) {
+  min-width: var(--entry-pct);
+  width: max-content;
+}
+.opportunity-entry-dialog .shipment-entry-grid > :has(input[inputmode]):has(.icon-button) {
+  /* Duty % and WH Cost: the value plus its calculator button. */
+  min-width: calc(var(--entry-money) + 36px);
+  width: max-content;
+}
+.opportunity-entry-dialog .shipment-entry-grid > :has(input[inputmode]):has(select) {
+  /* Initial Design: the amount plus its currency choice. */
+  min-width: calc(var(--entry-money) + 72px);
+  width: max-content;
+}
+.opportunity-entry-dialog .shipment-cost-input > input {
+  flex: 1 1 auto;
+  min-width: 5rem;
+}
+.opportunity-entry-dialog .shipment-entry-grid > :has(select):not(:has(input)) {
+  min-width: var(--entry-choice);
+  width: max-content;
+}
+.opportunity-entry-dialog .shipment-entry-grid > :has(input[inputmode='text']) {
+  min-width: var(--entry-text);
+  width: max-content;
+}
+
+/* Hook for percentages that have no accessible label to match (Estimated award %). */
+.opportunity-entry-dialog .opportunity-product-fields .opportunity-numbers > label.entry-pct:has(input) {
+  /* Wide enough to keep "Estimated award %" on one line. */
+  min-width: 8rem;
+  width: max-content;
+}
+.opportunity-entry-dialog .opportunity-product-fields .opportunity-numbers > :has(input[readonly]):not(:has(input[inputmode])) {
+  /* Display values such as Estimated awarded units: room for their label on one line. */
+  min-width: 10rem;
+  width: max-content;
+}
+
+/* Packing Way counts ("No of Primary Unit") are numbers, not full-width text. */
+.opportunity-entry-dialog .packaging-request-layers input[inputmode='decimal'] {
+  max-width: var(--entry-number);
+}
+
+/* Palletization: two short choices and a height, then comments use the rest of the row. */
+.opportunity-entry-dialog .pallet-requirement-grid > :has(input[inputmode='decimal']) {
+  min-width: var(--entry-number);
+  width: max-content;
+}
+.opportunity-entry-dialog .pallet-requirement-grid > :has(select) {
+  min-width: 16rem;
+  width: max-content;
+}
+.opportunity-entry-dialog .pallet-requirement-grid > .requirement-comments {
+  flex: 1 1 var(--entry-text);
+  width: auto;
+}
+
+/* Labels stay on one line (the field widens to fit), so every row's labels and boxes line up. Boxes
+   fill their field rather than using the browser's default input width. */
+.opportunity-entry-dialog :is(.opportunity-header-fields, .opportunity-product-fields, .shipment-entry-grid, .pallet-requirement-grid) .field-label {
+  white-space: nowrap;
+}
+.opportunity-entry-dialog :is(.opportunity-header-fields, .opportunity-product-fields, .shipment-entry-grid, .pallet-requirement-grid) > * > :is(input:not([type='checkbox'], [type='radio']), select),
+.opportunity-entry-dialog .opportunity-product-fields > .opportunity-numbers > * > :is(input:not([type='checkbox'], [type='radio']), select) {
+  /* A field's single control has no intrinsic width of its own (width:0) and fills the field
+     (min-width:100%), so the field's width comes only from its label and its compact minimum. */
+  width: 0;
+  min-width: 100%;
+}
+.opportunity-entry-dialog :is(.opportunity-header-fields, .opportunity-product-fields, .shipment-entry-grid, .pallet-requirement-grid) :is(span, div):not(.opportunity-numbers, .date-field) > :is(input:not([type='checkbox'], [type='radio']), select) {
+  /* Composite controls (amount + currency, margin basis + value, value + calculator, choice + edit)
+     share their wrapper's row instead of each claiming the full width. */
+  width: 0;
+  min-width: 4.5rem;
+  flex: 1 1 0;
+}
+
+@media (max-width: 700px) {
+  .opportunity-entry-dialog :is(.opportunity-header-fields, .opportunity-product-fields, .shipment-entry-grid, .pallet-requirement-grid) > * {
+    flex: 1 1 calc(50% - 16px);
+    width: auto;
+    max-width: none;
+  }
+}
+
+/* Dates keep their own control: the visible text box fills the date field and the native picker stays
+   hidden; only the field itself is date-sized. */
+.opportunity-entry-dialog :is(.opportunity-header-fields) .date-field > input:not(.date-native-picker) {
+  width: 0;
+  flex: 1 1 0;
+  min-width: 0;
+}

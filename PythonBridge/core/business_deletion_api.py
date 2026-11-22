@@ -127,9 +127,16 @@ def assert_no_references(cur,target,identity,locked=True,json_cache=None,identit
             AND t.name NOT IN ('WorkbenchPreference','BusinessDeletionAudit')
             ORDER BY t.name,c.column_id""")
         sources=cur.fetchall()
+        # A JSON reference to an ID always contains that ID's digits (7, "7", "7.0", "0007"), so SQL
+        # Server first keeps only documents containing a candidate's digits; Python then applies the
+        # exact json_reference rules to those few. Without this, every page of delete icons parsed
+        # every JSON document in the database.
+        digits=sorted({str(int(c)) for c in candidates})
+        # Binary collation: digits need no case/accent rules, and it avoids a slow linguistic scan.
+        prefilter=' AND ('+' OR '.join(['CHARINDEX(?,{0} COLLATE Latin1_General_100_BIN2)>0']*len(digits))+')'
         for schema,table,column in sources:
             cur.execute('SELECT '+quote(column)+' FROM '+quote(schema)+'.'+quote(table)+
-                hint+' WHERE '+quote(column)+' IS NOT NULL')
+                hint+' WHERE '+quote(column)+' IS NOT NULL'+prefilter.format(quote(column)),*digits)
             while True:
                 rows=cur.fetchmany(100)
                 if not rows:break

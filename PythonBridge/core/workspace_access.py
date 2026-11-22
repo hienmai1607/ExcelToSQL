@@ -8,13 +8,13 @@ PAGES = {
  "raw-materials":"Raw Material","raw-prices":"Raw Pricing","raw-grades":"Raw Grade Master",
  "categories":"Category Master","loss-processes":"Process Types","loss-defaults":"Loss Process Master","ports":"Ports of Entry",
  "vendors":"Vendors","conversions":"Unit Conversions","uoms":"Units of Measure",
- "recipe-components":"Recipe Components","ingredients":"Ingredients Master","ingredient-prices":"Ingredient Pricing","recipe-requests":"Recipe Requests","recipe-sheets":"Recipe Sheets"}
+ "ingredients":"Ingredients Master","ingredient-prices":"Ingredient Pricing","recipe-requests":"Recipe Requests","recipe-sheets":"Recipe Sheets"}
 ADMIN_EDIT_ONLY = {"containers"}
 SCOPES = {"Admin","Customer","Product","Opportunity","Packaging","PackagingManager","RawMaterial","NPD","NPDManager"}
 DEFAULTS = {
  "Customer":{"customers":"edit","ports":"display"},
- "Product":{"products":"edit","categories":"display","loss-processes":"display","loss-defaults":"display","recipe-components":"display"},
- "Opportunity":{"opportunities":"edit","requests":"display","recipe-requests":"display","recipe-sheets":"display","ports":"display","loss-processes":"display","loss-defaults":"display","recipe-components":"display"},
+ "Product":{"products":"edit","categories":"display","loss-processes":"display","loss-defaults":"display"},
+ "Opportunity":{"opportunities":"edit","requests":"display","recipe-requests":"display","recipe-sheets":"display","ports":"display","loss-processes":"display","loss-defaults":"display"},
  "NPD":{**{k:"edit" for k in ("ingredients","ingredient-prices","recipe-sheets")},"recipe-requests":"display","vendors":"display","uoms":"display"},
  "NPDManager":{**{k:"edit" for k in ("ingredients","ingredient-prices","recipe-sheets","recipe-requests")},"vendors":"display","uoms":"display"},
  "Packaging":{k:"edit" for k in ("grade-densities","requests","materials","prices","packaging-types","packaging-dimensions","pallets","containers","vendors","conversions")},
@@ -35,7 +35,6 @@ def permission_scopes(permissions):
   elif page in ("customers","ports"):result.add("Customer")
   elif page in ("products","categories"):result.add("Product")
   elif page in ("loss-processes","loss-defaults"):result.add("Opportunity")
-  elif page=='recipe-components':result.add('Opportunity')
   elif page.startswith("raw-"):result.add("RawMaterial")
   elif page in ('ingredients','ingredient-prices','recipe-sheets','recipe-requests'):
    if level=='edit':result.add('NPDManager' if page=='recipe-requests' else 'NPD')
@@ -86,7 +85,8 @@ def route_pages(path):
  resource=parts[1]
  if resource=="raw-material" and len(parts)>2:return ({"material":"raw-materials","price":"raw-prices","grade":"raw-grades"}.get(parts[2],"raw-materials"),)
  simple={"grade-densities":"grade-densities","customer":"customers","product":"products","opportunity":"opportunities","raw-material":"raw-materials",
- "recipe-components":"recipe-components",
+ # The Recipe Components page was removed; its read-only list serves the Process Types editor.
+ "recipe-components":"loss-processes",
  "raw-materials":"raw-materials","raw-prices":"raw-prices","raw-grades":"raw-grades","unit-conversions":"conversions",
  "pallets":"pallets","packaging-types":"packaging-types","packaging-dimensions":"packaging-dimensions",
  "categories":"categories","loss-defaults":"loss-defaults","loss-processes":"loss-processes","ports":"ports"}

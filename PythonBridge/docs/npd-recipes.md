@@ -1,6 +1,6 @@
 # NPD recipes
 
-The NPD workspace contains Ingredients Master, Ingredient Pricing, Recipe Components, Recipe Requests and Recipe Sheets. Apply SQL migrations 154 through 157 before deploying the matching API and web build. The migrations add schema, audit records, NPD Member / NPD Manager role templates, Salt/Oil/Seasoning components and a Seasoning process. Existing users are not assigned new roles automatically. Sales creates Recipe Requests using its Opportunity edit authority.
+The NPD workspace contains Ingredients Master, Ingredient Pricing, Recipe Requests and Recipe Sheets. Apply SQL migrations 154 through 157 before deploying the matching API and web build. The migrations add schema, audit records, NPD Member / NPD Manager role templates, Salt/Oil/Seasoning components and a Seasoning process. Existing users are not assigned new roles automatically. Sales creates Recipe Requests using its Opportunity edit authority.
 
 ## Optional confirmation and captured requirements
 
@@ -28,7 +28,7 @@ USD/lbs = unit price / currency units per USD * 453.59237 / price-unit grams. US
 
 ## Recipe Components and processes
 
-Recipe Components are configurable master data; Salt, Oil and Seasoning have stable system identities. Process Types maintain one or more involved components, shown in their Recipe Components list column. For example Oil Roasting can use Oil, while Oil Salted Roasting can use Oil and Salt. TCB Recipe Info shows price (USD/lbs) and ratio (%) columns only for components mapped to selected Process Loss types. Each grade uses its own and shared ancestor/descendant processes. An approved recipe or a saved nonzero value does not force an unmapped component to appear. Removing a process removes its otherwise unused components from the current calculation and rebalances RM Ratio; unrelated grades do not inherit them.
+Recipe Components are a fixed system catalog: Salt, Oil and Seasoning, with stable system identities. The Recipe Components master page was removed in November 2026; the catalog stays in `dbo.RecipeComponent`, and `GET /api/recipe-components` remains read-only for the Process Types editor. Process Types still map one or more components in their record editor; the list no longer shows a Recipe Components column. For example Oil Roasting can use Oil, while Oil Salted Roasting can use Oil and Salt. TCB Recipe Info shows price (USD/lbs) and ratio (%) columns only for components mapped to selected Process Loss types. Each grade uses its own and shared ancestor/descendant processes. An approved recipe or a saved nonzero value does not force an unmapped component to appear. Removing a process removes its otherwise unused components from the current calculation and rebalances RM Ratio; unrelated grades do not inherit them.
 
 Selecting a process mapped to Seasoning supplies its Process Loss default, seasoning price and ratio from the approved linked Recipe Sheet. Draft, pending and returned revisions do not replace that approved source. Seasoning values are retained with the approved source for later selection, even when no Seasoning process is currently selected. Its finished-product cost contribution is added once, without multiplying the seasoning ratio a second time. Existing saved history is not rewritten by a master configuration change.
 
@@ -45,6 +45,17 @@ Seasoning ratio = sum of seasoning row ratios. Seasoning USD/lbs = sum(ingredien
 Loss by weight (%) is calculated in the footer across the entire recipe: (sum all Buffer Ratio / sum all Ratio - 1) * 100. The historical SeasoningLossPct storage key retains this value for compatibility. Drafts can retain an uplift at or above 100%, but submission and approval are blocked (including values rounding to 100% at the Process Loss precision). On approval it supplies the default Process Loss for a Seasoning process (or a Process Type mapped to the Seasoning component). It does not increase Seasoning USD/lbs a second time. Existing independently edited process percentages remain user-owned; adding a Seasoning process uses the approved default.
 
 Recipe status (Draft / Price Ready / Final) is separate from approval (Draft / Pending / Approved / Returned). Either Price Ready or Final can be submitted. Approval recomputes quantities/prices and rejects changed quotes, masters or exchange rates since submission. Changed Opportunity grades, weight or estimated quantities require a current request. Draft saves, submission and return never publish to TCB.
+
+**Prices are required only at submission (November 2026).**
+- A sheet can be saved in any status (Draft, Price Ready or Final) with missing or inapplicable ingredient prices. Those are listed as issues under the table, and the recipe structure is still enforced (ratios total 100%, complete levels, positive raw share).
+- **Submit for approval** recalculates and refuses an unpriced sheet with the first missing price (for example "Enter a direct ingredient price for line 6."). Approval does the same.
+- A sheet that is already Pending (submitted) must stay fully priced when a manager edits it.
+
+**Save buttons.** **Save sheet** (PIC) and **Save changes** (manager reviewing a Pending sheet) are enabled only after an edit. Opening a sheet re-checks prices automatically, but that is not an edit. Save changes stores the manager's edits and keeps the sheet Pending; nothing is published until **Approve recipe**, which also takes any unsaved edits.
+
+**Price Ready footer.** A Price Ready sheet prices the seasoning only, so its footer hides Cost of FG, Cost of FG with Buffer and Loss by value. It shows Loss by weight, Seasoning price ($/kg and $/lbs) and Seasoning Ratio. Draft and Final sheets show all seven summaries.
+
+No SQL migration is required for these two rules. Deploy `core/` and `webapp/dist/` and restart the API. Checks: `tests/python/npd_recipe_contract.py`, `tests/python/npd_desktop_contract.py`, `webapp/tests/npd.spec.ts`.
 
 Approval atomically snapshots the recipe, updates the linked Opportunity's current TCB and active TCB version, and completes the request item. The same Seasoning ratio/cost applies to every Level 1 TCB recipe, preserving other components and Processing. RM is rebalanced to 100 minus all components; a sum over 100 blocks approval. Captured raw prices are recalculated; missing raw costs remain incomplete. Required confirmation remains incomplete until a current approved sheet exists.
 

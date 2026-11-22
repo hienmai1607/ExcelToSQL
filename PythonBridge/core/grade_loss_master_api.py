@@ -11,7 +11,11 @@ from tcb_costs import Pct
 
 router=APIRouter(prefix="/api/loss-defaults",tags=["Loss Process Master"])
 SOURCE="dbo.GradeProcessLossMaster p JOIN dbo.LossProcessMaster t ON t.ID=p.ProcessTypeID LEFT JOIN dbo.RawGrade g ON g.ID=p.RawGradeID"
-SELECT="p.ID,p.RawGradeID,p.ProcessTypeID,COALESCE(g.GradeName,N'All grades') GradeName,t.ProcessType,p.LossPct,p.Status,p.RowVersion"
+# Default Recipe for the same Process Type and Grade (migration 164), read-only text; saved from Recipe Details.
+SELECT=("p.ID,p.RawGradeID,p.ProcessTypeID,COALESCE(g.GradeName,N'All grades') GradeName,t.ProcessType,p.LossPct,p.Status,p.RowVersion,"
+ "(SELECT STRING_AGG(CONCAT(i.Description,N' ',FORMAT(x.RatioPct,'0.######'),N'%'),N', ') WITHIN GROUP(ORDER BY x.LineNumber)"
+ " FROM dbo.ProcessDefaultRecipe r JOIN dbo.ProcessDefaultRecipeItem x ON x.RecipeID=r.ID JOIN dbo.NPDIngredient i ON i.ID=x.IngredientID"
+ " WHERE r.ProcessTypeID=p.ProcessTypeID AND EXISTS(SELECT r.RawGradeID INTERSECT SELECT p.RawGradeID)) DefaultRecipe")
 
 class LossDefaultSave(BaseModel):
  model_config=ConfigDict(extra="forbid")

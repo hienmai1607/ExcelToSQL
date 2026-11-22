@@ -22,6 +22,7 @@ class E2EMixCase(Case):
   super().__init__()
   self.tag=self.tag.replace('QA-E2E-1106-','QA-E2E-MIX-')
   self.accepted={'packaging':[],'recipe':[]}
+  self.recipe_level_sheets=set()
 
  # ---- Sales acceptance after every manager approval (real API, as the original requester) ----
  def sales_reviews(self,kind):
@@ -44,6 +45,9 @@ class E2EMixCase(Case):
   return result
 
  def review(self,identity,action,comment=None,changes=None):
+  # Details own the ratios once a sheet has levels, so changed lines travel with matching Details.
+  if changes is not None and changes.RecipeDetails is None:
+   changes=changes.model_copy(update={'RecipeDetails':npd.RecipeDetailsDocument(**self.recipe_details([l.model_dump() for l in changes.Lines]))})
   result=super().review(identity,action,comment,changes)
   if action=='Approve':
    row=self.sheet_row(identity)
@@ -96,6 +100,33 @@ class E2EMixCase(Case):
    self.saved[src['ID']]=result
    if src['ID']!=3813982:self.check(result['ProductUSDPerLb'] is not None,'TCB Product cost complete '+str(src['ID']))
 
+ # ---- Recipe Details levels (Process Type, level Loss, per-line Loss overrides) ----
+ def recipe_details(self,lines):
+  """One Oil Roasting level per nut, equivalent to the flat lines: Full view derives the same ratios,
+  and each ingredient keeps its own loss as a manual line override."""
+  process=self.rows("SELECT TOP(1) ID,ProcessType,LossPct FROM dbo.LossProcessMaster WHERE ProcessType='Oil Roasting' AND Status='Active' ORDER BY ID")[0]
+  raw=[r for r in lines if r['Kind']=='Raw'];seasoning=[r for r in lines if r['Kind']=='Seasoning']
+  total=sum((D(str(r['RatioPct'])) for r in raw),D(0));blends=[(D(str(r['RatioPct']))*100/total).quantize(D('.000001')) for r in raw]
+  blends[-1]+=100-sum(blends)
+  names={g['GradePath']:g['Description'] for g in raw_grades(parsed(self.current_source['ProductGradeSnapshot']))}
+  return {'Version':1,'Nuts':[{'GradePath':r['GradePath'],'BlendRatioPct':str(blend),'Levels':[{
+    'ProcessName':process['ProcessType'],'ProcessTypeID':process['ID'],'LossPct':str(process['LossPct']),'BaseLossPct':str(r.get('LossPct') or 0),
+    'OutputName':'Oil roasted '+str(names.get(r['GradePath'],r['GradePath'])),'BaseRatioPct':str(total),
+    'Ingredients':[{'IngredientID':i['IngredientID'],'RatioPct':str(i['RatioPct']),'LossPct':str(i['LossPct'])} for i in seasoning]}]} for r,blend in zip(raw,blends)]}
+
+ def recipe_lines(self,src,variant=0):
+  self.current_source=src
+  return super().recipe_lines(src,variant)
+
+ def save_sheet(self,identity,lines,status='Price Ready',actor=None):
+  details=self.recipe_details(lines)
+  result=npd.sheet_save(identity,npd.SheetSave(RowVersion=self.sheet_row(identity)['RowVersion'],Status=status,Lines=lines,ExchangeRateVNDPerUSD=self.fx,RecipeDetails=details),actor or self.npd_pic)
+  self.check(not result['calculation'].get('Errors'),'Recipe calculation has no pricing/ratio errors')
+  saved=parsed(self.sheet_row(identity)['CalculationJSON']).get('RecipeDetails') or {}
+  self.check(len(saved.get('Nuts') or [])==len(details['Nuts']) and all(n['Levels'][0]['ProcessTypeID'] for n in saved['Nuts']),'Recipe sheet keeps its Details levels with a Process Type '+str(identity))
+  self.recipe_level_sheets.add(identity)
+  return result
+
  # ---- Duty breakdown and text Payment term on the Mix parent ----
  def create_opportunity(self):
   super().create_opportunity()
@@ -133,6 +164,7 @@ class E2EMixCase(Case):
    '- Packaging families accepted: '+str(len(self.accepted['packaging']))+'; recipe sheets accepted: '+str(len(self.accepted['recipe']))+'.',
    '- Mix parent item '+str(mix)+': Duty % 5.375 from tax lines Import duty 4.25 + Excise 1.1250; Payment term "Net 45 days after B/L".',
    '- TCB Seasoning is applied only to the grades of each accepted recipe (ApplicableGradePaths).',
+   '- Recipe sheets ('+str(len(self.recipe_level_sheets))+') are saved with Details levels: one Oil Roasting level per nut, each ingredient line keeping its own Loss % as a manual line override. Open a sheet and choose Details.',
    '','Review in the workbench: open '+self.number+' -> Packaging Request / Recipe Request tabs (Accepted badges), the Mix item Shipment (Duty calculator, Payment term) and TCB Review.']
   out.write_text(out.read_text(encoding='utf-8')+chr(10).join(extra)+chr(10),encoding='utf-8')
 

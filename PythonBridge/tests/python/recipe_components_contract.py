@@ -9,7 +9,6 @@ from npd_desktop_contract import Desktop
 import npd_api as api
 from npd_recipes import obj,RecipeLine,seasoning_inputs
 from recipe_components import validate_assignments,catalog,process_component_inputs,component_contribution
-from recipe_component_api import save as save_component,ComponentSave
 from loss_process_api import save as save_process,LossMasterSave,active_loss_masters
 from fastapi import HTTPException
 from uuid import uuid4
@@ -218,7 +217,9 @@ class ComponentWorkflow(Desktop):
   self.setup_recipe();snapshot=obj(self.source['ProductGradeSnapshot'])
   self.cur.execute('UPDATE dbo.OpportunityItem SET ProductGradeSnapshot=? WHERE ID=?',json.dumps(snapshot,indent=2),self.source['OpportunityItemID'])
  def test_process_mapping_and_custom_component_master(self):
-  component=save_component(ComponentSave(ComponentName='QA spice '+uuid4().hex),self.admin)['row']
+  # The Recipe Components page is removed; a custom catalog row is inserted directly (rolled back).
+  identity=self.cur.execute("INSERT dbo.RecipeComponent(ComponentName,SystemKey,Status,CreatedBy) OUTPUT INSERTED.ID VALUES(?,?,'Active',?)",'QA spice '+uuid4().hex,'Custom_'+uuid4().hex[:20],self.admin.username).fetchval()
+  component=api.one(self.cur,'SELECT * FROM dbo.RecipeComponent WHERE ID=?',identity)
   process=save_process(LossMasterSave(ProcessType='QA coating '+uuid4().hex,ComponentIDs=[component['ID']]),self.admin)['rows'][0]
   config=catalog(self.cur);self.assertIn({'ProcessID':process['ID'],'ComponentID':component['ID']},config['mappings'])
   master=next(m for m in active_loss_masters(self.admin) if m['MasterID']==process['ID'])

@@ -15,6 +15,19 @@ class Recipes(unittest.TestCase):
   self.lines=[RecipeLine(Kind='Raw',GradePath='0/1',RatioPct=57),RecipeLine(Kind='Raw',GradePath='0/2',RatioPct=38),RecipeLine(Kind='Seasoning',IngredientID=1,RatioPct=5,LossPct=10)]
   self.price={'ID':1,'IngredientID':1,'Status':'Active','IngredientStatus':'Active','VendorStatus':'Active','BaseFactor':'1000','PriceUnitFactor':'1000','QuantityFrom':'0','QuantityTo':None,'EffectiveFrom':date(2020,1,1),'EffectiveTo':None,'CurrencyCode':'USD','UnitPrice':'10','RowVersion':'price-v1','IngredientVersion':'ingredient-v1'}
  def calc(self,prices=None,lines=None,ready=True):return evaluate(lines or self.lines,self.item,prices if prices is not None else [self.price],{},ready=ready,today=date(2026,11,4))
+ def test_missing_prices_are_reported_on_save_but_required_for_submission(self):
+  # No applicable price and an empty direct price: saving (prices_required=False) reports both, Submit raises.
+  direct=RecipeLine(**{**self.lines[-1].model_dump(),'PriceMode':'Direct','DirectPricePerKg':None,'PriceID':None})
+  saved=evaluate([*self.lines[:-1],direct],self.item,[],{},ready=True,today=date(2026,11,4),prices_required=False)
+  self.assertTrue(any('Enter a direct ingredient price' in i for i in saved['Issues']))
+  unpriced=evaluate(self.lines,self.item,[],{},ready=True,today=date(2026,11,4),prices_required=False)
+  self.assertTrue(any('Choose an applicable ingredient price' in i for i in unpriced['Issues']))
+  with self.assertRaisesRegex(ValueError,'Enter a direct ingredient price'):
+   evaluate([*self.lines[:-1],direct],self.item,[],{},ready=True,today=date(2026,11,4))
+ def test_structure_is_still_enforced_when_prices_are_optional(self):
+  short=[RecipeLine(**{**l.model_dump(),'RatioPct':D(l.RatioPct)/2}) for l in self.lines]
+  with self.assertRaisesRegex(ValueError,'total exactly 100%'):
+   evaluate(short,self.item,[self.price],{},ready=True,today=date(2026,11,4),prices_required=False)
  def test_award_mass_tier_and_loss_once(self):
   result=self.calc();self.assertEqual(D(result['EstimatedAwardedMT']),10)
   self.assertAlmostEqual(D(result['Lines'][-1]['Price']['RequiredQuantity']),D(500)/D('.9'),places=25)

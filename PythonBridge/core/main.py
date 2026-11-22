@@ -10,6 +10,7 @@ import time
 import uuid
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from opportunity_changes_api import router as opportunity_changes_router
 from packaging_changes_api import router as packaging_changes_router
 from product_excel_api import router as product_excel_router
@@ -112,8 +113,22 @@ app.include_router(loss_process_router)
 from grade_loss_master_api import router as grade_loss_master_router
 app.include_router(grade_loss_master_router)
 _web_dist = Path(__file__).resolve().parents[1] / "webapp" / "dist"
+
+
+class WorkbenchFiles(StaticFiles):
+    """Serves the built workbench. Page addresses such as /workbench/recipe-sheets/RCP-1 have no file, so
+    they return index.html and the app opens that page. Missing files with an extension (assets) stay 404."""
+    async def get_response(self, path, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code != 404 or "." in Path(path).name:
+                raise
+            return await super().get_response("index.html", scope)
+
+
 if _web_dist.is_dir():
-    app.mount("/workbench", StaticFiles(directory=str(_web_dist), html=True), name="workbench")
+    app.mount("/workbench", WorkbenchFiles(directory=str(_web_dist), html=True), name="workbench")
 logger = logging.getLogger("python_bridge")
 BRIDGE_CONTRACT_VERSION = "2"
 
@@ -617,11 +632,13 @@ def customer_lookups_read(
 
 @app.get("/api/opportunity/lookups")
 def opportunity_lookups_read(
+    customer_id: int | None = Query(None, ge=0),
     username: str = Depends(get_current_username),
     is_admin: bool = Depends(get_is_admin),
     scopes: frozenset[str] = Depends(get_user_scopes),
 ):
-    """Complete active Customer/Product choices; never paginated or truncated."""
+    """Complete active Customer choices. Products, Mix children and unready Mixes are complete for one
+    Customer when customer_id is given (0 = none chosen yet), otherwise for every Customer."""
     _require_scope(is_admin, scopes, "Opportunity")
 
     def load_lookups() -> dict:
@@ -641,6 +658,13 @@ def opportunity_lookups_read(
     # cannot guarantee read-after-write visibility when the next GET hits another worker.
     choices = {**load_lookups(), "unready_products": opportunity_mix_setup_choices()}
     choices = {**choices, "customers": [{**row, **markets_by_customer.get(row['ID'], {})} for row in choices['customers']], "ports": ports}
+    if customer_id is not None:
+        # The Opportunity editor works within one Customer: send only that Customer's products.
+        products = [row for row in choices["products"] if row["CustomerID"] == customer_id]
+        parents = {row["ID"] for row in products}
+        choices = {**choices, "products": products,
+                   "mix_children": [row for row in choices["mix_children"] if row.get("ParentProductID") in parents],
+                   "unready_products": [row for row in choices["unready_products"] if row.get("CustomerID") == customer_id]}
     # Pallet, type and port choices stay fresh when masters change.
     return {**choices,
             "pallets": run_read_query("dbo.usp_OpportunityPalletLookup_Read", [username]),

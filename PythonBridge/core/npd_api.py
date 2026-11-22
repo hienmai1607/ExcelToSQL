@@ -50,14 +50,24 @@ def ready(cur):
         raise HTTPException(503,'Install NPD SQL migrations 154 through 157 before using this section.')
 
 @contextmanager
-def transaction(ctx):
+def transaction(ctx,item_id=None):
+    """NPD write transaction. Master and request-level writes hold the NPDWorkspace lock exclusively.
+    Recipe Sheet work passes its request item: it holds NPDWorkspace shared (so masters cannot change
+    mid-calculation) plus that item exclusively, so different items save in parallel. Locks are always
+    taken workspace-first, which cannot deadlock."""
     with get_raw_cursor() as cur:
         ready(cur)
         try:
-            cur.execute("""SET XACT_ABORT ON; BEGIN TRANSACTION;
+            # A plain batch (no parameters): BEGIN TRANSACTION must stay open across this call, which a
+            # parameterized sp_executesql batch would refuse. Both inserted values are fixed or integers.
+            mode='Exclusive' if item_id is None else 'Shared'
+            item_lock='' if item_id is None else f"""
+             EXEC @Result=sys.sp_getapplock @Resource=N'NPDRequestItem:{int(item_id)}',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+             IF @Result<0 THROW 53054,'This recipe item is busy. Retry after refreshing.',1;"""
+            cur.execute(f"""SET XACT_ABORT ON; BEGIN TRANSACTION;
              DECLARE @Result INT; EXEC @Result=sys.sp_getapplock @Resource=N'NPDWorkspace',
-             @LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
-             IF @Result<0 THROW 53054,'NPD is busy. Retry after refreshing.',1;""")
+             @LockMode='{mode}',@LockOwner='Transaction',@LockTimeout=10000;
+             IF @Result<0 THROW 53054,'NPD is busy. Retry after refreshing.',1;{item_lock}""")
             if not cur.execute('SELECT ID FROM dbo.Users WITH(UPDLOCK,HOLDLOCK) WHERE ID=? AND UserName=? AND IsActive=1',ctx.user_id,ctx.username).fetchone():
                 raise HTTPException(403,'An active user is required.')
             yield cur
@@ -138,11 +148,81 @@ def lookups(ctx:AccessContext=Depends(get_access_context)):
         ingredients=query(cur,'SELECT i.*,u.UoMCode BaseUoM FROM dbo.NPDIngredient i JOIN dbo.UoM u ON u.ID=i.BaseUoMID ORDER BY i.Description') if allowed(ctx,'ingredients') or allowed(ctx,'recipe-sheets') else []
         members=eligible_members(cur)
         # Recipe level processes: Process Type Master, with Loss Process Master defaults (grade-specific or All grades).
-        process_types=query(cur,"SELECT ID,ProcessType,Status FROM dbo.LossProcessMaster ORDER BY ProcessType,ID")
+        # LossPct is the Process Type's own default, used when no grade-specific or All grades row exists.
+        process_types=query(cur,"SELECT ID,ProcessType,LossPct,Status FROM dbo.LossProcessMaster ORDER BY ProcessType,ID")
         loss_defaults=query(cur,"""SELECT d.RawGradeID,d.ProcessTypeID,d.LossPct FROM dbo.GradeProcessLossMaster d
           JOIN dbo.LossProcessMaster t ON t.ID=d.ProcessTypeID LEFT JOIN dbo.RawGrade g ON g.ID=d.RawGradeID
           WHERE d.Status='Active' AND t.Status='Active' AND (d.RawGradeID IS NULL OR g.Status='Active')""")
-        return dict(units=units,vendors=vendors,currencies=currencies,ingredients=ingredients,members=members,processTypes=process_types,lossDefaults=loss_defaults)
+        return dict(units=units,vendors=vendors,currencies=currencies,ingredients=ingredients,members=members,processTypes=process_types,lossDefaults=loss_defaults,
+            defaultRecipes=default_recipes(cur),canSaveDefaultRecipes=can_save_default_recipes(ctx))
+
+def can_save_default_recipes(ctx):
+    """Default Recipes affect everyone's new levels: NPD Managers and Admin only."""
+    return ctx.is_admin or ('NPDManager' in ctx.scopes and allowed(ctx,'recipe-sheets',True))
+
+def default_recipes(cur):
+    if not cur.execute("SELECT OBJECT_ID('dbo.ProcessDefaultRecipe','U')").fetchval():return []
+    # One default per Process Type and Grade (RawGradeID NULL = All grades), as in Loss Process Master.
+    heads=query(cur,"""SELECT r.ID,r.ProcessTypeID,r.RawGradeID,COALESCE(g.GradeName,N'All grades') GradeName,r.RowVersion,
+      COALESCE(r.UpdatedAt,r.CreatedAt) SavedAt,u.UserName SavedBy
+      FROM dbo.ProcessDefaultRecipe r JOIN dbo.Users u ON u.ID=COALESCE(r.UpdatedBy,r.CreatedBy) LEFT JOIN dbo.RawGrade g ON g.ID=r.RawGradeID
+      ORDER BY r.ProcessTypeID,r.RawGradeID""")
+    items=query(cur,'SELECT RecipeID,LineNumber,IngredientID,RatioPct FROM dbo.ProcessDefaultRecipeItem ORDER BY RecipeID,LineNumber')
+    for head in heads:head['Items']=[dict(IngredientID=i['IngredientID'],RatioPct=i['RatioPct']) for i in items if i['RecipeID']==head['ID']]
+    return heads
+
+class DefaultRecipeItem(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    IngredientID:int=Field(ge=1)
+    RatioPct:Decimal=Field(gt=0,lt=100,max_digits=9,decimal_places=6)
+
+class DefaultRecipe(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    # Null = All grades; otherwise the exact raw grade the default applies to.
+    RawGradeID:int|None=Field(None,ge=1)
+    # Null only when this Process Type and Grade has no default yet; otherwise the RowVersion that was read.
+    RowVersion:str|None=None
+    Items:list[DefaultRecipeItem]=Field(max_length=100)
+    @model_validator(mode='after')
+    def total(self):
+        if len({i.IngredientID for i in self.Items})!=len(self.Items):raise ValueError('Use each ingredient once in a default recipe.')
+        if sum((i.RatioPct for i in self.Items),Decimal(0))>=100:raise ValueError('Default recipe ingredient ratios must total less than 100%.')
+        return self
+
+@router.post('/process-types/{process_type_id}/default-recipe')
+def default_recipe_save(process_type_id:int,body:DefaultRecipe,ctx:AccessContext=Depends(get_access_context)):
+    if not can_save_default_recipes(ctx):raise HTTPException(403,'Only NPD Managers and Admin can save a Process Type Default Recipe.')
+    with transaction(ctx) as cur:
+        process=one(cur,'SELECT ID,ProcessType,Status FROM dbo.LossProcessMaster WITH(UPDLOCK,HOLDLOCK) WHERE ID=?',process_type_id)
+        if process['Status']!='Active':raise ValueError('Choose an active Process Type.')
+        if body.RawGradeID and cur.execute('SELECT Status FROM dbo.RawGrade WHERE ID=?',body.RawGradeID).fetchval()!='Active':
+            raise ValueError('Choose an active grade, or All grades.')
+        for item in body.Items:
+            status=cur.execute('SELECT Status FROM dbo.NPDIngredient WHERE ID=?',item.IngredientID).fetchval()
+            if status!='Active':raise ValueError('Default recipes use active ingredients only.')
+        old=query(cur,'SELECT ID,RowVersion FROM dbo.ProcessDefaultRecipe WITH(UPDLOCK,HOLDLOCK) WHERE ProcessTypeID=? AND EXISTS(SELECT RawGradeID INTERSECT SELECT ?)',process_type_id,body.RawGradeID)
+        if old:
+            expected(old[0],body.RowVersion);identity=old[0]['ID']
+            cur.execute('DELETE dbo.ProcessDefaultRecipeItem WHERE RecipeID=?',identity)
+            cur.execute('UPDATE dbo.ProcessDefaultRecipe SET UpdatedBy=?,UpdatedAt=SYSUTCDATETIME() WHERE ID=?',ctx.user_id,identity)
+        else:
+            if body.RowVersion:raise HTTPException(409,'This default recipe changed. Refresh before saving.')
+            identity=cur.execute('INSERT dbo.ProcessDefaultRecipe(ProcessTypeID,RawGradeID,CreatedBy) OUTPUT INSERTED.ID VALUES(?,?,?)',process_type_id,body.RawGradeID,ctx.user_id).fetchval()
+        for number,item in enumerate(body.Items,1):
+            cur.execute('INSERT dbo.ProcessDefaultRecipeItem(RecipeID,LineNumber,IngredientID,RatioPct) VALUES(?,?,?,?)',identity,number,item.IngredientID,item.RatioPct)
+        created=ensure_loss_default(cur,process_type_id,body.RawGradeID,ctx)
+        saved=next(r for r in default_recipes(cur) if r['ID']==identity)
+        audit(cur,'ProcessDefaultRecipe',identity,'Save',{**saved,'ProcessType':process['ProcessType'],'CreatedLossDefaultID':created},ctx)
+        return {'recipe':saved,'createdLossDefaultID':created}
+
+def ensure_loss_default(cur,process_type_id,raw_grade_id,ctx):
+    """Every Default Recipe has a Loss Process Master row (same Process Type and Grade) so it is listed there.
+    A missing row is created with the Loss % that already applied - the All grades row, otherwise the Process
+    Type's own Loss % - so no loss default changes. Returns the new row ID, or None when one already exists."""
+    if cur.execute('SELECT 1 FROM dbo.GradeProcessLossMaster WITH(UPDLOCK,HOLDLOCK) WHERE ProcessTypeID=? AND EXISTS(SELECT RawGradeID INTERSECT SELECT ?)',process_type_id,raw_grade_id).fetchone():return None
+    loss=cur.execute("""SELECT COALESCE((SELECT LossPct FROM dbo.GradeProcessLossMaster WHERE ProcessTypeID=? AND RawGradeID IS NULL AND Status='Active'),
+      (SELECT LossPct FROM dbo.LossProcessMaster WHERE ID=?),0)""",process_type_id,process_type_id).fetchval()
+    return cur.execute("INSERT dbo.GradeProcessLossMaster(RawGradeID,ProcessTypeID,LossPct,Status,CreatedBy) OUTPUT INSERTED.ID VALUES(?,?,?,'Active',?)",raw_grade_id,process_type_id,loss,ctx.user_id).fetchval()
 
 @router.get('/ingredients')
 def ingredients(page:int=Query(1,ge=1),page_size:int=Query(25,ge=1,le=500),search:str=Query('',max_length=200),status:Literal['','Active','Block']='',sort:str='[]',ctx:AccessContext=Depends(get_access_context)):
@@ -408,14 +488,22 @@ def owner(ctx,item):
     if not ctx.is_admin and item['PICUserID']!=ctx.user_id:raise HTTPException(403,'Only the assigned NPD member can edit this recipe sheet.')
     if not item.get('IsOpen') and not item.get('ActiveSheetID'):raise HTTPException(409,'This request item is closed. Create a new request.')
 
-def all_prices(cur):
-    rows=query(cur,'SELECT '+PRICE_SELECT+' '+PRICE_SOURCE+" WHERE p.Status='Active' AND b.Status='Active' AND u.Status='Active'")
+def all_prices(cur,lines=None):
+    """Active ingredient prices. With lines, only those the sheet can use: its ingredients' prices and any
+    price a line has pinned (so a stale selection is still explained). Pricing a sheet no longer reads every
+    price in the master on each automatic recalculation."""
+    where=" WHERE p.Status='Active' AND b.Status='Active' AND u.Status='Active'";params=[]
+    if lines is not None:
+        ingredients=sorted({l.IngredientID for l in lines if l.IngredientID});pinned=sorted({l.PriceID for l in lines if l.PriceID})
+        where+=' AND (p.IngredientID IN (SELECT CAST(value AS INT) FROM OPENJSON(?)) OR p.ID IN (SELECT CAST(value AS INT) FROM OPENJSON(?)))'
+        params=[json.dumps(ingredients),json.dumps(pinned)]
+    rows=query(cur,'SELECT '+PRICE_SELECT+' '+PRICE_SOURCE+where,*params)
     for r in rows:
         r['EffectiveFrom']=date.fromisoformat(r['EffectiveFrom'])
         r['EffectiveTo']=date.fromisoformat(r['EffectiveTo']) if r['EffectiveTo'] else None
     return rows
 
-def calculation(cur,row,lines,status,exchange_rate=None,details=None):
+def calculation(cur,row,lines,status,exchange_rate=None,details=None,prices_required=True):
     opportunity=one(cur,'SELECT '+OPPORTUNITY_SELECT+' '+OPPORTUNITY_SOURCE+' WHERE i.ID=?',row['OpportunityItemID'])
     opportunity['ExchangeRateVNDPerUSD']=exchange_rate if exchange_rate is not None else row.get('ExchangeRateVNDPerUSD') or opportunity['ExchangeRateVNDPerUSD']
     ingredients=query(cur,"SELECT i.ID,i.IngredientCode,i.Description,i.GradeNature,i.Origin,i.Status,i.RowVersion IngredientVersion FROM dbo.NPDIngredient i JOIN dbo.UoM u ON u.ID=i.BaseUoMID WHERE u.Status='Active' AND u.Category='Weight/Mass' AND u.BaseFactor>0")
@@ -428,7 +516,7 @@ def calculation(cur,row,lines,status,exchange_rate=None,details=None):
         if chosen and len(query(cur,'SELECT ID FROM dbo.LossProcessMaster WHERE ID IN (SELECT CAST(value AS INT) FROM OPENJSON(?))',json.dumps(sorted(chosen))))!=len(chosen):
             raise ValueError('Choose Process Types from Process Type Master.')
         lines,level_issues=flatten(captured,row['GradeSnapshot'],lines,ready=status!='Draft')
-    result=evaluate(lines,row,all_prices(cur),opportunity,ready=status!='Draft',ingredients=ingredients,vendors=query(cur,"SELECT ID,VendorName,Status FROM dbo.Vendor"))
+    result=evaluate(lines,row,all_prices(cur,lines),opportunity,ready=status!='Draft',ingredients=ingredients,vendors=query(cur,"SELECT ID,VendorName,Status FROM dbo.Vendor"),prices_required=prices_required)
     if captured is not None:
         result['RecipeDetails']=captured.model_dump(mode='json')
         result['Issues']=level_issues+result['Issues']
@@ -478,7 +566,7 @@ class NewSheet(BaseModel):
 
 @router.post('/request-items/{item_id}/sheets')
 def sheet_create(item_id:int,body:NewSheet,ctx:AccessContext=Depends(get_access_context)):
-    with transaction(ctx) as cur:
+    with transaction(ctx,item_id) as cur:
         item=one(cur,'SELECT * FROM dbo.NPDRecipeRequestItem WHERE ID=?',item_id);owner(ctx,item)
         replay=query(cur,'SELECT ID,RequestItemID FROM dbo.NPDRecipeSheet WHERE CreationKey=?',str(body.CreationKey))
         if replay:
@@ -526,18 +614,27 @@ def store_sheet(cur,row,body,result,ctx,pending=False):
 def sheet_preview(sheet_id:int,body:SheetSave,ctx:AccessContext=Depends(get_access_context)):
     with get_raw_cursor() as cur:
         ready(cur);row=sheet_row(cur,sheet_id);sheet_editor(ctx,row);expected(row,body.RowVersion)
-        try:return {'calculation':calculation(cur,row,body.Lines,body.Status,body.ExchangeRateVNDPerUSD,body.RecipeDetails)}
+        # Saving and previewing accept missing prices; Submit for approval requires them.
+        try:return {'calculation':calculation(cur,row,body.Lines,body.Status,body.ExchangeRateVNDPerUSD,body.RecipeDetails,prices_required=False)}
         except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+def sheet_item(sheet_id):
+    """A sheet's request item, read before locking; it never changes after the sheet is created."""
+    with get_raw_cursor() as cur:
+        item=cur.execute('SELECT RequestItemID FROM dbo.NPDRecipeSheet WHERE ID=?',sheet_id).fetchval()
+    if item is None:raise HTTPException(404,'NPD record was not found. Refresh the list.')
+    return item
 
 @router.post('/sheets/{sheet_id}')
 def sheet_save(sheet_id:int,body:SheetSave,ctx:AccessContext=Depends(get_access_context)):
-    with transaction(ctx) as cur:
+    with transaction(ctx,sheet_item(sheet_id)) as cur:
         row=sheet_row(cur,sheet_id)
         cur.execute('SELECT ID FROM dbo.NPDRecipeRequestItem WITH(UPDLOCK,HOLDLOCK) WHERE ID=?',row['RequestItemID']).fetchone()
         row=sheet_row(cur,sheet_id);sheet_editor(ctx,row);expected(row,body.RowVersion)
         pending=row['ApprovalStatus']=='Pending'
         if pending and body.Status=='Draft':raise HTTPException(422,'A submitted sheet must remain Price Ready or Final.')
-        result=calculation(cur,row,body.Lines,body.Status,body.ExchangeRateVNDPerUSD,body.RecipeDetails)
+        # Prices may be completed later, but a submitted (Pending) sheet must stay fully priced.
+        result=calculation(cur,row,body.Lines,body.Status,body.ExchangeRateVNDPerUSD,body.RecipeDetails,prices_required=pending)
         if pending:
             from npd_recipes import validate_submission
             validate_submission(result)
@@ -605,7 +702,7 @@ def publish(cur,row,result,ctx):
 
 @router.post('/sheets/{sheet_id}/review')
 def sheet_review(sheet_id:int,body:Review,ctx:AccessContext=Depends(get_access_context)):
-    with transaction(ctx) as cur:
+    with transaction(ctx,sheet_item(sheet_id)) as cur:
         from npd_recipes import validate_submission
         row=sheet_row(cur,sheet_id)
         cur.execute('SELECT ID FROM dbo.NPDRecipeRequestItem WITH(UPDLOCK,HOLDLOCK) WHERE ID=?',row['RequestItemID']).fetchone()

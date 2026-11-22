@@ -1,0 +1,6 @@
+dist
+node_modules
+test-results
+playwright-report
+# Stylesheets are formatted separately when the CSS is consolidated.
+*.css

@@ -9,11 +9,15 @@ class DetailModel(BaseModel):
 class LevelIngredient(DetailModel):
     IngredientID:int|None=Field(None,ge=1)
     RatioPct:D=Field(D(0),ge=0,le=100,max_digits=9,decimal_places=6)
+    # None follows the level Loss; a value is a manual line override.
+    LossPct:D|None=Field(None,ge=0,lt=100,max_digits=9,decimal_places=6)
 class RecipeLevel(DetailModel):
     ProcessName:str=Field('',max_length=150)
     # Process Type Master identity; LossPct defaults from Loss Process Master and stays user-editable.
     ProcessTypeID:int|None=Field(None,ge=1)
     LossPct:D=Field(D(0),ge=0,lt=100,max_digits=9,decimal_places=6)
+    # Line 1 (nut or previous-level output): None follows the level Loss.
+    BaseLossPct:D|None=Field(None,ge=0,lt=100,max_digits=9,decimal_places=6)
     OutputName:str=Field('',max_length=300)
     BaseRatioPct:D=Field(D(100),ge=0,le=100,max_digits=9,decimal_places=6)
     Ingredients:list[LevelIngredient]=Field(default_factory=list,max_length=100)
@@ -28,8 +32,9 @@ class RecipeDetails(DetailModel):
 def flatten(details, snapshot, pricing, ready=False):
     """Pricing comes from Full view; identities, ratios and level losses come from Details.
 
-    A level's loss applies to everything entering it, including earlier-level output,
-    so buffers compound: Level 1 material in a two-level recipe is divided by both yields.
+    Each line entering a level is divided by its own yield (its LossPct, or the level LossPct when
+    not overridden). Line 1 carries the earlier-level output, so buffers compound: Level 1 material
+    in a two-level recipe is divided by its own yield and by Line 1's yield at Level 2.
     """
     fixed={r['GradePath']:r for r in raw_grades(snapshot)}
     paths=[n.GradePath for n in details.Nuts]
@@ -50,15 +55,16 @@ def flatten(details, snapshot, pricing, ready=False):
             carry=nut.BlendRatioPct/100;factor=D(1)
             for index in range(len(nut.Levels)-1,-1,-1):
                 level=nut.Levels[index]
-                factor/=1-level.LossPct/100
+                line_loss=lambda value:level.LossPct if value is None else value
                 label=f"{fixed[nut.GradePath]['Description']} Level {index+1}"
                 if level.BaseRatioPct+sum((i.RatioPct for i in level.Ingredients),D(0))!=100:
                     issues.append(label+': ratios must total exactly 100%.')
                 for number,ingredient in enumerate(level.Ingredients):
                     if not ingredient.IngredientID:issues.append(label+': choose an ingredient.')
                     key=('Seasoning',ingredient.IngredientID) if ingredient.IngredientID else ('Missing',nut.GradePath,index,number)
-                    add(key,carry*ingredient.RatioPct,factor,'Seasoning',ingredient=ingredient.IngredientID)
+                    add(key,carry*ingredient.RatioPct,factor/(1-line_loss(ingredient.LossPct)/100),'Seasoning',ingredient=ingredient.IngredientID)
                 carry*=level.BaseRatioPct/100
+                factor/=1-line_loss(level.BaseLossPct)/100
             add(('Raw',nut.GradePath),carry*100,factor,'Raw',path=nut.GradePath)
         if ready and issues:raise ValueError(' '.join(issues))
         keys=sorted(full,key=lambda k:(0 if full[k]['Kind']=='Raw' else 1,paths.index(full[k]['GradePath']) if full[k]['Kind']=='Raw' else str(full[k]['IngredientID'] or k)))

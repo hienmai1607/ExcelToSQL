@@ -76,8 +76,11 @@ def selected_price_issue(price,line,mt,today,opportunity):
     return 'Selected price has no valid unit conversion.'
 
 
-def evaluate(lines,item,prices,opportunity,ready=False,today=None,ingredients=None,vendors=None):
-    """Raw rows have identity/ratio only. Price tiers use buffered required mass; seasoning cost is a finished-product contribution."""
+def evaluate(lines,item,prices,opportunity,ready=False,today=None,ingredients=None,vendors=None,prices_required=True):
+    """Raw rows have identity/ratio only. Price tiers use buffered required mass; seasoning cost is a finished-product contribution.
+
+    prices_required=False (saving and previewing a sheet) still enforces the recipe structure but only
+    reports missing or invalid prices; Submit for approval and approval require them."""
     today=today or datetime.now(timezone.utc).date()
     fixed=raw_grades(item['GradeSnapshot'])
     expected={r['GradePath'] for r in fixed}
@@ -100,7 +103,8 @@ def evaluate(lines,item,prices,opportunity,ready=False,today=None,ingredients=No
     if ready and mt<=0:raise ValueError('Estimated awarded MT must be positive before pricing a recipe.')
     seasoning=sum((r.RatioPct for r in lines if r.Kind=='Seasoning'),D(0))
     if ready and seasoning>=100:raise ValueError('Keep a positive raw-material share in the recipe.')
-    cost=D(0);fg_cost=D(0);fg_buffer_cost=D(0);buffer_total=D(0);published_total=D(0);output=[];issues=[]
+    cost=D(0);fg_cost=D(0);fg_buffer_cost=D(0);buffer_total=D(0);published_total=D(0);output=[];issues=[];price_issues=[]
+    def price_issue(text):issues.append(text);price_issues.append(text)
     with localcontext() as context:
         context.prec=50
         for line in lines:
@@ -117,7 +121,7 @@ def evaluate(lines,item,prices,opportunity,ready=False,today=None,ingredients=No
             if vendor:result.update(VendorName=vendor['VendorName'])
             if line.Kind=='Raw':
                 rate=usd_rate({'CurrencyCode':line.DirectPriceCurrency or 'USD'},opportunity)
-                if line.DirectPricePerKg is not None and not rate:issues.append('Enter a positive VND / USD exchange rate for nut-grade line '+str(len(output)+1)+'.')
+                if line.DirectPricePerKg is not None and not rate:price_issue('Enter a positive VND / USD exchange rate for nut-grade line '+str(len(output)+1)+'.')
                 usd_kg=line.DirectPricePerKg/rate if line.DirectPricePerKg is not None and rate else D(0)
                 fg_cost+=usd_kg*line.RatioPct/100
                 fg_buffer_cost+=usd_kg*buffer/100
@@ -147,13 +151,13 @@ def evaluate(lines,item,prices,opportunity,ready=False,today=None,ingredients=No
             chosen=next((p for p in candidates if p['ID']==line.PriceID),None) if line.PriceID else next(iter(candidates),None)
             direct=None
             if line.PriceMode=='Direct' and line.DirectPricePerKg is None:
-                if line.RatioPct:issues.append('Enter a direct ingredient price for line '+str(len(output)+1)+'.')
+                if line.RatioPct:price_issue('Enter a direct ingredient price for line '+str(len(output)+1)+'.')
                 chosen=None
             elif line.DirectPricePerKg is not None:
                 ingredient=next((i for i in ingredients or [] if i['ID']==line.IngredientID and i['Status']=='Active'),None)
                 rate=usd_rate({'CurrencyCode':line.DirectPriceCurrency},opportunity)
-                if not ingredient:issues.append('Choose an active ingredient for direct price line '+str(len(output)+1)+'.')
-                elif not rate:issues.append('Enter a positive VND / USD exchange rate for direct price line '+str(len(output)+1)+'.')
+                if not ingredient:price_issue('Choose an active ingredient for direct price line '+str(len(output)+1)+'.')
+                elif not rate:price_issue('Enter a positive VND / USD exchange rate for direct price line '+str(len(output)+1)+'.')
                 else:
                     usd_kg=line.DirectPricePerKg/rate
                     direct={'IngredientCode':ingredient['IngredientCode'],'Description':ingredient['Description'],
@@ -167,8 +171,8 @@ def evaluate(lines,item,prices,opportunity,ready=False,today=None,ingredients=No
                     selected_price=next((p for p in prices if p['ID']==line.PriceID),None)
                     reason=selected_price_issue(selected_price,line,mt,today,opportunity)
                     result.update(SelectedPrice=selected_price,PriceIssue=reason)
-                    if line.RatioPct:issues.append('Seasoning line '+str(len(output)+1)+': '+reason)
-                elif line.RatioPct:issues.append('Choose an applicable ingredient price for seasoning line '+str(len(output)+1)+'.')
+                    if line.RatioPct:price_issue('Seasoning line '+str(len(output)+1)+': '+reason)
+                elif line.RatioPct:price_issue('Choose an applicable ingredient price for seasoning line '+str(len(output)+1)+'.')
             selected=direct or chosen
             effective=D(selected['USDPerLb']) if selected else D(0)
             cost+=effective*line.RatioPct/100
@@ -180,7 +184,8 @@ def evaluate(lines,item,prices,opportunity,ready=False,today=None,ingredients=No
             result.update(PriceID=chosen['ID'] if chosen else line.PriceID,Price=chosen,DirectPrice=direct,
                           Candidates=candidates,EffectiveUSDPerLb=str(effective) if selected else None)
             output.append(result)
-        if ready and issues:raise ValueError(' '.join(issues))
+        blocking=issues if prices_required else [i for i in issues if i not in price_issues]
+        if ready and blocking:raise ValueError(' '.join(blocking))
         seasoning_price=cost
         seasoning_loss=(published_total/total-1)*100 if total else D(0)
         weight_loss=(buffer_total/total-1)*100 if total else D(0)

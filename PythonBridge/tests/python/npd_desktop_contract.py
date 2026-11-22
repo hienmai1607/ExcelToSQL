@@ -321,13 +321,17 @@ class Desktop(unittest.TestCase):
   result=api.sheet_preview(self.sheet['ID'],api.SheetSave(RowVersion=self.sheet['RowVersion'],Status='Price Ready',Lines=[RecipeLine(**r) for r in self.saved['lines']]),self.admin)['calculation']
   self.assertEqual(result['Lines'][-1]['GradeNature'],'Fine powder');self.assertEqual(result['Lines'][-1]['Origin'],'Vietnam')
 
- def test_blank_direct_source_is_saved_as_draft_but_blocks_price_ready(self):
+ def test_blank_direct_source_saves_as_price_ready_but_blocks_submission(self):
   self.setup_recipe();lines=[RecipeLine(**r) for r in self.saved['lines']]
   lines[-1].PriceID=None;lines[-1].PriceMode='Direct';lines[-1].DirectPricePerKg=None;lines[-1].DirectPriceCurrency=None
   draft=api.sheet_save(self.sheet['ID'],api.SheetSave(RowVersion=self.sheet['RowVersion'],Status='Draft',Lines=lines),self.admin)
   self.assertEqual(api.sheet_read(self.sheet['ID'],self.admin)['lines'][-1]['PriceMode'],'Direct')
   self.assertIsNone(draft['calculation']['Lines'][-1]['Price']);self.assertIsNone(draft['calculation']['SeasoningUSDPerLb'])
-  with self.assertRaisesRegex(HTTPException,'direct ingredient price'):api.sheet_save(self.sheet['ID'],api.SheetSave(RowVersion=draft['row']['RowVersion'],Status='Price Ready',Lines=lines),self.admin)
+  # Prices are optional while saving (any status) and reported as issues; Submit for approval requires them.
+  ready=api.sheet_save(self.sheet['ID'],api.SheetSave(RowVersion=draft['row']['RowVersion'],Status='Price Ready',Lines=lines),self.admin)
+  self.assertEqual(ready['row']['Status'],'Price Ready')
+  self.assertTrue(any('direct ingredient price' in i for i in ready['calculation']['Issues']))
+  with self.assertRaisesRegex(HTTPException,'direct ingredient price'):api.sheet_review(self.sheet['ID'],api.Review(RowVersion=ready['row']['RowVersion'],Action='Submit'),self.admin)
  def test_inapplicable_selected_price_keeps_master_details_and_explains_quantity(self):
   self.setup_recipe();required=Decimal(self.saved['calculation']['Lines'][-1]['Price']['RequiredQuantity'])
   self.cur.execute('UPDATE dbo.NPDIngredientPrice SET QuantityFrom=? WHERE ID=?',required+1,self.price['ID'])

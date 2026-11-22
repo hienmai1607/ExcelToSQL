@@ -11,7 +11,7 @@ LABELS = {
  "ingredients":{"IngredientCode":"Ingredient code","Description":"Description","GradeNature":"Grade/ type/ nature","Origin":"Origin","BaseUoM":"Base UoM","Status":"Status"},
  "ingredient-prices":{"IngredientCode":"Ingredient code","Description":"Description","VendorName":"Vendor","UnitPrice":"Price","CurrencyCode":"Currency","PriceUnit":"Price unit","QuantityFrom":"Quantity from","QuantityTo":"Quantity to (exclusive)","EffectiveFrom":"Effective from","EffectiveTo":"Effective to","Status":"Status"},
  "grade-densities":{"Combination":"Nuts / grades / ratio","NutDensity":"Nut density (g/ml)","UpdatedAt":"Updated / Created","UpdatedByName":"User"},
- "categories": {"CategoryName":"Category name","Status":"Status"}, "loss-defaults":{"GradeName":"Grade","ProcessType":"Process Type","LossPct":"Loss (%)","Status":"Status"}, "loss-processes": {"ProcessType":"Process Type","ComponentNames":"Recipe Components","Shared":"Shared","Status":"Status"},
+ "categories": {"CategoryName":"Category name","Status":"Status"}, "loss-defaults":{"GradeName":"Grade","ProcessType":"Process Type","LossPct":"Loss (%)","DefaultRecipe":"Default Recipe","Status":"Status"}, "loss-processes": {"ProcessType":"Process Type","Shared":"Shared","Status":"Status"},
  "ports": {"PortName":"Port name","CustomerName":"Customer","MarketCode":"Market code","MarketName":"Market","Status":"Status"}
 }
 def check_shared_layout(entity,layout):
