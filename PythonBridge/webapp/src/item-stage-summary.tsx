@@ -266,7 +266,10 @@ export function ItemStageSummary({items}: {items: Row[]}) {
                       data-from="Recipe / TCB merge"
                       data-to="Branch junction"
                       d="M670 120 V55 Q670 24 700 24 H722.2222"
-                      style={{stroke: (entriesComplete || recipeReady) && !flowBlocked ? stageColors[5] : '#c5cecc'}}
+                      style={{
+                        stroke:
+                          (entriesComplete || recipeReady) && !flowBlocked ? stageColors[5] : 'var(--border-strong)'
+                      }}
                     />
                   )}
                   {recipeRequired && (
@@ -283,7 +286,7 @@ export function ItemStageSummary({items}: {items: Row[]}) {
                         stroke:
                           (entriesComplete || reviewComplete || position >= 7) && recipeReady && !flowBlocked
                             ? 'url(#' + gradientPrefix + '-' + row.ItemID + '-junction)'
-                            : '#c5cecc'
+                            : 'var(--border-strong)'
                       }}
                     />
                   )}
@@ -314,8 +317,8 @@ export function ItemStageSummary({items}: {items: Row[]}) {
                         aria-current={!itemCanceled && index === position ? 'step' : undefined}
                         style={
                           {
-                            '--stage-in': edgeReached(index - 1) ? 'var(--stage-color)' : '#c5cecc',
-                            '--stage-out': edgeReached(index) ? 'var(--stage-color)' : '#c5cecc',
+                            '--stage-in': edgeReached(index - 1) ? 'var(--stage-color)' : 'var(--border-strong)',
+                            '--stage-out': edgeReached(index) ? 'var(--stage-color)' : 'var(--border-strong)',
                             '--stage-color': stageColors[index]
                           } as React.CSSProperties
                         }
@@ -562,14 +565,14 @@ function RecipeBranch({recipe, itemNumber, canceled}: {recipe: RecipeEvidence; i
           data-from="Product Review"
           data-to="Recipe Requested"
           d="M180 10 H200 Q216 10 216 24 V96 Q216 140 277.7778 140"
-          style={{stroke: recipe.Requested && !canceled ? 'url(#' + id + '-request)' : '#c5cecc'}}
+          style={{stroke: recipe.Requested && !canceled ? 'url(#' + id + '-request)' : 'var(--border-strong)'}}
         />
         <path
           className={recipe.Approved && !canceled ? 'reached' : 'pending'}
           data-from="Recipe Review Result"
           data-to="Recipe / TCB Review"
           d="M611.1111 140 H650 Q670 140 670 120"
-          style={{stroke: recipe.Approved && !canceled ? colors[3] : '#c5cecc'}}
+          style={{stroke: recipe.Approved && !canceled ? colors[3] : 'var(--border-strong)'}}
         />
       </svg>
       <section
@@ -605,8 +608,8 @@ function RecipeBranch({recipe, itemNumber, canceled}: {recipe: RecipeEvidence; i
                 style={
                   {
                     '--stage-color': colors[index],
-                    '--stage-in': recipe[key] && !canceled ? colors[index] : '#c5cecc',
-                    '--stage-out': recipe[fields[index + 1]] && !canceled ? colors[index] : '#c5cecc'
+                    '--stage-in': recipe[key] && !canceled ? colors[index] : 'var(--border-strong)',
+                    '--stage-out': recipe[fields[index + 1]] && !canceled ? colors[index] : 'var(--border-strong)'
                   } as React.CSSProperties
                 }
               >

@@ -23,6 +23,8 @@ import {opportunityDisplay} from './number-format';
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {lazyComponent} from './lazy-component';
+import {installTruncationTitles} from './truncation-titles';
+import {installSelectSearch} from './select-search';
 import {goTo, readRoute, useRoute} from './route';
 // Pages and large dialogs load on first use, keeping the first screen light. CSS stays in one bundle
 // (build.cssCodeSplit=false) so the stylesheet cascade order is unchanged.
@@ -50,7 +52,7 @@ const LinkedPackagingRequestView = lazyComponent(() =>
 );
 import {api, ApiError, date, text, type Page, type Row, type Session, type RequestPayload} from './api';
 import './style.css';
-import {Badge, ErrorNote, Pager, Notification} from './ui';
+import {Badge, ErrorNote, Pager, Notification, EmptyState} from './ui';
 
 import {tcbReviewItems} from './tcb-review-model';
 
@@ -524,6 +526,13 @@ function Opportunities({session}: {session: Session}) {
       setSaving(false);
     }
   }
+  // Filters in use (search box values); Clear and the empty state's Clear filters share one action.
+  const filtered = Object.values(filters).some(v => String(v ?? '').trim() !== '');
+  const clearFilters = () => {
+    headerView.setView(v => ({...v, values: {}}));
+    setFilters({});
+    setPage(1);
+  };
   return (
     <div className="customers-page opportunity-page">
       <div className="customer-heading">
@@ -673,20 +682,12 @@ function Opportunities({session}: {session: Session}) {
           <button className="primary" disabled={loading || saving}>
             Search
           </button>
-          <button
-            type="button"
-            disabled={loading || saving}
-            onClick={() => {
-              headerView.setView(v => ({...v, values: {}}));
-              setFilters({});
-              setPage(1);
-            }}
-          >
+          <button type="button" disabled={loading || saving} onClick={clearFilters}>
             Clear
           </button>
         </form>
       )}
-      <section className="panel">
+      <section className="panel" aria-busy={loading}>
         <div className="table-wrap">
           <ResizableTable
             pinFirstColumn
@@ -783,7 +784,13 @@ function Opportunities({session}: {session: Session}) {
             </tbody>
           </ResizableTable>
         </div>
-        {!loading && !groups.length && <div className="empty">No opportunities match these filters.</div>}
+        {!loading && !groups.length && (
+          <EmptyState
+            title="No opportunities match these filters."
+            hint={filtered ? 'Change or clear the filters to see more.' : undefined}
+            onClear={filtered ? clearFilters : undefined}
+          />
+        )}
         <Pager
           page={page}
           size={size}
@@ -983,7 +990,9 @@ function Opportunities({session}: {session: Session}) {
                                   onClick={() => setAllLossRows(tcbReviewItems(selected ?? [], id))}
                                 />
                               )}
-                              {itemTab === 'responses' && (
+                              {/* Responses live in the Packaging Request tab since 86b816a (the separate
+                                  Packaging Responses tab was removed), so its Summary opens from there. */}
+                              {(itemTab === 'packaging' || itemTab === 'responses') && (
                                 <IconButton
                                   icon="packagingTree"
                                   label={'Packaging Summary for ' + text(item.ProductCode) + ' item ' + id}
@@ -1109,6 +1118,8 @@ function Opportunities({session}: {session: Session}) {
     </div>
   );
 }
+installTruncationTitles();
+installSelectSearch();
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <SessionGate>

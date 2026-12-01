@@ -180,8 +180,8 @@ test('packaging request and response share compact typography and spacing in bot
   await page.getByRole('button', {name: 'Edit request PCR-1', exact: true}).click();
   const editor = page.getByRole('dialog', {name: 'Edit Packaging request', exact: true});
   await editor.getByText('Packaging request', {exact: true}).click();
-  const request = editor.getByRole('region', {name: 'Primary packaging requirements', exact: true}),
-    response = editor.getByRole('region', {name: 'Primary packaging response', exact: true});
+  const request = editor.getByRole('row', {name: 'Primary packaging requirements', exact: true}),
+    response = editor.getByRole('row', {name: 'Primary packaging response', exact: true});
   const style = (el: Element) => {
     const s = getComputedStyle(el);
     return {font: s.fontFamily, size: s.fontSize, line: s.lineHeight, weight: s.fontWeight};
@@ -202,68 +202,38 @@ test('packaging request and response share compact typography and spacing in bot
     }
     const entry = editor.getByLabel('Nut Density (g/ml)', {exact: true});
     expect(await entry.evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth))).toBeGreaterThan(0);
-    expect(await request.locator('h4').evaluate(style)).toEqual(await response.locator('h4').evaluate(style));
-    const reqLabel = request.locator('.field-label').first(),
-      respLabel = response.locator('label').first();
-    // Response Packing Way labels scale with their container (clamp 10-12px, no wrapping, since 02935d2);
-    // everything else matches the request label.
-    const {size: reqSize, ...reqRest} = await reqLabel.evaluate(style),
-      {size: respSize, ...respRest} = await respLabel.evaluate(style);
-    expect(respRest).toEqual(reqRest);
-    for (const size of [reqSize, respSize]) {
-      expect(parseFloat(size)).toBeGreaterThanOrEqual(10);
-      expect(parseFloat(size)).toBeLessThanOrEqual(12);
-    }
-    expect(await reqLabel.evaluate(el => getComputedStyle(el).fontWeight)).toBe('500');
-    expect(await request.locator('.packaging-readonly-field p').first().evaluate(style)).toEqual(
-      await editor.locator('.response-product-summary strong').evaluate(style)
+    // Request and response Packing Way tables share their layer badge, header and value typography.
+    expect(await request.locator('.packaging-layer-symbol').evaluate(style)).toEqual(
+      await response.locator('.packaging-layer-symbol').evaluate(style)
     );
-    for (const layer of ['Primary', 'Secondary']) {
-      const region = editor.getByRole('region', {name: layer + ' packaging requirements', exact: true});
-      for (const field of await region.locator('.packaging-readonly-field').all()) {
-        const label = field.locator('.field-label'),
-          value = field.locator('p');
-        await expect(label).toHaveCSS('font-size', '11px');
-        await expect(value).toHaveCSS('font-size', '13px');
-        expect(await label.evaluate(el => getComputedStyle(el).color)).not.toBe(
-          await value.evaluate(el => getComputedStyle(el).color)
-        );
-        expect(await label.evaluate(el => getComputedStyle(el).color)).toBe(
-          await page
-            .locator('html')
-            .evaluate(el => getComputedStyle(el).getPropertyValue('--muted').trim())
-            .then(hex => {
-              const parts = hex
-                .slice(1)
-                .match(/../g)!
-                .map(n => parseInt(n, 16));
-              return 'rgb(' + parts.join(', ') + ')';
-            })
-        );
-        expect(await field.evaluate(el => getComputedStyle(el).gap)).toBe('4px');
-      }
-    }
-    // Request and response layers share one compact padding (its exact value follows the current theme).
-    const padding = await request.evaluate(el => getComputedStyle(el).paddingTop);
+    const requestTable = editor.getByRole('table', {name: 'Packing Way layers', exact: true}),
+      responseTable = editor.getByRole('table', {name: 'Packing Way response layers', exact: true});
+    const reqHeader = requestTable.getByRole('columnheader').nth(1),
+      respHeader = responseTable.getByRole('columnheader').nth(1);
+    expect(await respHeader.evaluate(style)).toEqual(await reqHeader.evaluate(style));
+    await expect(reqHeader).toHaveCSS('font-size', '12px');
+    expect(await reqHeader.evaluate(el => getComputedStyle(el).fontWeight)).toBe('600');
+    const value = request.locator('.packing-cell-value').first();
+    await expect(value).toHaveCSS('font-size', '13px');
+    expect(await reqHeader.evaluate(el => getComputedStyle(el).color)).not.toBe(
+      await value.evaluate(el => getComputedStyle(el).color)
+    );
+    // Both tables use the same compact cell padding.
+    const padding = await request
+      .locator('td')
+      .first()
+      .evaluate(el => getComputedStyle(el).paddingTop);
     expect(parseFloat(padding)).toBeLessThanOrEqual(10);
-    for (const region of [request, response]) {
-      expect(await region.evaluate(el => getComputedStyle(el).paddingTop)).toBe(padding);
-      // Layer symbols share the quantity/price row, not a separate heading row.
-      await expect(region.locator('h4')).toHaveCSS('position', 'absolute');
-      await expect(region.locator('h4')).toHaveCSS('margin-bottom', '0px');
-    }
-    const input = editor.getByLabel('No of Primary Unit', {exact: true});
-    expect(await input.locator('..').evaluate(el => getComputedStyle(el).gap)).toBe('4px');
     expect(
-      await input
-        .locator('..')
-        .locator('..')
+      await response
+        .locator('td')
+        .first()
         .evaluate(el => getComputedStyle(el).paddingTop)
-    ).toBe('0px');
+    ).toBe(padding);
     await editor.screenshot({path: info.outputPath('compact-packaging-' + theme + '-1920.png')});
     if (theme === 'light') {
       await editor.getByRole('button', {name: 'Close request editor', exact: true}).click();
-      await page.getByRole('button', {name: 'Dark mode', exact: true}).click();
+      await page.getByLabel('Colour theme', {exact: true}).selectOption('dark');
       await page.getByRole('button', {name: 'Edit request PCR-1', exact: true}).click();
       await editor.getByText('Packaging request', {exact: true}).click();
     }

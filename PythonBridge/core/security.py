@@ -1,0 +1,107 @@
+"""Request hardening that costs microseconds per request (see docs/security-hardening.md).
+
+- cross_site_reason: blocks browser writes started by another site. With Windows authentication the
+  browser attaches the user's identity to any request, including one a malicious page makes.
+- add_security_headers: response headers that stop script injection, framing and content sniffing.
+- is_loopback: the local authentication modes accept callers on this machine only.
+"""
+
+from ipaddress import ip_address
+import os
+from urllib.parse import urlsplit
+
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+# The workbench is one same-origin bundle: scripts and styles from /workbench/assets, API calls to /api,
+# downloads and attachment previews through blob: URLs. React style attributes need 'unsafe-inline' for
+# styles only; scripts stay 'self'.
+WORKBENCH_CSP = "; ".join(
+    [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        "connect-src 'self'",
+        "frame-src 'self' blob:",
+        "worker-src 'self' blob:",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ]
+)
+API_CSP = "default-src 'none'; frame-ancestors 'none'"
+
+
+def _allowed_origins() -> frozenset[str]:
+    raw = os.environ.get("ALLOWED_ORIGINS", "")
+    return frozenset(o.strip().rstrip("/").lower() for o in raw.split(",") if o.strip())
+
+
+def _host_of(origin: str) -> str:
+    try:
+        return (urlsplit(origin).netloc or "").lower()
+    except ValueError:
+        return ""
+
+
+def cross_site_reason(method: str, headers) -> str | None:
+    """Why a state-changing request must be refused, or None when it may proceed.
+
+    Browsers label every request with Sec-Fetch-Site (Edge/Chrome/Firefox/Safari) and send Origin on
+    cross-origin and same-origin writes. Excel (WinHTTP/MSXML) and scripts send neither, so they pass.
+    """
+    if method.upper() not in UNSAFE_METHODS:
+        return None
+    origin = (headers.get("origin") or "").strip().rstrip("/").lower()
+    allowed = _allowed_origins()
+    site = (headers.get("sec-fetch-site") or "").strip().lower()
+    if site:
+        if site in ("same-origin", "none"):
+            return None
+        if origin and origin in allowed:
+            return None
+        return "cross-site request (" + site + ")"
+    if not origin:
+        return None
+    if origin == "null":
+        return "opaque origin"
+    if origin in allowed:
+        return None
+    own_hosts = {
+        (headers.get(name) or "").split(",")[0].strip().lower()
+        for name in ("host", "x-forwarded-host", "x-original-host")
+    } - {""}
+    if _host_of(origin) in own_hosts:
+        return None
+    return "origin " + origin + " is not this site"
+
+
+def add_security_headers(path: str, headers, forwarded_https: bool) -> None:
+    """Set protective headers unless an endpoint already chose its own value."""
+    headers.setdefault("X-Content-Type-Options", "nosniff")
+    headers.setdefault("Referrer-Policy", "same-origin")
+    headers.setdefault("X-Frame-Options", "DENY")
+    headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+    content_type = headers.get("content-type", "")
+    if path.startswith("/api/"):
+        headers.setdefault("Cache-Control", "no-store, private")
+        if content_type.startswith("application/json"):
+            headers.setdefault("Content-Security-Policy", API_CSP)
+    elif (path == "/" or path.startswith("/workbench")) and content_type.startswith("text/html"):
+        headers.setdefault("Content-Security-Policy", WORKBENCH_CSP)
+    # Browsers ignore HSTS over plain HTTP; send it when the proxy says the user is on HTTPS.
+    if forwarded_https or os.environ.get("SECURITY_HSTS", "").strip() == "1":
+        headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+
+
+def is_loopback(host: str | None) -> bool:
+    if host is None:
+        return True  # in-process calls without a socket (tests)
+    if host in ("localhost", "testclient"):
+        return True  # "testclient" is Starlette's in-process client, never a network peer
+    try:
+        return ip_address(host.split("%")[0]).is_loopback
+    except ValueError:
+        return False

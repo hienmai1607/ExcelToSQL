@@ -50,3 +50,25 @@ python tests/python/opportunity_mix_sql_contract.py; python tests/python/packagi
 python tests/python/packaging_scope_sql_contract.py; python -m unittest business_deletion_contract
 cd webapp; npx.cmd playwright test tests/shipment.spec.ts tests/products.spec.ts tests/opportunity-edit.spec.ts tests/packaging-polish.spec.ts tests/compact-interactions.spec.ts tests/packaging-fields.spec.ts tests/pkg-pricing.spec.ts
 ```
+
+## December 2026: TCB and Opportunity losses tests restored
+
+The 39 skipped tests in `tcb.spec.ts`, `tcb-versions.spec.ts` and `opportunity-losses.spec.ts` were rewritten against the current TCB Review and run again. All three files pass in full: 24 + 12 + 43 tests. The skip list (`webapp/tests/quarantine.txt`) is down from 111 to 72.
+
+**Real problems the tests found, now fixed:**
+- **Packaging Summary could not be opened.** Its item-row button only appeared in the Opportunity "Packaging Responses" tab, which was removed when responses moved into the Packaging Request tab (`docs/sales-response-review.md`). The button now appears in the Packaging Request tab (`main.tsx`).
+- **Process Loss "Test all" never showed a result for older-format losses.** The grid displays them converted to per-grade rows with a generated formula, but Test all sent the unconverted rows. The server's answer therefore never matched the displayed formula, and the result stayed "—". Test all now sends exactly what the grid shows (`opportunity-losses.tsx`). The server returns 14.5% for 1−(1−5%)(1−10%), which was checked in-process.
+- **The validation list did not focus the named field.** Clicking a problem such as "Seasoning: ratio must be between 0 and 100%" focused the first field of the item. Recipe fields are now tagged with their problem key and marked `aria-invalid`, so the list focuses exactly the field it names (`opportunity-commercial-tabs.tsx`, `opportunity-losses.tsx`).
+- **Raw Material cards were in data order.** They show beside their tree rows, but reading and Tab order were unsorted. They now follow the numeric hierarchy (`grade-tree.tsx`).
+
+**Deliberate changes the old tests predated (documented where noted):**
+- RM counts the raw share of each Level 1 recipe (RM Ratio), so RM + components + processing = product (d200d6a, `docs/tcb-packing-final-box-totals.md`).
+- Every Level 1 grade has its own recipe. RM Ratio is calculated as 100 − component ratios. Oil and the typed RM Ratio are gone; fields are named per grade, e.g. "Processing ($/lbs) 0/1" (`docs/npd-recipes.md`).
+- Processing with Loss = Processing ÷ grade yield, used in Line product.
+- Nested processing is allowed (a7828e6).
+- The first grade of a group is calculated as 100% minus its siblings.
+- Prices reload explicitly after a grade or material change.
+- Money shows 2 decimals. Floor/Both loading shows Floor load cost instead of Palletization.
+- The old Product Loss panel became the Process Loss grid. Customer-currency totals share the USD row. Comparisons are views inside TCB Review.
+
+Where a new expected value is a calculation, it was worked out by hand and the app matched (e.g. 2.83, 3.10 and 4.33 USD).

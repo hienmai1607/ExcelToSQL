@@ -2,7 +2,7 @@ import {createContext, useContext, useEffect, useRef, useState, type ReactNode} 
 import {call} from './api';
 import {setDateOptions, dateFormats, type DateFormat, type TimeFormat} from './date-format';
 import './workspace.css';
-import {IconButton} from './icons';
+import {Icon, IconButton} from './icons';
 import {ErrorNote, PageSizeSetting, LayoutPanel, ColumnOrder, Notification, InfoTip, Modal} from './ui';
 import type {MasterLayout, MasterEntity} from './master-config';
 import type {OpportunityViews} from './opportunity-view';
@@ -51,8 +51,17 @@ export type Settings = {
   status: string;
   page_size: number;
   dark: boolean;
+  /** Light, Dark or System; empty in profiles saved before the choice existed (then `dark` applies). */
+  theme?: '' | ThemeChoice;
+  /** Page keys pinned at the top of the sidebar. */
+  favourites?: string[];
+  /** Table and field spacing. */
+  density?: 'comfortable' | 'compact';
   nav_hidden: boolean;
 };
+export type ThemeChoice = 'light' | 'dark' | 'system';
+export const themeChoice = (settings: Pick<Settings, 'dark' | 'theme'>): ThemeChoice =>
+  settings.theme || (settings.dark ? 'dark' : 'light');
 export const defaults: Settings = {
   date_format: 'mm/dd/yyyy',
   time_format: '12h',
@@ -66,6 +75,7 @@ export const defaults: Settings = {
   status: '',
   page_size: 25,
   dark: false,
+  theme: '',
   nav_hidden: false
 };
 type Profile = {settings: Settings; version: number};
@@ -108,12 +118,27 @@ export function ProfileProvider({enabled, children}: {enabled: boolean; children
   useEffect(() => {
     setDateOptions(profile.settings.date_format, profile.settings.time_format);
   }, [profile.settings.date_format, profile.settings.time_format]);
+  const theme = themeChoice(profile.settings);
   useEffect(() => {
-    document.documentElement.dataset.theme = profile.settings.dark ? 'dark' : 'light';
-    return () => {
-      delete document.documentElement.dataset.theme;
+    const root = document.documentElement,
+      media = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const apply = () => {
+      root.dataset.theme = theme === 'system' ? (media?.matches ? 'dark' : 'light') : theme;
     };
-  }, [profile.settings.dark]);
+    apply();
+    if (theme === 'system') media?.addEventListener?.('change', apply);
+    return () => {
+      media?.removeEventListener?.('change', apply);
+      delete root.dataset.theme;
+    };
+  }, [theme]);
+  const density = profile.settings.density === 'compact' ? 'compact' : 'comfortable';
+  useEffect(() => {
+    document.documentElement.dataset.density = density;
+    return () => {
+      delete document.documentElement.dataset.density;
+    };
+  }, [density]);
   async function save(settings: Settings) {
     if (!ready || saving) throw new Error('Profile not ready.');
     setSaving(true);
@@ -217,7 +242,12 @@ export function AppearanceControls() {
     try {
       await save({...previous, ...next});
     } catch {
-      setAppearance({dark: previous.dark, nav_hidden: previous.nav_hidden});
+      setAppearance({
+        dark: previous.dark,
+        theme: previous.theme,
+        density: previous.density,
+        nav_hidden: previous.nav_hidden
+      });
     } finally {
       lock.current = false;
     }
@@ -231,13 +261,34 @@ export function AppearanceControls() {
         disabled={!ready || saving}
         onClick={() => changeAppearance({nav_hidden: !profile.settings.nav_hidden})}
       />
-      <IconButton
-        icon="moon"
-        label="Dark mode"
-        aria-pressed={profile.settings.dark}
-        disabled={!ready || saving}
-        onClick={() => changeAppearance({dark: !profile.settings.dark})}
-      />
+      <label className="theme-choice" title="Colour theme">
+        <Icon name="moon" />
+        <select
+          aria-label="Colour theme"
+          value={themeChoice(profile.settings)}
+          disabled={!ready || saving}
+          onChange={e => {
+            const theme = e.target.value as ThemeChoice;
+            changeAppearance({theme, dark: theme === 'dark'});
+          }}
+        >
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="system">System</option>
+        </select>
+      </label>
+      <label className="theme-choice" title="Row spacing in tables and forms">
+        <Icon name="list" />
+        <select
+          aria-label="Density"
+          value={profile.settings.density === 'compact' ? 'compact' : 'comfortable'}
+          disabled={!ready || saving}
+          onChange={e => changeAppearance({density: e.target.value as 'comfortable' | 'compact'})}
+        >
+          <option value="comfortable">Comfortable</option>
+          <option value="compact">Compact</option>
+        </select>
+      </label>
       {error && (
         <details>
           <summary>Profile needs attention</summary>

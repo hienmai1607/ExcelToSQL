@@ -22,12 +22,24 @@ const listNames: Record<string, string> = {
   pallets: 'Pallet Master',
   containers: 'Container Type Master',
   requests: 'Packaging Requests',
-  conversions: 'Unit Conversions'
+  conversions: 'Unit Conversions',
+  ingredients: 'Ingredients Master',
+  'ingredient-prices': 'Ingredient Pricing',
+  'recipe-requests': 'Recipe Requests',
+  'recipe-sheets': 'Recipe Sheets',
+  'admin-roles': 'User role',
+  'admin-users': 'User master',
+  'admin-markets': 'Market Master',
+  'admin-currencies': 'Currency Master'
 };
+/** A readable page name for the trail; pages added later still read well ("new-page" → "New Page"). */
+const pageName = (page: string) =>
+  listNames[page] ||
+  page
+    .replace(/^admin-/, '')
+    .replace(/(^|-)(\w)/g, (_, dash: string, c: string) => (dash ? ' ' : '') + c.toUpperCase());
 export function ViewTrailRoot({page, children}: {page: string; children: ReactNode}) {
-  return (
-    <ViewTrailContext.Provider value={[(listNames[page] || page) + ' List']}>{children}</ViewTrailContext.Provider>
-  );
+  return <ViewTrailContext.Provider value={[pageName(page) + ' List']}>{children}</ViewTrailContext.Provider>;
 }
 export function viewLabel(label: string) {
   const names: Record<string, string> = {

@@ -5,17 +5,46 @@ Modes:
   trusted_proxy: accept an identity only from a proxy that supplies the shared
     internal secret and X-Authenticated-User after Windows/JWT authentication;
   development_header: explicitly insecure local testing with X-User-Name.
+
+local_windows and development_header accept callers on this machine only: either would otherwise let
+anyone who can reach the port act as the service account or as any user they name.
+
+Resolved access is cached per user for AUTH_CACHE_SECONDS (default 30, 0 disables) so a request does
+not repeat the 2-3 identity queries. Administrator saves clear the cache at once in their worker;
+other API workers pick the change up within the cache window.
 """
 
 from dataclasses import dataclass
 from fastapi import Request
 import getpass
+import logging
 import os
 import secrets
+import threading
+import time
 
 from fastapi import Depends, Header, HTTPException
 
 from db import get_raw_cursor
+from security import is_loopback
+
+security_log = logging.getLogger("bridge.security")
+_cache: dict[str, tuple[float, "AccessContext"]] = {}
+_cache_lock = threading.Lock()
+_CACHE_LIMIT = 2000
+
+
+def _cache_seconds() -> float:
+    try:
+        return max(0.0, float(os.environ.get("AUTH_CACHE_SECONDS", "30")))
+    except ValueError:
+        return 30.0
+
+
+def clear_access_cache() -> None:
+    """Forget cached access, e.g. after users, roles or scopes change."""
+    with _cache_lock:
+        _cache.clear()
 
 
 @dataclass(frozen=True)
@@ -44,9 +73,19 @@ def _presented_username(
     x_user_name: str | None,
     x_authenticated_user: str | None,
     x_proxy_secret: str | None,
+    client_host: str | None = None,
 ) -> str:
     mode = os.environ.get("AUTH_MODE", "local_windows").strip().lower()
+    if mode in ("local_windows", "development_header") and not is_loopback(client_host):
+        security_log.warning("auth_refused mode=%s reason=remote_client client=%s", mode, client_host)
+        raise HTTPException(
+            status_code=403, detail="This API accepts local connections only. Use the company HTTPS address."
+        )
     if mode == "local_windows":
+        if x_authenticated_user or x_proxy_secret:
+            # A proxy is forwarding users, but every caller would become the service account.
+            security_log.error("auth_refused mode=local_windows reason=proxy_headers_present")
+            raise HTTPException(status_code=500, detail="Server authentication mode is invalid behind a proxy.")
         return getpass.getuser().strip()
     if mode == "trusted_proxy":
         expected = os.environ.get("AUTH_PROXY_SECRET", "")
@@ -66,9 +105,25 @@ def get_access_context(
 ) -> AccessContext:
     if request is not None and hasattr(request.state, "bridge_access"):
         return request.state.bridge_access
-    username = _presented_username(x_user_name, x_authenticated_user, x_proxy_secret)
+    client = request.client.host if request is not None and request.client else None
+    username = _presented_username(x_user_name, x_authenticated_user, x_proxy_secret, client)
     if not username:
         raise HTTPException(status_code=401, detail="Username is incorrect.")
+    ttl, key = _cache_seconds(), username.lower()
+    if ttl:
+        hit = _cache.get(key)
+        if hit and hit[0] > time.monotonic():
+            return hit[1]
+    context = _load_access(username)
+    if ttl:
+        with _cache_lock:
+            if len(_cache) >= _CACHE_LIMIT:
+                _cache.clear()
+            _cache[key] = (time.monotonic() + ttl, context)
+    return context
+
+
+def _load_access(username: str) -> AccessContext:
 
     with get_raw_cursor() as cursor:
         cursor.execute(
@@ -99,6 +154,7 @@ def get_access_context(
                     roles.setdefault(role_id,{})[page]=level
                 permissions=merge_permissions(direct,roles.values())
     if not rows:
+        security_log.warning("auth_refused reason=unknown_or_inactive_user user=%s", username)
         raise HTTPException(status_code=401, detail="Username is incorrect.")
     return AccessContext(
         user_id=int(rows[0][0]),

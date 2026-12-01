@@ -2,10 +2,10 @@
 .dialog.pkg-pricing-dialog{width:min(1380px,96vw);max-width:96vw;padding:22px;max-height:92vh}
 .pkg-pricing-dialog h2{font-size:1.35rem;margin:0}
 .pkg-pricing-dialog input,.pkg-pricing-dialog select{min-height:34px;padding:6px 9px}
-.pkg-pricing-dialog label{font-size:.85rem}
-.pricing-catalog{overflow:auto;max-height:240px;border:1px solid var(--line,#d2dfdc);margin:12px 0}
+.pkg-pricing-dialog label{}
+.pricing-catalog{overflow:auto;max-height:240px;border:1px solid var(--line,var(--border-strong));margin:12px 0}
 .pricing-catalog table{min-width:780px;width:100%;font-size:.82rem}
-.pricing-catalog th{position:sticky;top:0;background:var(--surface,#f5f8f7);z-index:1}
+.pricing-catalog th{position:sticky;top:0;background:var(--surface,var(--surface-alt));z-index:1}
 .pricing-catalog td,.pricing-catalog th,.pricing-history td,.pricing-history th{padding:7px 9px;text-align:left}
 .pricing-effective-date{white-space:nowrap}
 .pricing-components{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;margin-top:12px;align-items:start}
@@ -16,19 +16,19 @@
 .pricing-components .pricing-entry-grid,.pricing-components .pricing-area-details{grid-template-columns:minmax(0,1fr)}
 .pricing-components label,.pricing-components input,.pricing-components select{min-width:0;width:100%}
 .pricing-components p{font-size:.85rem;margin-bottom:0}
-.pricing-previous{border-top:1px solid var(--line,#d2dfdc);padding-top:8px}
-.pricing-previous small{display:block;color:var(--muted,#657873);margin-top:3px}
+.pricing-previous{border-top:1px solid var(--line,var(--border-strong));padding-top:8px}
+.pricing-previous small{display:block;color:var(--muted,var(--text-muted));margin-top:3px}
 .pricing-entry-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:8px}
 .pricing-total{display:flex;gap:24px;flex-wrap:wrap;margin-top:12px;padding:12px}
 .pricing-type-field{display:flex;gap:6px;align-items:center}
 .pricing-type-field select{flex:1;min-width:0}
-.pricing-summary{font-size:.8rem;color:var(--muted,#657873);margin-top:4px}
+.pricing-summary{font-size:.8rem;color:var(--muted,var(--text-muted));margin-top:4px}
 .pricing-history{margin-bottom:12px;overflow:auto}
 .pricing-reference{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px;margin:12px 0}
 .pricing-reference select{width:100%;min-width:0}
-.pricing-area-details{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(0,1fr));gap:10px;margin-top:10px;border-top:1px solid var(--line,#d2dfdc);padding-top:10px}
+.pricing-area-details{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(0,1fr));gap:10px;margin-top:10px;border-top:1px solid var(--line,var(--border-strong));padding-top:10px}
 .pricing-conversion{display:flex;flex-direction:column;gap:4px;font-size:.85rem}
-.pricing-conversion small{color:var(--muted,#657873)}
+.pricing-conversion small{color:var(--muted,var(--text-muted))}
 .pricing-area-details p{grid-column:1/-1;margin:0}
 @media(max-width:520px){.pricing-reference{grid-template-columns:1fr}}
 @media(max-width:950px){.pricing-entry-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pricing-area-details{grid-template-columns:repeat(2,minmax(0,1fr))}.pricing-conversion{grid-column:1/-1}}
@@ -58,13 +58,13 @@ dialog.pkg-pricing-dialog.packaging-reference-dialog[open]>.customer-editor-head
 .packaging-reference-dialog .reference-copy-preview{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;padding:12px}
 .reference-copy-preview h3{margin:0 0 6px}
 .reference-copy-preview p{margin:0}
-.floor-load-proposals{margin-top:12px;border-top:1px solid var(--border,#dce5e5);padding-top:8px}
+.floor-load-proposals{margin-top:12px;border-top:1px solid var(--border,var(--border));padding-top:8px}
 .floor-load-proposals h4{display:flex;align-items:center;gap:8px;margin:0 0 8px}
 .floor-load-proposals table{width:100%}
 .floor-proposal-details{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:10px}
 .floor-proposal-details input{max-width:150px}
 .app dialog.load-planner.floor-load-view{height:min(850px,96dvh);overflow:hidden}
 .floor-load-view>.floor-load-proposals{flex:1;min-height:0;padding:0;margin:4px 0;border:0}
-.floor-load-view .load-container-table input[type=checkbox],.load-container-table input[type=checkbox]{width:16px;height:16px;min-height:16px;accent-color:var(--primary,#1a706a)}
+.floor-load-view .load-container-table input[type=checkbox],.load-container-table input[type=checkbox]{width:16px;height:16px;min-height:16px;accent-color:var(--primary,var(--primary))}
 @media(max-width:850px){.floor-load-view>.floor-load-proposals{overflow:auto;min-height:0}.floor-load-view .load-container-table{overflow:auto;flex:none}.floor-load-view .load-container-table table{min-width:620px}}
 .floor-load-view>.record-action-bar,.floor-load-view>label{flex:none}

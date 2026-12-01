@@ -1,7 +1,7 @@
 import {scrollAddedRecord} from './expand-scroll';
 import {useEffect, useRef, useState} from 'react';
 import {api, ApiError, type Row} from './api';
-import {Modal, ErrorNote, Badge} from './ui';
+import {Modal, ErrorNote, Badge, blockedReason, SaveHint, UNKNOWN_SAVE} from './ui';
 import {IconButton} from './icons';
 type Entry = {
   key: number;
@@ -271,6 +271,20 @@ export function CustomerCreate({
           + Add customer section
         </button>
         <div className="actions batch-actions">
+          <SaveHint
+            reason={
+              busy
+                ? ''
+                : blockedReason([
+                    [uncertain, UNKNOWN_SAVE],
+                    [
+                      !lookups.markets.length || !lookups.currencies.length,
+                      'Markets or currencies could not be loaded.'
+                    ],
+                    [!pending.length, 'Add a customer to save.']
+                  ])
+            }
+          />
           <button
             type="submit"
             className="primary"

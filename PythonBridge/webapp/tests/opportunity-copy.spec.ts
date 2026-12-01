@@ -189,6 +189,7 @@ test('line copy fills another item but keeps its own Product', async ({page}) =>
   await dialog.getByLabel('Copy information from item', {exact: true}).selectOption({index: 1});
   await dialog.getByRole('button', {name: 'Copy information', exact: true}).click();
   await expect(second.getByLabel('Product *')).toHaveValue('3');
-  await expect(second.getByLabel('Annual units *')).toHaveValue('1000');
+  // Copied units show with a thousand separator when the box is not being edited.
+  await expect(second.getByLabel('Annual units *')).toHaveValue('1,000');
   await expect(second.getByLabel('Estimated award %')).toHaveValue('35');
 });

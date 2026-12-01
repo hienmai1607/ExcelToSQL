@@ -5,9 +5,12 @@ import {IconButton} from './icons';
 import {Modal} from './ui';
 import {AddMasterButton} from './add-master-button';
 import type {NPDLookups, NPDRow, RecipeCalculation, RecipeLine, RecipeQuote} from './npd-model';
+import {finalProcessRows, type FinalProcessRow, type RecipeDetails} from './recipe-levels';
 
 type Props = {
   derived?: boolean;
+  /** Final Process view: the Details levels. Shows only what enters each nut's last level. */
+  finalProcess?: RecipeDetails | null;
   exchangeRate: string;
   estimatedMT: number;
   lines: RecipeLine[];
@@ -204,6 +207,7 @@ function PriceList({
 
 export function RecipeIngredientTable({
   derived = false,
+  finalProcess = null,
   exchangeRate,
   estimatedMT,
   lines,
@@ -224,12 +228,30 @@ export function RecipeIngredientTable({
   onVendorEdited
 }: Props) {
   const [priceList, setPriceList] = useState<number | null>(null);
-  const disabled = !canWrite || busy,
-    total = lines.reduce((sum, line) => sum + Number(line.RatioPct), 0);
-  const totalBuffer = lines.reduce(
-    (sum, line, index) => sum + Number(calculation?.Lines[index]?.BufferRatio ?? lineBuffer(line)),
-    0
-  );
+  const disabled = !canWrite || busy;
+  // USD/kg of a Full view line, as shown in its price column (direct price, else the applicable quote).
+  const usdOf = (index: number) => {
+    const line = lines[index];
+    if (!line) return null;
+    const raw = line.Kind === 'Raw',
+      direct = directPriceValues(line, exchangeRate),
+      manual = raw || line.PriceMode === 'Direct' || direct != null,
+      calc = calculation?.Lines[index],
+      value = direct?.USDPerKg ?? (manual ? undefined : (calc?.USDPerKg ?? calc?.Price?.USDPerKg));
+    return value == null || value === '' ? null : Number(value);
+  };
+  const gradeName = (path: string) => String(grades.find(g => '0/' + g.ID === path)?.Grade ?? path);
+  const rows: (FinalProcessRow | {kind: 'line'; index: number})[] = finalProcess
+    ? finalProcessRows(finalProcess, lines, usdOf, gradeName)
+    : lines.map((_, index) => ({kind: 'line' as const, index}));
+  const shares = rows.filter((row): row is FinalProcessRow => 'ratio' in row);
+  const total = finalProcess
+      ? shares.reduce((sum, row) => sum + row.ratio, 0)
+      : lines.reduce((sum, line) => sum + Number(line.RatioPct), 0),
+    totalBuffer = finalProcess
+      ? shares.reduce((sum, row) => sum + row.buffer, 0)
+      : lines.reduce((sum, line, index) => sum + Number(calculation?.Lines[index]?.BufferRatio ?? lineBuffer(line)), 0);
+  const rate = Number(exchangeRate) > 0 ? Number(exchangeRate) : null;
   const selectPrice = (index: number, id: number | null) =>
     onChange(index, {
       PriceID: id,
@@ -239,10 +261,17 @@ export function RecipeIngredientTable({
       DirectVendorID: null
     });
   return (
-    <section className="npd-ingredients-section" aria-label="Recipe ingredients">
+    <section
+      className="npd-ingredients-section"
+      aria-label={finalProcess ? 'Final process ingredients' : 'Recipe ingredients'}
+    >
       <div className="npd-table-heading">
-        <h3>Recipe ingredients</h3>
-        <span>Ratios are percentages of the finished recipe</span>
+        <h3>{finalProcess ? 'Final process ingredients' : 'Recipe ingredients'}</h3>
+        <span>
+          {finalProcess
+            ? "What enters each nut's last level, as percentages of the finished recipe; earlier levels appear as one output line"
+            : 'Ratios are percentages of the finished recipe'}
+        </span>
       </div>
       {canWrite &&
         !derived &&
@@ -275,7 +304,10 @@ export function RecipeIngredientTable({
           </label>
         )}
       <div className="table-scroll">
-        <table className="npd-recipe-table" aria-label="Recipe ingredients">
+        <table
+          className={'npd-recipe-table' + (finalProcess ? ' npd-final-process' : '')}
+          aria-label={finalProcess ? 'Final process ingredients' : 'Recipe ingredients'}
+        >
           <colgroup>
             {[
               'number',
@@ -325,7 +357,56 @@ export function RecipeIngredientTable({
             </tr>
           </thead>
           <tbody>
-            {lines.map((line, index) => {
+            {rows.map((row, position) => {
+              if (row.kind === 'output') {
+                const usd = row.usdPerKg,
+                  label = 'final line ' + (position + 1);
+                return (
+                  <tr key={'output-' + row.gradePath} className="npd-raw-row npd-output-row">
+                    <td className="npd-line-number">{position + 1}</td>
+                    <td className="npd-ingredient-code" title={row.gradePath}>
+                      {row.gradePath}
+                    </td>
+                    <td title={'Output of Level ' + row.fromLevel}>
+                      {row.name}
+                      <span className="npd-output-level">{' \u00b7 Level ' + row.fromLevel + ' output'}</span>
+                    </td>
+                    <td className="npd-grade-name">{gradeName(row.gradePath)}</td>
+                    <td>NA</td>
+                    <td className="npd-numeric" aria-label={'Ratio ' + label}>
+                      {number(row.ratio)}
+                    </td>
+                    <td className="npd-numeric" aria-label={'Loss ' + label}>
+                      {number(row.loss)}
+                    </td>
+                    <td className="npd-numeric" aria-label={'Buffer ratio ' + label}>
+                      {number(row.buffer)}
+                    </td>
+                    <td className="npd-numeric">{number((row.buffer / 100) * estimatedMT * 1000, 3)}</td>
+                    <td>{'\u2014'}</td>
+                    <td>{'\u2014'}</td>
+                    <td
+                      className="npd-numeric"
+                      aria-label={'Price (VND/KG) ' + label}
+                      title="Rolled-up cost of the earlier levels per kg of this output, including their losses"
+                    >
+                      {usd == null || rate == null ? '\u2014' : number(usd * rate)}
+                    </td>
+                    <td
+                      className="npd-numeric"
+                      aria-label={'Price (USD/KG) ' + label}
+                      title="Rolled-up cost of the earlier levels per kg of this output, including their losses"
+                    >
+                      {number(usd)}
+                    </td>
+                    <td />
+                    <td />
+                  </tr>
+                );
+              }
+              const index = row.index,
+                line = lines[index],
+                share = 'ratio' in row ? row : null;
               const calc = calculation?.Lines[index],
                 raw = line.Kind === 'Raw',
                 grade = grades.find(g => '0/' + g.ID === line.GradePath),
@@ -350,7 +431,7 @@ export function RecipeIngredientTable({
               }
               return (
                 <tr key={index} className={raw ? 'npd-raw-row' : 'npd-seasoning-row'}>
-                  <td className="npd-line-number">{index + 1}</td>
+                  <td className="npd-line-number">{position + 1}</td>
                   <td
                     className="npd-ingredient-code"
                     title={raw ? (line.GradePath ?? '') : text(ingredient?.IngredientCode)}
@@ -410,81 +491,98 @@ export function RecipeIngredientTable({
                   <td title={raw ? 'NA' : text(calc?.Origin ?? ingredient?.Origin)}>
                     {raw ? 'NA' : text(calc?.Origin ?? ingredient?.Origin)}
                   </td>
-                  <td className="npd-numeric">
-                    <RecipeNumberInput
-                      label={'Ratio line ' + (index + 1)}
-                      max={100}
-                      value={line.RatioPct}
-                      disabled={disabled || derived}
-                      displayOnly={derived}
-                      onChange={value => onChange(index, {RatioPct: value, PriceID: null})}
-                    />
-                  </td>
-                  <td className="npd-numeric">
-                    {derived ? (
-                      <RecipeNumberInput
-                        label={'Loss line ' + (index + 1)}
-                        value={line.LossPct}
-                        disabled
-                        displayOnly
-                        onChange={() => undefined}
-                      />
-                    ) : raw ? (
-                      '\u2014'
-                    ) : (
-                      <RecipeNumberInput
-                        label={'Loss line ' + (index + 1)}
-                        max={99.999999}
-                        value={line.LossPct}
-                        disabled={disabled}
-                        onChange={value => onChange(index, {LossPct: value, PriceID: null})}
-                      />
-                    )}
-                  </td>
-                  {derived ? (
-                    <td
-                      className={'npd-numeric' + (manualBuffer ? ' npd-buffer-manual' : '')}
-                      title={
-                        manualBuffer
-                          ? 'Manual buffer. Calculated: ' + number(calc?.CalculatedBufferRatio ?? calculated, 6)
-                          : undefined
-                      }
-                    >
-                      <span className="npd-buffer-input">
+                  {share ? (
+                    <>
+                      <td className="npd-numeric" aria-label={'Ratio final line ' + (position + 1)}>
+                        {number(share.ratio)}
+                      </td>
+                      <td className="npd-numeric" aria-label={'Loss final line ' + (position + 1)}>
+                        {number(share.loss)}
+                      </td>
+                      <td className="npd-numeric" aria-label={'Buffer ratio final line ' + (position + 1)}>
+                        {number(share.buffer)}
+                      </td>
+                      <td className="npd-numeric">{number((share.buffer / 100) * estimatedMT * 1000, 3)}</td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="npd-numeric">
                         <RecipeNumberInput
-                          label={'Buffer ratio line ' + (index + 1)}
-                          value={
-                            manualBuffer
-                              ? String(line.BufferRatioPct)
-                              : String(calc?.CalculatedBufferRatio ?? calculated)
-                          }
-                          disabled={disabled}
-                          displayOnly={!canWrite}
-                          onChange={value =>
-                            onChange(index, {BufferRatioPct: value === '' ? null : value, PriceID: null})
-                          }
+                          label={'Ratio line ' + (index + 1)}
+                          max={100}
+                          value={line.RatioPct}
+                          disabled={disabled || derived}
+                          displayOnly={derived}
+                          onChange={value => onChange(index, {RatioPct: value, PriceID: null})}
                         />
-                        {manualBuffer && canWrite && (
-                          <IconButton
-                            icon="refresh"
-                            label={'Reset buffer line ' + (index + 1)}
+                      </td>
+                      <td className="npd-numeric">
+                        {derived ? (
+                          <RecipeNumberInput
+                            label={'Loss line ' + (index + 1)}
+                            value={line.LossPct}
+                            disabled
+                            displayOnly
+                            onChange={() => undefined}
+                          />
+                        ) : raw ? (
+                          '\u2014'
+                        ) : (
+                          <RecipeNumberInput
+                            label={'Loss line ' + (index + 1)}
+                            max={99.999999}
+                            value={line.LossPct}
                             disabled={disabled}
-                            onClick={() => onChange(index, {BufferRatioPct: null, PriceID: null})}
+                            onChange={value => onChange(index, {LossPct: value, PriceID: null})}
                           />
                         )}
-                      </span>
-                    </td>
-                  ) : (
-                    <td className="npd-numeric" title={String(calc?.BufferRatio ?? buffer)}>
-                      {number(calc?.BufferRatio ?? buffer)}
-                    </td>
+                      </td>
+                      {derived ? (
+                        <td
+                          className={'npd-numeric' + (manualBuffer ? ' npd-buffer-manual' : '')}
+                          title={
+                            manualBuffer
+                              ? 'Manual buffer. Calculated: ' + number(calc?.CalculatedBufferRatio ?? calculated, 6)
+                              : undefined
+                          }
+                        >
+                          <span className="npd-buffer-input">
+                            <RecipeNumberInput
+                              label={'Buffer ratio line ' + (index + 1)}
+                              value={
+                                manualBuffer
+                                  ? String(line.BufferRatioPct)
+                                  : String(calc?.CalculatedBufferRatio ?? calculated)
+                              }
+                              disabled={disabled}
+                              displayOnly={!canWrite}
+                              onChange={value =>
+                                onChange(index, {BufferRatioPct: value === '' ? null : value, PriceID: null})
+                              }
+                            />
+                            {manualBuffer && canWrite && (
+                              <IconButton
+                                icon="refresh"
+                                label={'Reset buffer line ' + (index + 1)}
+                                disabled={disabled}
+                                onClick={() => onChange(index, {BufferRatioPct: null, PriceID: null})}
+                              />
+                            )}
+                          </span>
+                        </td>
+                      ) : (
+                        <td className="npd-numeric" title={String(calc?.BufferRatio ?? buffer)}>
+                          {number(calc?.BufferRatio ?? buffer)}
+                        </td>
+                      )}
+                      <td
+                        className="npd-numeric"
+                        title={String(Number(calc?.TotalQtyMT ?? (buffer / 100) * estimatedMT) * 1000)}
+                      >
+                        {number(Number(calc?.TotalQtyMT ?? (buffer / 100) * estimatedMT) * 1000, 3)}
+                      </td>
+                    </>
                   )}
-                  <td
-                    className="npd-numeric"
-                    title={String(Number(calc?.TotalQtyMT ?? (buffer / 100) * estimatedMT) * 1000)}
-                  >
-                    {number(Number(calc?.TotalQtyMT ?? (buffer / 100) * estimatedMT) * 1000, 3)}
-                  </td>
                   <td>
                     {raw ? (
                       '\u2014'

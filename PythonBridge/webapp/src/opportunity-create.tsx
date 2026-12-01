@@ -7,7 +7,7 @@ import {newId} from './id';
 import {scrollExpandedSection, scrollExpandedItem} from './expand-scroll';
 import {useEffect, useRef, useState, useMemo} from 'react';
 import {ApiError, call, type Row} from './api';
-import {Modal, ErrorNote, Badge, FieldLabel, Notification, Pager} from './ui';
+import {Modal, ErrorNote, Badge, FieldLabel, Notification, Pager, blockedReason, SaveHint, UNKNOWN_SAVE} from './ui';
 import {useProfile} from './profile';
 import {GradeSnapshotIcon, parseGradeSnapshot, type GradeSnapshot} from './opportunity-grade-snapshot';
 import {
@@ -38,6 +38,7 @@ import {
   type EntrySummary
 } from './opportunity-testing-layout';
 import './opportunity-testing-layout.css';
+import {GroupedInput} from './numeric-input';
 
 // Hard rollback: disable the experiment; stored preferences cannot re-enable it.
 export const opportunityTestingLayoutEnabled = false;
@@ -1002,6 +1003,7 @@ export function OpportunityCreate({
         'dialog opportunity-editor opportunity-entry-dialog record-dialog' +
         (testingLayout ? ' opportunity-layout-testing' : '')
       }
+      dirty={!!dirty}
       onClose={close}
     >
       <div className="customer-editor-heading">
@@ -1162,7 +1164,7 @@ export function OpportunityCreate({
 
                   <label className="opportunity-rate">
                     <FieldLabel help="1 USD = this many VND">VND / USD *</FieldLabel>
-                    <input
+                    <GroupedInput
                       aria-label="Exchange rate VND per USD *"
                       required
                       inputMode="decimal"
@@ -1174,7 +1176,7 @@ export function OpportunityCreate({
                     <FieldLabel help={'1 USD = this many ' + (customerCurrency || 'customer currency units')}>
                       {(customerCurrency || 'Customer currency') + ' / USD *'}
                     </FieldLabel>
-                    <input
+                    <GroupedInput
                       aria-label="Exchange rate Customer Currency per USD *"
                       required
                       inputMode="decimal"
@@ -1444,7 +1446,7 @@ export function OpportunityCreate({
                                     <label>
                                       Net weight (g)
                                       <span className="inline-master-field">
-                                        <input
+                                        <GroupedInput
                                           aria-label="Net weight (g)"
                                           readOnly={!!mix}
                                           inputMode="decimal"
@@ -1480,7 +1482,7 @@ export function OpportunityCreate({
                                         >
                                           Annual units{x.parent ? '' : ' *'}
                                         </FieldLabel>
-                                        <input
+                                        <GroupedInput
                                           aria-label={x.parent ? 'Annual units' : 'Annual units *'}
                                           required={!x.parent}
                                           readOnly={!!x.parent}
@@ -1494,7 +1496,7 @@ export function OpportunityCreate({
                                         <>
                                           <label className="entry-pct">
                                             Estimated award %
-                                            <input
+                                            <GroupedInput
                                               inputMode="decimal"
                                               value={x.percent}
                                               onChange={e => change(x.key, 'percent', e.target.value)}
@@ -1518,7 +1520,7 @@ export function OpportunityCreate({
                                           {!testingLayout && (
                                             <label>
                                               Shelf price ({customerCurrency || 'customer currency'}/unit)
-                                              <input
+                                              <GroupedInput
                                                 aria-label="Shelf price"
                                                 inputMode="decimal"
                                                 value={x.price}
@@ -1716,7 +1718,7 @@ export function OpportunityCreate({
                                   {testingLayout && entryTab === 'financials' && !x.parent && (
                                     <label>
                                       Shelf price ({customerCurrency || 'customer currency'}/unit)
-                                      <input
+                                      <GroupedInput
                                         aria-label="Shelf price"
                                         inputMode="decimal"
                                         value={x.price}
@@ -1892,19 +1894,33 @@ export function OpportunityCreate({
                 onClick={savePageSize}
               />
             )}
-            <button
-              className="primary"
-              disabled={
-                busy ||
-                uncertain ||
-                loading ||
-                (editing && !dirty) ||
-                !lookups.customers.length ||
-                (!editing && !products.length)
-              }
-            >
-              Review & save
-            </button>
+            {(() => {
+              const reason = blockedReason([
+                [uncertain, UNKNOWN_SAVE],
+                [!loading && !lookups.customers.length, 'No Customers could be loaded.'],
+                [!loading && !editing && !products.length, 'No Products are available for this Customer.'],
+                [editing && !dirty, 'No changes yet.']
+              ]);
+              return (
+                <>
+                  <SaveHint reason={busy || loading ? '' : reason} />
+                  <button
+                    className="primary"
+                    title={reason || undefined}
+                    disabled={
+                      busy ||
+                      uncertain ||
+                      loading ||
+                      (editing && !dirty) ||
+                      !lookups.customers.length ||
+                      (!editing && !products.length)
+                    }
+                  >
+                    Review & save
+                  </button>
+                </>
+              );
+            })()}
           </div>
         </footer>
       </form>

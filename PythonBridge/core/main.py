@@ -8,6 +8,8 @@ Run with: uvicorn main:app --host 0.0.0.0 --port 8000
 import logging
 import time
 import uuid
+from auth import clear_access_cache
+from security import add_security_headers, cross_site_reason
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -156,12 +158,18 @@ async def workspace_permissions(request: Request, call_next):
   from fastapi.responses import JSONResponse
   from auth import get_access_context
   from workspace_access import enforce_route
+  reason=cross_site_reason(request.method,request.headers)
+  if reason:
+   logging.getLogger("bridge.security").warning("cross_site_blocked method=%s path=%s reason=%s",request.method,request.url.path,reason)
+   return JSONResponse({"detail":"This request came from another site and was blocked."},status_code=403)
   try:
    ctx=await run_in_threadpool(get_access_context,request,
     request.headers.get("X-User-Name"),request.headers.get("X-Authenticated-User"),request.headers.get("X-Proxy-Secret"))
    request.state.bridge_access=ctx
    enforce_route(ctx,request.url.path,request.method)
   except HTTPException as exc:
+   if exc.status_code==403:
+    logging.getLogger("bridge.security").warning("access_denied path=%s method=%s",request.url.path,request.method)
    return JSONResponse({"detail":exc.detail},status_code=exc.status_code)
  return await call_next(request)
 
@@ -177,6 +185,11 @@ async def request_metrics(request: Request, call_next):
     duration_ms = (time.perf_counter() - started) * 1000
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Bridge-Contract"] = BRIDGE_CONTRACT_VERSION
+    add_security_headers(
+        request.url.path,
+        response.headers,
+        request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https",
+    )
     if request.url.path.startswith("/api/ai/"):
         response.headers["Cache-Control"] = "no-store, private"
     logger.info(
@@ -246,13 +259,19 @@ def user_batch(payload: UserBatchRequest, username: str = Depends(get_current_us
         )
         for r in payload.rows
     ]
-    return _run_admin_master_batch("dbo.usp_User_Batch", rows, username, is_admin)
+    try:
+        return _run_admin_master_batch("dbo.usp_User_Batch", rows, username, is_admin)
+    finally:
+        clear_access_cache()
 
 
 @app.post("/api/user-access/batch")
 def user_access_batch(payload: UserAccessBatchRequest, username: str = Depends(get_current_username), is_admin: bool = Depends(get_is_admin)):
     rows = [(r.row_num, r.command, safe_id(r.access_id), safe_id(r.user_id), safe_text(r.scope), b64_to_bytes(r.row_version)) for r in payload.rows]
-    return _run_admin_master_batch("dbo.usp_UserAccess_Batch", rows, username, is_admin)
+    try:
+        return _run_admin_master_batch("dbo.usp_UserAccess_Batch", rows, username, is_admin)
+    finally:
+        clear_access_cache()
 
 
 @app.get("/api/user")

@@ -307,13 +307,16 @@ export function Modal({
   label,
   onClose,
   className = 'dialog',
-  hidden = false
+  hidden = false,
+  dirty = false
 }: {
   children: ReactNode;
   label: string;
   onClose: () => void;
   className?: string;
   hidden?: boolean;
+  /** Unsaved changes: shows "Unsaved changes" beside the title. */
+  dirty?: boolean;
 }) {
   const path = [...useContext(ViewTrailContext), viewLabel(label)];
   const ref = useRef<HTMLDialogElement>(null);
@@ -323,6 +326,22 @@ export function Modal({
     else node.close();
     return () => node.close();
   }, [hidden]);
+  // Ctrl+S (Cmd+S) saves from anywhere in the dialog: it presses the dialog's own enabled save button,
+  // so every rule of that button (and its review step) still applies. The browser's "save page" never opens.
+  useEffect(() => {
+    const node = ref.current!;
+    const save = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const button = Array.from(node.querySelectorAll<HTMLButtonElement>('button.primary')).find(
+        b => !b.disabled && b.closest('dialog') === node && /save/i.test(b.textContent ?? '')
+      );
+      button?.click();
+    };
+    node.addEventListener('keydown', save);
+    return () => node.removeEventListener('keydown', save);
+  }, []);
   // Escape disabled form fieldsets, but retain workspace styles and session locking.
   // Portal events still bubble through React: keep submits inside this dialog.
   return createPortal(
@@ -331,6 +350,7 @@ export function Modal({
         ref={ref}
         className={className}
         aria-label={label}
+        data-dirty={dirty ? 'true' : undefined}
         onSubmit={e => e.stopPropagation()}
         onCancel={e => {
           e.preventDefault();
@@ -343,5 +363,31 @@ export function Modal({
       </dialog>
     </ViewTrailContext.Provider>,
     document.querySelector('.app') || document.body
+  );
+}
+
+/** Why a save button is disabled: the first rule that applies. Busy/loading states give no message
+ * because they pass on their own. */
+export function blockedReason(rules: [boolean, string][]) {
+  return rules.find(([applies]) => applies)?.[1] ?? '';
+}
+export const UNKNOWN_SAVE = 'The last save result is unknown. Refresh before saving again.';
+/** A short note beside a disabled save button saying what to do. */
+export function SaveHint({reason}: {reason: string}) {
+  return reason ? <span className="save-blocked-hint">{reason}</span> : null;
+}
+
+/** One look for "nothing to show": the message, an optional hint, and Clear filters when filters hide rows. */
+export function EmptyState({title, hint, onClear}: {title: string; hint?: string; onClear?: () => void}) {
+  return (
+    <div className="empty empty-state">
+      <strong>{title}</strong>
+      {hint && <span>{hint}</span>}
+      {onClear && (
+        <button type="button" onClick={onClear}>
+          Clear filters
+        </button>
+      )}
+    </div>
   );
 }

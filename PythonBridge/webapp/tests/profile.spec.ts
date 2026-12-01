@@ -64,7 +64,7 @@ async function mock(page: Page) {
   });
   await page.goto('./');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
-  await expect(page.getByRole('button', {name: 'Dark mode'})).toBeEnabled();
+  await expect(page.getByLabel('Colour theme', {exact: true})).toBeEnabled();
   return {profile: () => profile, exported: () => exported};
 }
 test('saved columns filters and page size restore after reload; export is visible snapshot', async ({page}) => {
@@ -95,9 +95,9 @@ test('saved columns filters and page size restore after reload; export is visibl
 });
 test('icon rail remains usable; sidebar dark mode and appearance persist', async ({page}) => {
   await mock(page);
-  await page.getByRole('button', {name: 'Dark mode', exact: true}).click();
+  await page.getByLabel('Colour theme', {exact: true}).selectOption('dark');
   await page.getByRole('button', {name: 'Collapse navigation'}).click();
-  await expect(page.getByRole('button', {name: 'Dark mode'})).toBeEnabled();
+  await expect(page.getByLabel('Colour theme', {exact: true})).toBeEnabled();
   await expect(page.getByRole('button', {name: 'Save appearance'})).toHaveCount(0);
   await page.reload();
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
@@ -187,7 +187,7 @@ test('theme auto-save failure reverts appearance and reports error', async ({pag
       return route.fulfill({status: 409, json: {detail: 'Profile changed elsewhere. Reload profile.'}});
     return route.fallback();
   });
-  await page.getByRole('button', {name: 'Dark mode', exact: true}).click();
+  await page.getByLabel('Colour theme', {exact: true}).selectOption('dark');
   await expect(page.getByText('Profile needs attention')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.getByText('Profile needs attention').click();

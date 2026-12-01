@@ -1,4 +1,4 @@
-.load-planner{width:min(1500px,96vw);max-width:96vw;padding:24px}.load-planner-layout{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:24px}.load-input-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.load-input-grid label{min-width:0}.load-input-grid input,.load-input-grid select{width:100%;min-width:0}.load-planner fieldset{padding:12px;margin:12px 0;border:1px solid #d5e0dd;border-radius:10px}.load-planner label{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}.load-planner label.load-check{flex-direction:row;align-items:center;gap:8px}.load-scene canvas{width:100%;height:430px;background:linear-gradient(#f0f6f7,#fff);border-radius:12px;touch-action:none;cursor:grab}.load-view-controls{display:flex;gap:8px;flex-wrap:wrap}.load-summary{display:flex;gap:24px;flex-wrap:wrap;margin:16px 0}.load-summary strong{display:block;font-size:1.5rem}.load-planner .customer-editor-heading{position:sticky;top:0;background:white;z-index:2}.load-warning{padding:10px;border-left:3px solid #c79537;background:#fff9ed}.load-launcher{margin:8px 0}@media(max-width:850px){.load-planner-layout{grid-template-columns:1fr}.load-scene canvas{height:320px}.load-input-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.load-planner{width:min(1500px,96vw);max-width:96vw;padding:24px}.load-planner-layout{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:24px}.load-input-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.load-input-grid label{min-width:0}.load-input-grid input,.load-input-grid select{width:100%;min-width:0}.load-planner fieldset{padding:12px;margin:12px 0;border:1px solid var(--border-strong);border-radius:10px}.load-planner label{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}.load-planner label.load-check{flex-direction:row;align-items:center;gap:8px}.load-scene canvas{width:100%;height:430px;background:linear-gradient(var(--surface-sunken),var(--surface));border-radius:12px;touch-action:none;cursor:grab}.load-view-controls{display:flex;gap:8px;flex-wrap:wrap}.load-summary{display:flex;gap:24px;flex-wrap:wrap;margin:16px 0}.load-summary strong{display:block;font-size:1.5rem}.load-planner .customer-editor-heading{position:sticky;top:0;background:var(--surface);z-index:2}.load-warning{padding:10px;border-left:3px solid var(--warning-solid);background:var(--warning-soft)}.load-launcher{margin:8px 0}@media(max-width:850px){.load-planner-layout{grid-template-columns:1fr}.load-scene canvas{height:320px}.load-input-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* Compact container-only planner. Advanced options are disclosed on demand. */
 dialog.load-planner{width:min(1480px,97vw);max-height:96dvh;padding:14px;display:flex;flex-direction:column;overflow:hidden}
@@ -7,16 +7,16 @@ dialog.load-planner h2{font-size:20px;margin:0}
 .load-planner .load-planner-layout{grid-template-columns:300px minmax(0,1fr);gap:16px;min-height:0;overflow:hidden}
 .load-planner .load-planner-controls{margin:0;padding:8px;overflow:auto;max-height:calc(96dvh - 125px);min-width:0}
 .load-planner .load-planner-preview{min-width:0;overflow:auto;max-height:calc(96dvh - 125px)}
-.load-planner input,.load-planner select{height:30px;padding:4px 7px;font-size:12px}
-.load-planner label{font-size:12px;margin-bottom:4px}
+.load-planner input,.load-planner select{height:30px;padding:4px 7px;font-size:13px}
+.load-planner label{font-size:13px;margin-bottom:4px}
 .load-planner fieldset fieldset{padding:6px;margin:6px 0}
-.load-planner small{font-size:11px}.load-planner legend{font-size:12px}
+.load-planner small{font-size:12px}.load-planner legend{font-size:13px}
 .load-planner .load-input-grid{gap:6px}
 .load-two-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-.load-planner details{font-size:12px;margin:4px 0}
+.load-planner details{font-size:13px;margin:4px 0}
 .load-planner details>summary{cursor:pointer}
 .load-planner .load-scene canvas{height:min(44dvh,420px)}
-.load-planner .load-summary{gap:12px;justify-content:space-between;margin:8px 0;font-size:12px}
+.load-planner .load-summary{gap:12px;justify-content:space-between;margin:8px 0;font-size:13px}
 .load-planner .load-summary strong{font-size:18px}
 .load-planner .load-warning{margin:4px 0;padding:5px}
 .load-planner .load-view-controls{margin:5px 0;gap:5px}
@@ -26,18 +26,18 @@ dialog.load-planner h2{font-size:20px;margin:0}
 
 /* Compact automatic previews with per-container comparisons. */
 .load-container-table{max-width:100%;overflow-x:auto;margin-top:8px}
-.load-container-table table{width:100%;border-collapse:collapse;font-size:11px}
+.load-container-table table{width:100%;border-collapse:collapse;font-size:12px}
 .load-container-table caption{text-align:left;font-weight:600;padding:4px 0}
-.load-container-table th,.load-container-table td{padding:4px 6px;text-align:right;border-bottom:1px solid var(--border,#d5e0dd)}
+.load-container-table th,.load-container-table td{padding:4px 6px;text-align:right;border-bottom:1px solid var(--border,var(--border-strong))}
 .load-container-table th:first-child,.load-container-table td:first-child{text-align:left}
-.load-container-table .selected{background:var(--surface-muted,#edf6f3)}
-.load-container-table button{font-size:11px;padding:2px 5px;min-height:22px}
+.load-container-table .selected{background:var(--surface-muted,var(--surface-sunken))}
+.load-container-table button{font-size:12px;padding:2px 5px;min-height:22px}
 .load-planner .load-scene canvas{height:clamp(180px,30dvh,320px)}
 
 /* Give all container comparisons the full dialog width, not the 3D column. */
 .load-planner .load-container-table{grid-column:1 / -1;margin-top:0;min-width:0;overflow:visible}
 .load-planner .load-container-table table{table-layout:fixed;min-width:0}
-.load-planner .load-container-table th,.load-planner .load-container-table td{padding:2px 6px;font-size:11px;overflow-wrap:anywhere}
+.load-planner .load-container-table th,.load-planner .load-container-table td{padding:2px 6px;font-size:12px;overflow-wrap:anywhere}
 .load-planner .load-container-table th:first-child{width:9%}
 .load-planner .load-container-table th:nth-child(2){width:22%;text-align:left}
 .load-planner .load-container-dimensions{text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -48,7 +48,7 @@ dialog.load-planner h2{font-size:20px;margin:0}
  .load-planner .load-planner-controls{padding:6px;display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;align-content:start}
  .load-planner .load-planner-controls>.load-two-columns,.load-planner .load-planner-controls>small{grid-column:1 / -1}
  .load-planner .load-planner-controls>fieldset{min-width:0}
- .load-planner .load-planner-controls legend{font-size:11px}
+ .load-planner .load-planner-controls legend{font-size:12px}
  .load-planner .load-planner-controls>fieldset:nth-last-child(2)>label{display:grid;grid-template-columns:minmax(0,1fr) 70px;align-items:center}
  .load-planner .load-planner-controls .load-input-grid{grid-template-columns:1fr}
  .load-planner .load-planner-controls .load-input-grid label{display:grid;grid-template-columns:1fr 1fr;align-items:center}
@@ -62,7 +62,7 @@ dialog.load-planner h2{font-size:20px;margin:0}
 }
 @media(max-width:850px){
  .load-planner .load-container-table table{table-layout:auto}
- .load-planner .load-container-table th,.load-planner .load-container-table td{padding:3px 2px;font-size:10px}
+ .load-planner .load-container-table th,.load-planner .load-container-table td{padding:3px 2px;font-size:11px}
  .load-planner .load-container-dimensions{white-space:normal}
 }
 /* Stack details beside a growing scene and anchor comparisons below it. */
@@ -76,7 +76,7 @@ dialog.load-planner h2{font-size:20px;margin:0}
 }
 @media(min-width:851px){
  .app .load-planner .load-planner-controls input{height:24px;min-height:24px;padding:2px 6px}
- .app .load-planner .load-planner-controls label{font-size:11px;gap:2px;margin-bottom:2px}
+ .app .load-planner .load-planner-controls label{font-size:12px;gap:2px;margin-bottom:2px}
  .app .load-planner .load-planner-controls>fieldset{margin:4px 0;padding:4px 6px}
  .app .load-planner .load-planner-controls>fieldset>label{display:grid;grid-template-columns:minmax(0,1fr) 110px;align-items:center}
  .app .load-planner .load-planner-controls>fieldset>label:last-child:has(input[aria-label="Loaded pallet dimension (mm)"]){display:flex}
@@ -86,7 +86,7 @@ dialog.load-planner h2{font-size:20px;margin:0}
  .app .load-planner .load-planner-controls{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px}
  .app .load-planner .load-planner-controls>fieldset>label{grid-template-columns:minmax(0,1fr) 75px}
 }
-.load-section-legend{display:flex;flex-direction:column;gap:2px;font-size:11px;line-height:1.35}
+.load-section-legend{display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:1.35}
 .load-section-legend small{display:block}
 .load-section-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:middle}
-.load-detail-key{background:#499d91}.load-group-key{background:#799eaf;border:1px solid #36576b}
+.load-detail-key{background:var(--primary)}.load-group-key{background:var(--text-subtle);border:1px solid var(--info-solid)}

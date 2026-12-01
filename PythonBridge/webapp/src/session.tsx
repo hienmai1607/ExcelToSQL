@@ -2,6 +2,7 @@ import {createContext, useContext, useEffect, useRef, useState, type ReactNode} 
 import {api, type Session} from './api';
 import {ErrorNote} from './ui';
 import './login.css';
+import ofiLogo from './assets/ofi-logo.png';
 const TIMEOUT = 10 * 60 * 1000;
 const SessionContext = createContext<Session>(null!);
 export const useSession = () => useContext(SessionContext);
@@ -115,7 +116,7 @@ export function SessionGate({children}: {children: ReactNode}) {
       >
         <div className="login-card">
           <div className="login-brand">
-            <span>P</span>
+            <img src={ofiLogo} alt="ofi" width={61} height={40} />
             <strong>Presales PL3.0</strong>
           </div>
           <h1>{session ? 'Welcome back' : 'Sign in'}</h1>

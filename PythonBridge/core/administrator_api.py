@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from auth import AccessContext, get_access_context
+from auth import AccessContext, clear_access_cache, get_access_context
 from db import get_raw_cursor, run_generic_batch, run_read_query
 from cache import invalidate
 from packaging_api import execute
@@ -125,6 +125,7 @@ def save_role(body:RoleRecord,ctx:AccessContext=Depends(administrator)):
   for page,level in body.Permissions.items():cur.execute("INSERT dbo.WorkspaceRolePermission(RoleID,PageKey,AccessLevel) VALUES(?,?,?)",rid,page,level)
   cur.execute("SELECT UserID FROM dbo.WorkspaceUserRole WHERE RoleID=?",rid)
   for uid in [row[0] for row in cur.fetchall()]:sync_user(cur,uid)
+ clear_access_cache()
  return {"ID":rid}
 
 @router.get("/users")
@@ -170,6 +171,7 @@ def save_user(body:UserRecord,ctx:AccessContext=Depends(administrator)):
   for scope in body.DirectScopes:cur.execute("INSERT dbo.UserAccess(UserID,Scope) VALUES(?,?)",uid,scope)
   for rid in body.RoleIDs:cur.execute("INSERT dbo.WorkspaceUserRole(UserID,RoleID) VALUES(?,?)",uid,rid)
   sync_user(cur,uid)
+ clear_access_cache()
  return {"ID":uid}
 
 @router.get("/{entity}")

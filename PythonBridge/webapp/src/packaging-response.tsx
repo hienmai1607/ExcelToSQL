@@ -2,7 +2,7 @@ import {canRespondPackaging} from './packaging-access';
 import {useSession} from './session';
 import {useEffect, useState, useRef} from 'react';
 import {call, type Row} from './api';
-import {Modal, ErrorNote, InfoTip, Notification} from './ui';
+import {Modal, ErrorNote, InfoTip, Notification, blockedReason, SaveHint, UNKNOWN_SAVE} from './ui';
 import {ResponseSections, responseChange} from './response-sections';
 import {prepareResponsePricing, activeResponsePricing} from './response-pricing';
 import {IconButton} from './icons';
@@ -129,7 +129,7 @@ export function PackagingResponse({row, onClose, onSaved}: {row: Row; onClose: (
     }
   }
   return (
-    <Modal label="Packaging response" className="dialog opportunity-editor record-dialog" onClose={close}>
+    <Modal label="Packaging response" className="dialog opportunity-editor record-dialog" dirty={dirty} onClose={close}>
       <div className="customer-editor-heading">
         <h2>
           Packaging response — {row.ProductCode}
@@ -170,6 +170,14 @@ export function PackagingResponse({row, onClose, onSaved}: {row: Row; onClose: (
           </fieldset>
         </div>
         <div className="actions record-action-bar">
+          {(() => {
+            const reason = blockedReason([
+              [!editable, 'This response is read-only for you.'],
+              [uncertain, UNKNOWN_SAVE],
+              [!dirty, 'No changes yet.']
+            ]);
+            return <SaveHint reason={busy ? '' : reason} />;
+          })()}
           <button className="primary" disabled={!editable || busy || uncertain || !dirty}>
             Review & save
           </button>

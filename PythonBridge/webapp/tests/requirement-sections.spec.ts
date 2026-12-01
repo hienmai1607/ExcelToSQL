@@ -142,7 +142,7 @@ test('Product Info fits one desktop row and wraps without overflow on mobile', a
 test('request transparency and layer symbol stay compact and aligned', async ({page}) => {
   const {item} = await setup(page);
   await item.getByLabel('Requested packaging layers', {exact: true}).selectOption('2');
-  const primary = item.getByRole('region', {name: 'Primary packaging requirements', exact: true});
+  const primary = item.getByRole('row', {name: 'Primary packaging requirements', exact: true});
   await expect(primary.getByLabel('Transparent / opaque', {exact: true})).toBeVisible();
   await expect(primary.getByLabel('Transparent / opaque', {exact: true}).locator('option').first()).toHaveText(
     'Choose transparent / opaque'
@@ -165,24 +165,25 @@ test('packing quantities align with matching layers and have multiplication pref
   await item.getByLabel('Requested packaging layers', {exact: true}).selectOption('3');
   await expect(header.getByLabel('No of Primary Unit', {exact: true})).toHaveCount(0);
   await expect(header.getByLabel('No of Secondary Unit', {exact: true})).toHaveCount(0);
-  const primary = item.getByRole('region', {name: 'Primary packaging requirements', exact: true});
-  const secondary = item.getByRole('region', {name: 'Secondary packaging requirements', exact: true});
-  const tertiary = item.getByRole('region', {name: 'Tertiary packaging requirements', exact: true});
+  const primary = item.getByRole('row', {name: 'Primary packaging requirements', exact: true});
+  const secondary = item.getByRole('row', {name: 'Secondary packaging requirements', exact: true});
+  const tertiary = item.getByRole('row', {name: 'Tertiary packaging requirements', exact: true});
   for (const [section, label, value] of [
     [primary, 'No of Primary Unit', '12'],
     [secondary, 'No of Secondary Unit', '8']
   ] as const) {
     await section.getByLabel(label, {exact: true}).fill(value);
     if (label === 'No of Secondary Unit') {
-      await expect(section.locator('.layer-packing-way .packing-multiplier')).toHaveText(String.fromCharCode(215));
+      await expect(section.locator('.packing-multiplier')).toHaveText(String.fromCharCode(215));
       const prefix = await section.locator('.packing-multiplier').boundingBox(),
         input = await section.getByLabel(label, {exact: true}).boundingBox();
       expect(prefix!.x + prefix!.width).toBeLessThanOrEqual(input!.x);
     } else await expect(section.locator('.packing-multiplier')).toHaveCount(0);
     await expect(section.getByRole('button', {name: 'Clear ' + label, exact: true})).toHaveCount(0);
-    const quantity = await section.locator('.layer-packing-way').boundingBox(),
-      fields = await section.locator('.packaging-entry-grid').boundingBox();
-    expect(quantity!.y + quantity!.height).toBeLessThanOrEqual(fields!.y);
+    // The count sits in its layer's row, on the same line as that layer's Type.
+    const quantity = await section.getByLabel(label, {exact: true}).boundingBox(),
+      type = await section.getByRole('combobox').first().boundingBox();
+    expect(Math.abs(quantity!.y + quantity!.height / 2 - (type!.y + type!.height / 2))).toBeLessThan(8);
   }
   await expect(tertiary.locator('.packing-fixed-quantity')).toHaveText(String.fromCharCode(215) + '1');
   await primary.getByLabel('No of Primary Unit', {exact: true}).fill('');
@@ -265,7 +266,7 @@ test('requirements are independent per layer and appear before Container and Pal
   await item.getByLabel('Requested packaging layers', {exact: true}).selectOption('3');
   const values = ['Yes', 'No', 'NA'];
   for (const [i, layer] of ['Primary', 'Secondary', 'Tertiary'].entries()) {
-    const section = item.getByRole('region', {name: layer + ' packaging requirements', exact: true});
+    const section = item.getByRole('row', {name: layer + ' packaging requirements', exact: true});
     await expect(section.getByLabel('Recyclable requirement', {exact: true}).locator('option')).toHaveText([
       'Choose recyclable requirement',
       'Yes',
@@ -289,7 +290,7 @@ test('requirements are independent per layer and appear before Container and Pal
   await expect(
     item.getByRole('region', {name: 'Product Info', exact: true}).getByLabel('Shelf life (days)', {exact: true})
   ).toHaveValue('365');
-  const tertiary = (await item.getByRole('region', {name: 'Tertiary packaging requirements'}).boundingBox())!;
+  const tertiary = (await item.getByRole('row', {name: 'Tertiary packaging requirements'}).boundingBox())!;
   const container = (await item.getByRole('region', {name: 'Shipment'}).boundingBox())!;
   expect(container.y).toBeGreaterThanOrEqual(tertiary.y + tertiary.height);
   await item.getByLabel('Max pallet height (mm)', {exact: true}).scrollIntoViewIfNeeded();
@@ -555,11 +556,11 @@ test('copy uses current unsaved packaging only, clears blank source fields and s
   await target.getByText('Packaging requirements', {exact: true}).click();
   await target.getByText('Shipment, Logistics, Co-Man & Others info', {exact: true}).click();
   await target
-    .getByRole('region', {name: 'Primary packaging requirements', exact: true})
+    .getByRole('row', {name: 'Primary packaging requirements', exact: true})
     .getByLabel('Recycled content', {exact: true})
     .selectOption('Yes');
   await item
-    .getByRole('region', {name: 'Primary packaging requirements', exact: true})
+    .getByRole('row', {name: 'Primary packaging requirements', exact: true})
     .getByLabel('Special comments', {exact: true})
     .fill('Latest source edit');
   await target.locator('.packaging-copy > button').click();
@@ -579,12 +580,12 @@ test('copy uses current unsaved packaging only, clears blank source fields and s
   await expect(target.getByRole('status')).toContainText('Packaging copied from Item 1');
   await expect(
     target
-      .getByRole('region', {name: 'Primary packaging requirements', exact: true})
+      .getByRole('row', {name: 'Primary packaging requirements', exact: true})
       .getByLabel('Recycled content', {exact: true})
   ).toHaveValue('');
   await expect(
     target
-      .getByRole('region', {name: 'Primary packaging requirements', exact: true})
+      .getByRole('row', {name: 'Primary packaging requirements', exact: true})
       .getByLabel('Special comments', {exact: true})
   ).toHaveValue('Latest source edit');
   await expect(target.getByLabel('Product *')).toHaveValue('3');
@@ -628,7 +629,7 @@ test('currency controls use matching compact widths and help aligns with the lab
   expect(new Set(boxes.map(b => b.height)).size).toBe(1);
   for (const b of boxes) {
     expect(b.width).toBeGreaterThan(0);
-    expect(b.font).toBe('12px');
+    expect(b.font).toBe('13px');
   }
   const label = item.locator('.field-label').filter({hasText: 'Requested packaging layers'}),
     note = label.getByRole('note');
@@ -726,8 +727,8 @@ test('request editor shows the requirement sections read-only without changing r
   await page.getByRole('button', {name: 'Edit request PCR-1'}).click();
   const item = page.getByRole('region', {name: 'Request item 7', exact: true});
   await item.getByText('Packaging request', {exact: true}).click();
-  const primary = item.getByRole('region', {name: 'Primary packaging requirements', exact: true}),
-    secondary = item.getByRole('region', {name: 'Secondary packaging requirements', exact: true});
+  const primary = item.getByRole('row', {name: 'Primary packaging requirements', exact: true}),
+    secondary = item.getByRole('row', {name: 'Secondary packaging requirements', exact: true});
   await expect(primary.getByText('Requested Pouch', {exact: true})).toBeVisible();
   await expect(secondary.getByText('Requested Carton', {exact: true})).toBeVisible();
   await expect(primary.getByText('24', {exact: true})).toBeVisible();

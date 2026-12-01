@@ -246,7 +246,7 @@ test('inactive edits save to the version and activation is explicit', async ({pa
   const {dialog, writes} = await setup(page);
   await dialog.getByLabel('TCB version item 11', {exact: true}).selectOption('2');
 
-  await dialog.getByLabel('Processing ($/lbs)', {exact: true}).fill('0.4');
+  await dialog.getByLabel('Processing ($/lbs) 0/1', {exact: true}).fill('0.4');
   await expect(dialog.getByRole('button', {name: 'Set active', exact: true})).toBeDisabled();
   await dialog.getByRole('button', {name: 'Review & save', exact: true}).click();
   await dialog.getByRole('button', {name: 'Confirm save', exact: true}).click();
@@ -261,7 +261,7 @@ test('inactive edits save to the version and activation is explicit', async ({pa
 test('version comparison has columns and highlights only the active approach', async ({page}, info) => {
   const {dialog} = await setup(page);
   await dialog.getByRole('button', {name: 'Compare TCB versions', exact: true}).click();
-  const compare = page.getByRole('dialog', {name: 'Compare TCB versions', exact: true});
+  const compare = page.getByRole('region', {name: 'Compare TCB versions', exact: true});
   await expect(compare.getByRole('columnheader')).toHaveCount(3);
   await expect(compare.locator('thead .tcb-active-version')).toHaveCount(1);
   await expect(compare.getByRole('columnheader', {name: /V1 · Baseline/})).toContainText('Active');
@@ -286,7 +286,7 @@ test('all-item analysis includes opportunity items outside the opened editor', a
 test('cross-opportunity comparison adds and removes columns without writes', async ({page}) => {
   const {dialog, writes} = await setup(page);
   await dialog.getByRole('button', {name: 'Compare opportunity items', exact: true}).click();
-  const compare = page.getByRole('dialog', {name: 'Compare opportunity items', exact: true});
+  const compare = page.getByRole('region', {name: 'Compare opportunity items', exact: true});
   await expect(compare.getByRole('columnheader')).toHaveCount(2);
   await expect(compare.getByRole('columnheader').nth(1)).toContainText('OPP-V1');
   await expect(compare.getByRole('columnheader').nth(1)).toContainText('Active');
@@ -308,9 +308,9 @@ test('item comparison anchors the saved active approach even while editing an in
   const {dialog, writes} = await setup(page);
   await dialog.getByLabel('TCB version item 11', {exact: true}).selectOption('2');
 
-  await dialog.getByLabel('Processing ($/lbs)', {exact: true}).fill('0.8');
+  await dialog.getByLabel('Processing ($/lbs) 0/1', {exact: true}).fill('0.8');
   await dialog.getByRole('button', {name: 'Compare opportunity items', exact: true}).click();
-  const compare = page.getByRole('dialog', {name: 'Compare opportunity items', exact: true});
+  const compare = page.getByRole('region', {name: 'Compare opportunity items', exact: true});
   await expect(compare.getByRole('columnheader')).toHaveCount(2);
   await expect(compare.getByRole('columnheader').nth(1)).toContainText('V1');
   const product = compare.getByRole('rowheader', {name: 'Product', exact: true}).locator('..');
@@ -326,30 +326,31 @@ test('item comparison anchors the saved active approach even while editing an in
   await expect(compare.getByRole('columnheader').nth(2)).toContainText('OPP-OTHER');
   await compare.getByRole('button', {name: 'Add comparison'}).click();
   await expect(compare.getByRole('columnheader')).toHaveCount(3);
-  await compare.getByRole('button', {name: 'Close Compare opportunity items', exact: true}).click();
-  await expect(dialog.getByLabel('Processing ($/lbs)', {exact: true})).toHaveValue('0.8');
+  // The comparison is a view inside TCB Review; the header's Back button returns to the inputs.
+  await dialog.getByRole('button', {name: 'Back to TCB inputs', exact: true}).click();
+  await expect(dialog.getByLabel('Processing ($/lbs) 0/1', {exact: true})).toHaveValue('0.8');
   expect(writes).toHaveLength(0);
 });
 
 test('stale version save retains the local edits', async ({page}) => {
   const {dialog, state} = await setup(page);
   await dialog.getByLabel('TCB version item 11', {exact: true}).selectOption('2');
-  await dialog.getByLabel('Processing ($/lbs)', {exact: true}).fill('0.6');
+  await dialog.getByLabel('Processing ($/lbs) 0/1', {exact: true}).fill('0.6');
   await dialog.getByRole('button', {name: 'Review & save', exact: true}).click();
   state.failSave = true;
   await dialog.getByRole('button', {name: 'Confirm save', exact: true}).click();
   await expect(dialog.getByRole('alert')).toContainText('TCB version changed');
-  await expect(dialog.getByLabel('Processing ($/lbs)', {exact: true})).toHaveValue('0.6');
+  await expect(dialog.getByLabel('Processing ($/lbs) 0/1', {exact: true})).toHaveValue('0.6');
 });
 
 test('cancelling a dirty version switch preserves edits and the selected approach', async ({page}) => {
   const {dialog, writes} = await setup(page);
 
-  await dialog.getByLabel('Processing ($/lbs)', {exact: true}).fill('0.45');
+  await dialog.getByLabel('Processing ($/lbs) 0/1', {exact: true}).fill('0.45');
   page.once('dialog', prompt => prompt.dismiss());
   await dialog.getByLabel('TCB version item 11', {exact: true}).selectOption('2');
   await expect(dialog.getByLabel('TCB version item 11', {exact: true})).toHaveValue('1');
-  await expect(dialog.getByLabel('Processing ($/lbs)', {exact: true})).toHaveValue('0.45');
+  await expect(dialog.getByLabel('Processing ($/lbs) 0/1', {exact: true})).toHaveValue('0.45');
   expect(writes).toHaveLength(0);
 });
 

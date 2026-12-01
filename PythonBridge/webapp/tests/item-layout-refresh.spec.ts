@@ -276,7 +276,7 @@ test('search, selected tabs and selected toolbar buttons share theme colors in l
     tab = page.getByRole('button', {name: 'All Fields', exact: true}),
     layout = page.getByRole('button', {name: 'Request item layout', exact: true});
   for (const dark of [false, true]) {
-    if (dark) await page.getByRole('button', {name: 'Dark mode', exact: true}).click();
+    if (dark) await page.getByLabel('Colour theme', {exact: true}).selectOption('dark');
     await layout.click();
     await page.mouse.move(0, 0);
     const colors = await Promise.all(

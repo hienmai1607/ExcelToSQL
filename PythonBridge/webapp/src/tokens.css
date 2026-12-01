@@ -1,0 +1,186 @@
+/* Design tokens (December 2026): ofi brand theme with light and dark modes.
+   Every colour in the workbench stylesheets refers to these names, so a theme is one set of values.
+   Brand colours come from the ofi logo: plum #860064 and orange #F88D2B.
+   Theme choice: <html data-theme="light|dark"> set from the user's profile (Light, Dark or System);
+   before the profile loads, the operating system preference applies.
+   Rules: plum carries actions, links and selection; orange is a highlight only (active marker, tab
+   underline, favourites, warnings) and is never used as text on a light surface. */
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+  /* Brand */
+  --plum-900: #3d0a2e;
+  --plum-800: #5c0546;
+  --plum-700: #860064;
+  --plum-500: #b0418c;
+  --plum-200: #e2bfd6;
+  --plum-100: #f3e3ee;
+  --plum-50: #faf3f8;
+  --orange-500: #f88d2b;
+  --orange-100: #fde6cf;
+  --orange-50: #fff6ed;
+
+  /* Surfaces and text */
+  --bg: #f9f7f8;
+  --surface: #ffffff;
+  --surface-alt: #faf8f9;
+  --surface-sunken: #f3f0f2;
+  --surface-inverse: #2a2328;
+  --on-inverse: #f5f1f4;
+  --border: #e8e3e7;
+  --border-strong: #d4cdd2;
+  --text: #1f1a1e;
+  --text-muted: #6b6269;
+  --text-subtle: #8f868d;
+  --scrim: rgba(31, 26, 30, 0.45);
+  --shadow-color: rgba(31, 26, 30, 0.12);
+
+  /* Actions and selection */
+  --primary: #860064;
+  --primary-hover: #5c0546;
+  --primary-text: #860064;
+  --primary-soft: #faf3f8;
+  --primary-soft-strong: #f3e3ee;
+  --primary-border: #e2bfd6;
+  --primary-mid: #b65a9c;
+  --on-primary: #ffffff;
+  --highlight: #f88d2b;
+  --highlight-soft: #fff6ed;
+  --focus-ring: rgba(134, 0, 100, 0.18);
+
+  /* Status: text/icon colour, soft background, border, solid fill (white text on it) */
+  --success: #1f6b43;
+  --success-soft: #e7f4ec;
+  --success-border: #b9dcc7;
+  --success-solid: #1f7a4a;
+  --warning: #8a4407;
+  --warning-soft: #fff6ed;
+  --warning-border: #f4cfa6;
+  --warning-solid: #c2610f;
+  --danger: #b42318;
+  --danger-soft: #fdecea;
+  --danger-border: #f3c1bb;
+  --danger-solid: #b42318;
+  --info: #1d5a96;
+  --info-soft: #eaf2fb;
+  --info-border: #bcd4ee;
+  --info-solid: #1d5a96;
+
+  /* Type scale, spacing, radius, elevation */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-sm: 0 1px 2px var(--shadow-color);
+  --shadow-lg: 0 12px 40px var(--shadow-color);
+
+  /* Names used by earlier stylesheets */
+  --muted: var(--text-muted);
+  --accent: var(--primary);
+  --accent-ink: var(--on-primary);
+  --accent-hover: var(--primary-hover);
+  --display-ink: var(--text);
+  --surface-muted: var(--surface-sunken);
+}
+
+/* Dark values. Applied when the user chooses Dark, or System on a dark operating system. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #141013;
+  --surface: #1d181c;
+  --surface-alt: #221c21;
+  --surface-sunken: #2a2329;
+  --surface-inverse: #ece6ea;
+  --on-inverse: #1d181c;
+  --border: #382f36;
+  --border-strong: #4a4048;
+  --text: #ede7eb;
+  --text-muted: #b5abb2;
+  --text-subtle: #8a8088;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --shadow-color: rgba(0, 0, 0, 0.45);
+
+  --primary: #a8237f;
+  --primary-hover: #c03894;
+  --primary-text: #eb9bd0;
+  --primary-soft: #2e1d29;
+  --primary-soft-strong: #3d2435;
+  --primary-border: #6b3a5c;
+  --primary-mid: #a8578d;
+  --on-primary: #ffffff;
+  --highlight: #f88d2b;
+  --highlight-soft: #35271a;
+  --focus-ring: rgba(235, 155, 208, 0.3);
+
+  --success: #7fd1a2;
+  --success-soft: #19291f;
+  --success-border: #2f5a40;
+  --success-solid: #23804f;
+  --warning: #f5b673;
+  --warning-soft: #33261a;
+  --warning-border: #6a4a26;
+  --warning-solid: #b8600f;
+  --danger: #f19a91;
+  --danger-soft: #361c1a;
+  --danger-border: #6e322c;
+  --danger-solid: #c0392b;
+  --info: #8dbcef;
+  --info-soft: #182636;
+  --info-border: #2f4d6e;
+  --info-solid: #2a6db0;
+}
+
+/* Before the profile has loaded (sign-in page), follow the operating system. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --bg: #141013;
+    --surface: #1d181c;
+    --surface-alt: #221c21;
+    --surface-sunken: #2a2329;
+    --surface-inverse: #ece6ea;
+    --on-inverse: #1d181c;
+    --border: #382f36;
+    --border-strong: #4a4048;
+    --text: #ede7eb;
+    --text-muted: #b5abb2;
+    --text-subtle: #8a8088;
+    --scrim: rgba(0, 0, 0, 0.6);
+    --shadow-color: rgba(0, 0, 0, 0.45);
+    --primary: #a8237f;
+    --primary-hover: #c03894;
+    --primary-text: #eb9bd0;
+    --primary-soft: #2e1d29;
+    --primary-soft-strong: #3d2435;
+    --primary-border: #6b3a5c;
+    --primary-mid: #a8578d;
+    --highlight-soft: #35271a;
+    --focus-ring: rgba(235, 155, 208, 0.3);
+    --success: #7fd1a2;
+    --success-soft: #19291f;
+    --success-border: #2f5a40;
+    --success-solid: #23804f;
+    --warning: #f5b673;
+    --warning-soft: #33261a;
+    --warning-border: #6a4a26;
+    --warning-solid: #b8600f;
+    --danger: #f19a91;
+    --danger-soft: #361c1a;
+    --danger-border: #6e322c;
+    --danger-solid: #c0392b;
+    --info: #8dbcef;
+    --info-soft: #182636;
+    --info-border: #2f4d6e;
+    --info-solid: #2a6db0;
+  }
+}

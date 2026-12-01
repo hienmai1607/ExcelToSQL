@@ -11,25 +11,25 @@
 .tcb-version-fields{display:grid;gap:16px;padding:20px}
 .tcb-version-fields>label{display:flex;flex-direction:column;gap:6px;margin:0;min-width:0}
 .tcb-version-fields input,.tcb-version-fields select{width:100%;min-width:0;box-sizing:border-box}
-.tcb-version-fields p{margin:0;font-size:12px}
-.tcb-version-fields [role=alert]{color:var(--error,#a33024)}
+.tcb-version-fields p{margin:0;font-size:13px}
+.tcb-version-fields [role=alert]{color:var(--error,var(--danger))}
 .tcb-version-actions{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--border)}
 .tcb-version-actions button{width:auto;flex:none}
 
 /* TCB approaches and side-by-side comparisons */
 .tcb-version-controls{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:12px 0}
 .tcb-version-controls>label{display:flex;flex-direction:column;gap:4px;min-width:220px}
-.tcb-version-state{padding:7px 10px;font-size:12px;color:var(--muted)}
-.tcb-version-state.active,.tcb-active-badge{background:var(--surface-muted,#edf6f1);color:var(--accent,#176d68);border-radius:4px}
-.tcb-active-badge{display:inline-block;margin-left:8px;padding:2px 6px;font-size:11px;white-space:nowrap}
-.tcb-analysis-table .tcb-active-version{background:var(--surface-muted,#edf6f1);border-left:2px solid var(--accent,#176d68)}
+.tcb-version-state{padding:7px 10px;font-size:13px;color:var(--muted)}
+.tcb-version-state.active,.tcb-active-badge{background:var(--surface-muted,var(--surface-sunken));color:var(--accent,var(--primary-text));border-radius:4px}
+.tcb-active-badge{display:inline-block;margin-left:8px;padding:2px 6px;font-size:12px;white-space:nowrap}
+.tcb-analysis-table .tcb-active-version{background:var(--surface-muted,var(--surface-sunken));border-left:2px solid var(--accent,var(--primary))}
 .tcb-analysis-table tbody td{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
 .tcb-comparison-column{display:flex;align-items:start;justify-content:space-between;gap:10px}
 .tcb-comparison-picker{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:12px 0}
 .tcb-comparison-picker>label{display:flex;flex-direction:column;gap:4px;min-width:200px;flex:1}
 
 .opportunity-loss-dialog [role=tablist]{display:flex;gap:8px;margin:16px 0}
-.opportunity-loss-dialog [role=tab][aria-selected=true]{background:var(--accent,#176d68);color:white}
+.opportunity-loss-dialog [role=tab][aria-selected=true]{background:var(--accent,var(--primary));color:var(--on-primary)}
 .opportunity-loss-copy{display:flex;align-items:end;gap:12px;margin:16px 0;flex-wrap:wrap}
 .opportunity-loss-copy label{flex:1;min-width:200px}
 .opportunity-loss-dialog details{border:1px solid var(--border);border-radius:8px;margin:12px 0;padding:12px}
@@ -86,17 +86,17 @@
 .tcb-review-dialog>:is(.tcb-analysis,.tcb-comparison-view){display:flex;flex-direction:column;flex:1;min-height:0}
 .tcb-review-dialog>:is(.tcb-analysis,.tcb-comparison-view)>.tcb-cost-scroll{flex:1;min-height:0;max-height:none}
 .tcb-review-dialog:has(>:is(.tcb-analysis,.tcb-comparison-view))>.customer-editor-heading,.tcb-review-dialog:has(>:is(.tcb-analysis,.tcb-comparison-view))>.actions{flex:none}
-.tcb-analysis-table thead th{position:sticky;top:0;z-index:2;background:var(--surface-alt,#f3f8f7);box-shadow:inset 0 -1px var(--border)}
+.tcb-analysis-table thead th{position:sticky;top:0;z-index:2;background:var(--surface-alt,var(--surface-alt));box-shadow:inset 0 -1px var(--border)}
 .tcb-analysis-table th,.tcb-analysis-table td{padding:10px 12px;border:1px solid var(--border);vertical-align:top;text-align:left;min-width:190px}
 .tcb-analysis-table th:first-child{min-width:260px}
 .tcb-analysis-table small{display:block;margin-top:5px;font-weight:400;color:var(--muted)}
 .tcb-analysis-table td{font-variant-numeric:tabular-nums}
-.tcb-analysis-table .analysis-total{font-weight:700;background:var(--surface-alt,#f3f8f7)}
+.tcb-analysis-table .analysis-total{font-weight:700;background:var(--surface-alt,var(--surface-alt))}
 .tcb-analysis-table .analysis-section-start>*{border-top:4px solid var(--accent);padding-top:18px}
 .tcb-packaging-scroll{max-width:100%;overflow-x:auto;margin:12px 0}
 .tcb-packaging-table{width:100%;min-width:440px;border-collapse:collapse;table-layout:fixed}
 .tcb-packaging-table th,.tcb-packaging-table td{border:1px solid var(--border);padding:10px 12px;text-align:left;vertical-align:middle}
-.tcb-packaging-table th{background:var(--surface-alt,#f3f8f7)}
+.tcb-packaging-table th{background:var(--surface-alt,var(--surface-alt))}
 .tcb-packaging-table th:first-child{width:170px}
 .tcb-packaging-table td input:not([type=checkbox]){width:100%;min-width:0;max-width:100%}
 .tcb-packaging-price-loss{display:flex;align-items:center;gap:12px}
@@ -109,7 +109,7 @@
 .tcb-product-scroll{max-width:100%;overflow-x:auto;margin:12px 0}
 .tcb-product-table{width:100%;min-width:850px;table-layout:fixed;border-collapse:collapse}
 .tcb-product-table th,.tcb-product-table td{border:1px solid var(--border);padding:10px 12px;text-align:left;vertical-align:bottom}
-.tcb-product-table th{background:var(--surface-alt,#f3f8f7)}
+.tcb-product-table th{background:var(--surface-alt,var(--surface-alt))}
 .tcb-product-table th{width:33.333%}
 .tcb-product-cost-ratio{display:flex;align-items:flex-end;gap:10px}
 .tcb-product-table label{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}
@@ -119,7 +119,7 @@
 .analysis-incomplete{color:var(--muted)}
 .product-loss-ratio{flex:0 0 90px;min-width:0}
 .tcb-packaging-ratio{flex:0 0 100px;min-width:0}
-.tcb-field-error{display:block;color:var(--error,#a33024);font-size:12px;white-space:normal;margin-top:4px}
-.tcb-validation-summary,.tcb-error-banner{padding:12px;border:1px solid var(--error,#a33024);border-radius:6px;background:var(--surface)}
+.tcb-field-error{display:block;color:var(--error,var(--danger));font-size:13px;white-space:normal;margin-top:4px}
+.tcb-validation-summary,.tcb-error-banner{padding:12px;border:1px solid var(--error,var(--danger-solid));border-radius:6px;background:var(--surface)}
 .tcb-validation-summary button{text-align:left;white-space:normal}
-.opportunity-loss-dialog [aria-invalid=true]{border-color:var(--error,#a33024)}
+.opportunity-loss-dialog [aria-invalid=true]{border-color:var(--error,var(--danger-solid))}

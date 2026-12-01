@@ -231,7 +231,7 @@ test('business editor titles and heading levels use the shared type scale', asyn
     .evaluateAll(els => els.map(el => ({tag: el.tagName, size: getComputedStyle(el).fontSize})));
   expect(sizes.length).toBeGreaterThan(3);
   for (const heading of sizes)
-    expect(heading.size).toBe(({H2: '22px', H3: '16px', H4: '14px'} as Record<string, string>)[heading.tag]);
+    expect(heading.size).toBe(({H2: '20px', H3: '16px', H4: '14px'} as Record<string, string>)[heading.tag]);
 });
 
 test('1920 workspace groups navigation and pins the record action bar while body scrolls', async ({page}, info) => {
@@ -265,7 +265,7 @@ test('1920 workspace groups navigation and pins the record action bar while body
   await editor.screenshot({path: info.outputPath('request-workspace-1920.png')});
 });
 
-test('density is in Product Info and each Packing Way weight sits below its matching count', async ({page}) => {
+test('density is in Product Info and each Packing Way weight sits in its matching count row', async ({page}) => {
   await setup(page);
   const editor = await openEditor(page);
   const product = editor.getByRole('region', {name: 'Product Info response'}),
@@ -282,27 +282,30 @@ test('density is in Product Info and each Packing Way weight sits below its matc
     await expect(countInput).toHaveValue(count);
     await expect(weightInput).toHaveValue(weight);
     await expect(weightInput).toHaveAttribute('readonly', '');
+    // Count and weight belong to the same layer row of the Packing Way table.
     expect(
-      await weightInput.evaluate(el =>
-        el.closest('.packing-way-layer')?.contains(el.parentElement!.previousElementSibling)
+      await weightInput.evaluate(
+        (el, count) => el.closest('tr')?.querySelector('[aria-label="' + count + '"]') != null,
+        'No of ' + layer + ' Unit'
       )
     ).toBe(true);
   }
   const boxes = [];
   for (const layer of ['Primary', 'Secondary', 'Tertiary']) {
-    const region = editor.getByRole('region', {name: layer + ' packaging response', exact: true});
+    const region = editor.getByRole('row', {name: layer + ' packaging response', exact: true});
     await expect(region.getByLabel('Nut Density (g/ml)', {exact: true})).toHaveCount(0);
     await expect(region.getByLabel(layer + ' net weight (g)', {exact: true})).toHaveCount(1);
     await expect(region.getByRole('button', {name: layer + ' Pricing Calculator', exact: true})).toBeEnabled();
     boxes.push((await region.boundingBox())!);
   }
-  expect(Math.max(...boxes.map(b => b.y)) - Math.min(...boxes.map(b => b.y))).toBeLessThan(1);
-  expect(boxes[2].x + boxes[2].width).toBeLessThan(1920);
+  // Layers are stacked rows of one table that fits the screen.
+  for (let i = 1; i < boxes.length; i++) expect(boxes[i].y).toBeGreaterThan(boxes[i - 1].y);
+  for (const box of boxes) expect(box.x + box.width).toBeLessThan(1920);
   await packing.getByLabel('Confirmed packaging layers', {exact: true}).selectOption('2');
   await expect(packing.getByLabel('No of Secondary Unit', {exact: true})).toHaveValue('1');
   await expect(packing.getByLabel('No of Secondary Unit', {exact: true})).toHaveAttribute('readonly', '');
   await expect(packing.getByLabel('No of Tertiary Unit', {exact: true})).toHaveCount(0);
-  await expect(editor.getByRole('region', {name: 'Tertiary packaging response', exact: true})).toHaveCount(0);
+  await expect(editor.getByRole('row', {name: 'Tertiary packaging response', exact: true})).toHaveCount(0);
 });
 
 test('record IDs open the editor; item totals show lines and product links jump to the response', async ({page}) => {
@@ -515,7 +518,7 @@ test('read-only record links expose disabled details with no save actions or wri
 
 test('responsive dark workspace keeps actions reachable without page overflow', async ({page}, info) => {
   await setup(page);
-  await page.getByRole('button', {name: 'Dark mode', exact: true}).click();
+  await page.getByLabel('Colour theme', {exact: true}).selectOption('dark');
   const editor = await openEditor(page);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await editor.screenshot({path: info.outputPath('request-workspace-dark.png')});

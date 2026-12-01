@@ -29,3 +29,19 @@ Flat sheets with no Details keep their previous behaviour: Ingredient Loss is ed
 Storage: `ProcessTypeID`/`LossPct` per level and optional per-line overrides (`BaseLossPct` for line 1, `LossPct` per ingredient; empty means "follows the level") in CalculationJSON.RecipeDetails, and an optional `BufferRatioPct` per line in LinesJSON. The calculation adds `LossByWeightPct` and `CalculatedBufferRatio`. No SQL migration is required. Deploy `core` and `webapp/dist`, then restart the API.
 
 Checks: `python tests/python/recipe_level_loss_contract.py`, `python tests/python/process_default_recipe_contract.py`, `webapp/tests/recipe-levels.spec.ts`.
+
+## Final Process view
+
+Recipe Sheets with Details have a third tab, **Final Process**, next to Details and Full view. It lists only what enters the **last level** of each nut, using the same columns and price controls as Full view.
+
+- **Ratios are % of the finished recipe.** Each line is weighted by its nut's blend ratio, so the table totals 100% like Full view.
+- **One line per nut:**
+  - A nut with a single level shows its raw grade, the same line as in Full view (prices stay editable there).
+  - A nut with more levels shows the previous level's output (its Output name, or Process type + grade), marked "Level k output". Its VND and USD price per kg are a display-only **rolled-up cost** of the earlier levels: each input of a level is divided by its yield, then weighted by its ratio, level by level. The cost is "—" when any earlier price is missing.
+- **Ingredients of the last level are combined** across nuts (one line per ingredient). Their price, vendor and note controls are the Full view line's, so a change in either view is the same change.
+- Loss (%) and Buffer Ratio (%) show the last level only: the output line uses the last level's Line 1 loss, and a combined ingredient shows (1 − Ratio / Buffer) × 100. Total Qty is Buffer × the estimated MT.
+- The view adds nothing to the saved sheet; it is computed in the browser from the Details and the current prices (`finalProcessRows` in `webapp/src/recipe-levels.ts`).
+
+No SQL migration and no API change are required. Deploy `webapp/dist` and hard-refresh.
+
+Checks: `npx.cmd playwright test tests/recipe-levels.spec.ts -g "Final Process"`.

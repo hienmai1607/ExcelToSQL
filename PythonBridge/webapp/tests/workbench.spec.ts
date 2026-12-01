@@ -234,7 +234,7 @@ test('sales can read requests but cannot assign PICs', async ({page}) => {
   await mock(page, ['Opportunity']);
   await page.goto('./');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
-  await page.getByRole('button', {name: 'Packaging Requests'}).click();
+  await page.getByRole('button', {name: 'Packaging Requests', exact: true}).click();
   await page.getByRole('button', {name: 'View request', exact: true}).click();
   await expect(page.getByRole('button', {name: /Edit request /})).toHaveCount(0);
 });
@@ -245,7 +245,7 @@ test('assignment conflict preserves the old PIC and shows refresh guidance', asy
   );
   await page.goto('./');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
-  await page.getByRole('button', {name: 'Packaging Requests'}).click();
+  await page.getByRole('button', {name: 'Packaging Requests', exact: true}).click();
   await page.getByRole('button', {name: 'View request'}).click();
   await page.getByLabel('PIC for item 101', {exact: true}).selectOption('2');
   await page.getByRole('button', {name: 'Assign PIC for item 101', exact: true}).click();

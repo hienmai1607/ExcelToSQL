@@ -38,7 +38,10 @@ const paths = {
   up: 'm6 14 6-6 6 6',
   down: 'm6 10 6 6 6-6',
   plus: 'M12 4v16 M4 12h16',
-  close: 'm6 6 12 12 M6 18 18 6'
+  close: 'm6 6 12 12 M6 18 18 6',
+  lock: 'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14 M21 21l-5-5',
+  star: 'm12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z'
 };
 export type IconName = keyof typeof paths;
 export function Icon({name}: {name: IconName}) {
@@ -64,7 +67,7 @@ export function IconButton({
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {icon: IconName; label: string}) {
   return (
-    <button type="button" className="icon-button" title={label} aria-label={label} {...props}>
+    <button type="button" className="icon-button" title={label} aria-label={label} data-icon={icon} {...props}>
       <Icon name={icon} />
     </button>
   );

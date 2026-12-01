@@ -216,18 +216,18 @@ test('small desktop sidebar scrolls and workspace uses compact spacing', async (
   expect(await cell.evaluate(el => parseFloat(getComputedStyle(el).paddingTop))).toBeLessThanOrEqual(10);
   await page.getByRole('button', {name: 'Units of Measure', exact: true}).scrollIntoViewIfNeeded();
   await expect(page.getByRole('button', {name: 'Units of Measure', exact: true})).toBeInViewport();
-  await page.getByRole('button', {name: 'Dark mode', exact: true}).scrollIntoViewIfNeeded();
-  await expect(page.getByRole('button', {name: 'Dark mode', exact: true})).toBeInViewport();
+  await page.getByLabel('Colour theme', {exact: true}).scrollIntoViewIfNeeded();
+  await expect(page.getByLabel('Colour theme', {exact: true})).toBeInViewport();
   await page.setViewportSize({width: 1020, height: 430});
   await sidebar.evaluate(el => {
     el.scrollTop = el.scrollHeight;
   });
   expect(await sidebar.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-  await expect(page.getByRole('button', {name: 'Dark mode', exact: true})).toBeInViewport();
+  await expect(page.getByLabel('Colour theme', {exact: true})).toBeInViewport();
   await page.getByRole('button', {name: 'Collapse navigation', exact: true}).click();
   await sidebar.evaluate(el => {
     el.scrollTop = el.scrollHeight;
   });
-  await expect(page.getByRole('button', {name: 'Dark mode', exact: true})).toBeInViewport();
+  await expect(page.getByLabel('Colour theme', {exact: true})).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

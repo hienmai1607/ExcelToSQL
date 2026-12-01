@@ -110,6 +110,10 @@
   min-width: var(--entry-choice);
   width: max-content;
 }
+.opportunity-entry-dialog .shipment-entry-grid > :has(select):has(.add-master-button) {
+  /* A master choice with its edit button (Port of Entry): room for typical port names. */
+  min-width: calc(16rem + 36px);
+}
 .opportunity-entry-dialog .shipment-entry-grid > :has(input[inputmode='text']) {
   min-width: var(--entry-text);
   width: max-content;
@@ -172,6 +176,10 @@
     width: auto;
     max-width: none;
   }
+  /* On phone widths a long label wraps rather than widening its field past the screen. */
+  .opportunity-entry-dialog :is(.opportunity-header-fields, .opportunity-product-fields, .shipment-entry-grid, .pallet-requirement-grid) .field-label {
+    white-space: normal;
+  }
 }
 
 /* Dates keep their own control: the visible text box fills the date field and the native picker stays
@@ -180,4 +188,16 @@
   width: 0;
   flex: 1 1 0;
   min-width: 0;
+}
+
+/* Shelf life sits in a display:contents packaging wrapper; size it like the other Product Info numbers
+   so no empty space opens before Grades. */
+.opportunity-entry-dialog .opportunity-product-fields .packaging-entry-grid > label {
+  flex: 0 0 auto;
+  min-width: var(--entry-number);
+  width: max-content;
+}
+.opportunity-entry-dialog .opportunity-product-fields .packaging-entry-grid > label > input {
+  width: 0;
+  min-width: 100%;
 }

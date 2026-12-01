@@ -2,12 +2,12 @@
 import io
 import json
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from zipfile import ZipFile, ZIP_DEFLATED
 from xml.sax.saxutils import escape
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from customer_sort import SortRule, unique_sort
 from shared_master_views import check_shared_layout
 from master_models import Entity, MasterLayout, check_layout, ColumnWidth
@@ -65,6 +65,12 @@ class Settings(BaseModel):
     date_format: Literal["mm/dd/yyyy","dd/mm/yyyy","yyyy-mm-dd","dd.mm.yyyy"] = "mm/dd/yyyy"
     time_format: Literal["12h","24h"] = "12h"
     dark: bool = False
+    # Light, Dark or System (follow the operating system). Empty means "use dark" (profiles saved earlier).
+    theme: Literal["", "light", "dark", "system"] = ""
+    # Table and form spacing: comfortable (default) or compact rows for long, wide tables.
+    density: Literal["comfortable", "compact"] = "comfortable"
+    # Pages pinned at the top of the sidebar, in the user's order (page keys such as "recipe-sheets").
+    favourites: list[Annotated[str, StringConstraints(pattern=r"^[a-z0-9-]{1,40}$")]] = Field(default_factory=list, max_length=20)
     nav_hidden: bool = False
 
 class PreferenceWrite(BaseModel):

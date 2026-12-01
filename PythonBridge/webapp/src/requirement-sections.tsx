@@ -177,18 +177,44 @@ export function RequirementSections({
   const layers = layerCount(values.PackagingLayerCount);
   const [selectedLayer, setSelectedLayer] = useState(0);
   const activeLayer = Math.min(selectedLayer, layers - 1);
-  function input(key: string, label: string, help?: string) {
+  function input(key: string, label: string, help?: string, bare = false) {
     const value = values[key] || '';
     if (readOnly) {
       const display = key.endsWith('TypeID') ? row?.[key.replace('ID', 'Name')] : value;
+      if (bare)
+        return (
+          <p
+            key={key}
+            className={
+              'packing-cell-value' +
+              (['NumberOfPrimary', 'NumberOfSecondary', 'NumberOfTertiary'].includes(key)
+                ? ' packing-fixed-quantity'
+                : '')
+            }
+            title={String(display || '')}
+          >
+            {['NumberOfSecondary', 'NumberOfTertiary'].includes(key) && (
+              <span className="packing-multiplier" aria-hidden="true">
+                {String.fromCharCode(215)}
+              </span>
+            )}
+            <span>{String(display || '—')}</span>
+          </p>
+        );
       return (
         <div
           className={'packaging-readonly-field' + (key.endsWith('SpecialComments') ? ' requirement-comments' : '')}
           key={key}
         >
           <FieldLabel help={help}>{label}</FieldLabel>
-          <p className={['NumberOfPrimary', 'NumberOfSecondary'].includes(key) ? 'packing-fixed-quantity' : undefined}>
-            {key === 'NumberOfSecondary' && (
+          <p
+            className={
+              ['NumberOfPrimary', 'NumberOfSecondary', 'NumberOfTertiary'].includes(key)
+                ? 'packing-fixed-quantity'
+                : undefined
+            }
+          >
+            {['NumberOfSecondary', 'NumberOfTertiary'].includes(key) && (
               <span className="packing-multiplier" aria-hidden="true">
                 {String.fromCharCode(215)}
               </span>
@@ -219,9 +245,16 @@ export function RequirementSections({
                   ? v + ' — ' + packagingOrders.slice(start - 1, start + Number(v) - 1).join(' + ')
                   : v
             }));
+    const Wrapper = bare ? 'span' : 'label';
     return (
-      <label key={key} className={key.endsWith('SpecialComments') ? 'requirement-comments' : undefined}>
-        <FieldLabel help={help}>{label}</FieldLabel>
+      <Wrapper
+        key={key}
+        className={
+          (bare ? 'packing-cell-control' : '') +
+          (key.endsWith('SpecialComments') ? (bare ? ' ' : '') + 'requirement-comments' : '')
+        }
+      >
+        {!bare && <FieldLabel help={help}>{label}</FieldLabel>}
         {options ? (
           <>
             <select aria-label={label} value={value} onChange={e => onChange!(key, e.target.value)}>
@@ -248,7 +281,7 @@ export function RequirementSections({
           </>
         ) : (
           <span className="packing-quantity-input">
-            {key === 'NumberOfSecondary' && (
+            {['NumberOfSecondary', 'NumberOfTertiary'].includes(key) && (
               <span className="packing-multiplier" aria-hidden="true">
                 {String.fromCharCode(215)}
               </span>
@@ -264,16 +297,31 @@ export function RequirementSections({
             />
           </span>
         )}
-      </label>
+      </Wrapper>
     );
   }
-  const requirements = (prefix: string) =>
-    ['RecyclableRequirement', 'RecycledContent', 'MetalizedAluminum', 'SpecialComments'].map((key, i) =>
-      input(prefix + key, ['Recyclable requirement', 'Recycled content', 'Metalized / aluminum', 'Special comments'][i])
-    );
-  function packingQuantity(layer: string, index: number) {
+  const requirementKeys = ['RecyclableRequirement', 'RecycledContent', 'MetalizedAluminum', 'SpecialComments'],
+    requirementLabels = ['Recyclable requirement', 'Recycled content', 'Metalized / aluminum', 'Special comments'];
+  const requirements = (prefix: string) => requirementKeys.map((key, i) => input(prefix + key, requirementLabels[i]));
+  function packingQuantity(layer: string, index: number, bare = false) {
     if (index < layers - 1)
-      return input(['NumberOfPrimary', 'NumberOfSecondary', 'NumberOfTertiary'][index], unitLabel(layer), unitHelp);
+      return input(
+        ['NumberOfPrimary', 'NumberOfSecondary', 'NumberOfTertiary'][index],
+        unitLabel(layer),
+        unitHelp,
+        bare
+      );
+    if (bare)
+      return (
+        <p className="packing-cell-value packing-fixed-quantity">
+          {index > 0 && (
+            <span className="packing-multiplier" aria-hidden="true">
+              {String.fromCharCode(215)}
+            </span>
+          )}
+          <span>1</span>
+        </p>
+      );
     return (
       <div className="packaging-readonly-field">
         <FieldLabel help={unitHelp}>{unitLabel(layer)}</FieldLabel>
@@ -313,9 +361,71 @@ export function RequirementSections({
               ))}
             </div>
           )}
-          <div className="packaging-request-layers" data-layers={layers}>
+          {!compact && (
+            <table className="packing-way-table" aria-label="Packing Way layers" data-layers={layers}>
+              <colgroup>
+                <col className="packing-col-layer" />
+                <col className="packing-col-units" />
+                <col className="packing-col-type" />
+                <col span={4} className="packing-col-choice" />
+                <col className="packing-col-comments" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">Layer</th>
+                  <th scope="col">
+                    <FieldLabel help={unitHelp}>Units</FieldLabel>
+                  </th>
+                  <th scope="col">{readOnly ? 'Requested type' : 'Type'}</th>
+                  <th scope="col">Transparent / opaque</th>
+                  {requirementLabels.map(label => (
+                    <th scope="col" key={label}>
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {packagingOrders.slice(0, layers).map((layer, i) => {
+                  const name = globalOrder(layer, start),
+                    prefix = i === 0 ? '' : layer;
+                  return (
+                    <tr key={layer} data-layer={name} aria-label={layer + ' packaging requirements'}>
+                      <th scope="row" title={layer + ' packaging'}>
+                        <span className="packaging-layer-symbol">{['I', 'II', 'III', 'IV'][start + i - 1]}</span>
+                        <span className="packing-layer-name">{name}</span>
+                      </th>
+                      <td data-label={unitLabel(layer)}>{packingQuantity(layer, i, true)}</td>
+                      <td data-label="Type">
+                        {input(
+                          layer + 'TypeID',
+                          readOnly ? 'Requested ' + name + ' Type' : name + ' Type',
+                          undefined,
+                          true
+                        )}
+                      </td>
+                      <td data-label="Transparent / opaque">
+                        {input(
+                          i === 0 ? 'Transparency' : layer + 'Transparency',
+                          i === 0 ? 'Transparent / opaque' : layer + ' Transparent / opaque',
+                          undefined,
+                          true
+                        )}
+                      </td>
+                      {requirementKeys.map((key, k) => (
+                        <td key={key} data-label={requirementLabels[k]}>
+                          {input(prefix + key, requirementLabels[k], undefined, true)}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          <div className="packaging-request-layers" data-layers={layers} hidden={!compact}>
             {packagingOrders.slice(0, layers).map((layer, i) =>
-              compact && i !== activeLayer ? null : (
+              !compact || i !== activeLayer ? null : (
                 <section
                   key={layer}
                   aria-label={layer + ' packaging requirements'}

@@ -525,23 +525,6 @@ export function ResponseSections({
     );
   };
   const density = webResponseFields.find(f => f.key === 'NutDensity')!;
-  const layerWeights = (order: PackagingOrder, net: string) => (
-    <>
-      <label className="packing-layer-weight">
-        Net weight (g)
-        <input aria-label={order + ' net weight (g)'} size={10} readOnly value={net} />
-      </label>
-      <label className="packing-layer-weight">
-        Gross weight (g)
-        <input
-          aria-label={order + ' gross weight (g)'}
-          size={10}
-          readOnly
-          value={gross[order] == null ? '' : grossDisplay(gross[order]! * 1000)}
-        />
-      </label>
-    </>
-  );
   const dimensionCapture = (order: PackagingOrder) => {
     const field = responseOrderFields.find(f => f.order === order)!,
       input = pricing?.[order],
@@ -827,109 +810,152 @@ export function ResponseSections({
                   />
                 </label>
               </div>
-              <div className="packaging-layer-sections packing-way-grid response-layer-groups" data-layers={layers}>
-                {sections
-                  .filter(section => section.level <= layers && section.label !== 'Palletization')
-                  .map(section => {
-                    const order = packagingOrders[section.level - 1],
-                      final = section.level === layers;
-                    const quantityKey = ['UnitsPerCarton', 'UnitsPerTertiary', 'UnitsPerQuaternary'][section.level - 1];
-                    const net = [weights.primary, weights.secondary, weights.tertiary, weights.quaternary][
-                      section.level - 1
-                    ];
-                    return (
-                      <section
-                        key={section.label}
-                        aria-label={section.label + ' response'}
-                        data-layer={globalOrder(order, start)}
-                      >
-                        <div className="packing-way-layer" data-shipping={final}>
-                          <label className="packing-layer-quantity">
-                            <FieldLabel help={unitHelp}>{unitLabel(order)}</FieldLabel>
-                            {quantityKey ? unitInput(quantityKey, final) : <input readOnly value="1" />}
-                          </label>
-                          {layerWeights(order, net)}
-                          {dimensionCapture(order)}
-                        </div>
-                        <div className="response-layer-pricing">
-                          <h4 className="response-layer-symbol" aria-label={section.label} title={section.label}>
-                            {['I', 'II', 'III', 'IV'][start + section.level - 2]}
-                          </h4>
-                          <div className="packaging-entry-grid">
-                            {section.keys.map(key => {
-                              const field = webResponseFields.find(f => f.key === key)!;
-                              const order = responseOrderFields.find(f => f.type === key)?.order;
-                              const selected = types.find(
-                                t =>
-                                  !!order &&
-                                  selectableType(t, order, layers, mixChild, mixParent, start) &&
-                                  t.PackagingType === values[key]
-                              );
-                              const priceField = responseOrderFields.find(f => f.price === key);
-                              return (
-                                <label key={key}>
-                                  {order
-                                    ? globalOrder(order, start) + ' Type'
-                                    : priceField
-                                      ? 'Price per Unit'
-                                      : 'MOQ Unit'}
-                                  <span
-                                    className={order ? 'pricing-type-field' : priceField ? 'response-price-field' : ''}
-                                    style={
-                                      priceField
-                                        ? ({
-                                            '--price-width': (decimalDisplay(values[key], 9)?.length || 1) + 'ch'
-                                          } as CSSProperties)
-                                        : undefined
-                                    }
-                                  >
-                                    <ResponseInput
-                                      field={field}
-                                      value={values[key] || ''}
-                                      onChange={value => onChange(key, value)}
-                                      types={types}
-                                      pallets={pallets}
-                                      loading={loading}
-                                      layers={layers}
-                                      mixChild={mixChild}
-                                      mixParent={mixParent}
-                                      start={start}
-                                    />
-                                    {priceField && values[key] && (
-                                      <span className="response-price-currency">{values[priceField.currency]}</span>
-                                    )}
-                                    {order &&
-                                      editable &&
-                                      !configReadOnly &&
-                                      canCreateMaster(session, 'packaging-types') && (
-                                        <AddMasterButton
-                                          entity="packaging-types"
-                                          selectedValue={selected?.ID as number | undefined}
-                                          onEdited={async record => {
-                                            await refreshTypes();
-                                            onChange(key, String(record.PackagingType));
-                                          }}
-                                          onClick={() => setTypeTarget(key)}
-                                        />
-                                      )}{' '}
-                                    {order && itemID && (
-                                      <IconButton
-                                        icon="calculator"
-                                        label={globalOrder(order, start) + ' Pricing Calculator'}
-                                        disabled={loading || (editable && !configReadOnly && !selected)}
-                                        onClick={() => setCalculator({order, typeID: Number(selected?.ID) || 0})}
+              <table
+                className="packing-way-table packing-way-response"
+                aria-label="Packing Way response layers"
+                data-layers={layers}
+              >
+                <colgroup>
+                  <col className="packing-col-layer" />
+                  <col className="packing-col-units" />
+                  <col span={2} className="packing-col-weight" />
+                  <col className="packing-col-dimension" />
+                  <col className="packing-col-type" />
+                  <col className="packing-col-moq" />
+                  <col className="packing-col-price" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">Layer</th>
+                    <th scope="col">
+                      <FieldLabel help={unitHelp}>Units</FieldLabel>
+                    </th>
+                    <th scope="col">Net weight (g)</th>
+                    <th scope="col">Gross weight (g)</th>
+                    <th scope="col">Dimension</th>
+                    <th scope="col">Type</th>
+                    <th scope="col">MOQ Unit</th>
+                    <th scope="col">Price per Unit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sections
+                    .filter(section => section.level <= layers && section.label !== 'Palletization')
+                    .map(section => {
+                      const order = packagingOrders[section.level - 1],
+                        final = section.level === layers;
+                      const quantityKey = ['UnitsPerCarton', 'UnitsPerTertiary', 'UnitsPerQuaternary'][
+                        section.level - 1
+                      ];
+                      const net = [weights.primary, weights.secondary, weights.tertiary, weights.quaternary][
+                        section.level - 1
+                      ];
+                      return (
+                        <tr
+                          key={section.label}
+                          aria-label={section.label + ' response'}
+                          data-layer={globalOrder(order, start)}
+                          data-shipping={final}
+                        >
+                          <th scope="row" title={section.label}>
+                            <span className="response-layer-symbol packaging-layer-symbol">
+                              {['I', 'II', 'III', 'IV'][start + section.level - 2]}
+                            </span>
+                            <span className="packing-layer-name">{globalOrder(order, start)}</span>
+                          </th>
+                          <td data-label={unitLabel(order)} className="packing-layer-quantity">
+                            {quantityKey ? (
+                              unitInput(quantityKey, final)
+                            ) : (
+                              <input readOnly value="1" aria-label={unitLabel(order)} />
+                            )}
+                          </td>
+                          <td data-label="Net weight (g)">
+                            <input aria-label={order + ' net weight (g)'} readOnly value={net} />
+                          </td>
+                          <td data-label="Gross weight (g)">
+                            <input
+                              aria-label={order + ' gross weight (g)'}
+                              readOnly
+                              value={gross[order] == null ? '' : grossDisplay(gross[order]! * 1000)}
+                            />
+                          </td>
+                          <td data-label="Dimension">{dimensionCapture(order)}</td>
+                          {section.keys.map(key => {
+                            const field = webResponseFields.find(f => f.key === key)!;
+                            const typeOrder = responseOrderFields.find(f => f.type === key)?.order;
+                            const selected = types.find(
+                              t =>
+                                !!typeOrder &&
+                                selectableType(t, typeOrder, layers, mixChild, mixParent, start) &&
+                                t.PackagingType === values[key]
+                            );
+                            const priceField = responseOrderFields.find(f => f.price === key);
+                            return (
+                              <td
+                                key={key}
+                                data-label={typeOrder ? 'Type' : priceField ? 'Price per Unit' : 'MOQ Unit'}
+                              >
+                                <span
+                                  className={
+                                    typeOrder ? 'pricing-type-field' : priceField ? 'response-price-field' : ''
+                                  }
+                                  style={
+                                    priceField
+                                      ? ({
+                                          '--price-width': (decimalDisplay(values[key], 9)?.length || 1) + 'ch'
+                                        } as CSSProperties)
+                                      : undefined
+                                  }
+                                >
+                                  <ResponseInput
+                                    field={field}
+                                    value={values[key] || ''}
+                                    onChange={value => onChange(key, value)}
+                                    types={types}
+                                    pallets={pallets}
+                                    loading={loading}
+                                    layers={layers}
+                                    mixChild={mixChild}
+                                    mixParent={mixParent}
+                                    start={start}
+                                  />
+                                  {priceField && values[key] && (
+                                    <span className="response-price-currency">{values[priceField.currency]}</span>
+                                  )}
+                                  {typeOrder &&
+                                    editable &&
+                                    !configReadOnly &&
+                                    canCreateMaster(session, 'packaging-types') && (
+                                      <AddMasterButton
+                                        entity="packaging-types"
+                                        selectedValue={selected?.ID as number | undefined}
+                                        onEdited={async record => {
+                                          await refreshTypes();
+                                          onChange(key, String(record.PackagingType));
+                                        }}
+                                        onClick={() => setTypeTarget(key)}
                                       />
                                     )}
-                                  </span>
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </section>
-                    );
-                  })}
-              </div>
+                                  {typeOrder && itemID && (
+                                    <IconButton
+                                      icon="calculator"
+                                      label={globalOrder(typeOrder, start) + ' Pricing Calculator'}
+                                      disabled={loading || (editable && !configReadOnly && !selected)}
+                                      onClick={() =>
+                                        setCalculator({order: typeOrder, typeID: Number(selected?.ID) || 0})
+                                      }
+                                    />
+                                  )}
+                                </span>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
               {mixChild && (
                 <>
                   <small>

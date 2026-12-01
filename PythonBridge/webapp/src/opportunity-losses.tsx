@@ -13,7 +13,7 @@ import {TCBVersionControls} from './tcb-versions';
 import {TCBComparison} from './tcb-comparison';
 import {ProcessLossEditor} from './process-loss-editor';
 import {syncRecipeComponents} from './recipe-components';
-import type {GradeLossResult} from './grade-process-loss';
+import {gradePathDraft, type GradeLossResult} from './grade-process-loss';
 import {call, type Row} from './api';
 import {Modal, Notification} from './ui';
 import {IconButton} from './icons';
@@ -181,26 +181,32 @@ export function TCBReview({
     if (field.startsWith('Recipe:'))
       window.dispatchEvent(new CustomEvent('bridge:reveal-recipe', {detail: {id, path: field.split(':')[1]}}));
     setAnalysis(false);
-    requestAnimationFrame(() => {
-      const item = document.getElementById('tcb-item-' + id) as HTMLDetailsElement | null;
-      if (!item) return;
-      item.open = true;
-      const group =
-        [...item.querySelectorAll<HTMLElement>('[data-tcb-field]')].find(node => node.dataset.tcbField === field) ??
-        item;
-      let ancestor: HTMLElement | null = group;
-      while (ancestor && ancestor !== item) {
-        if (ancestor instanceof HTMLDetailsElement) ancestor.open = true;
-        ancestor = ancestor.parentElement;
-      }
-      const control = group.matches('input,select')
-        ? group
-        : (group.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)') ??
-          group.querySelector<HTMLElement>('input:not(:disabled),select:not(:disabled),summary') ??
-          item.querySelector<HTMLElement>('summary'));
-      control?.focus();
-      group.scrollIntoView({block: 'center', behavior: 'smooth'});
-    });
+    // Two frames: a recipe revealed above is drawn before focusing inside it.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const item = document.getElementById('tcb-item-' + id) as HTMLDetailsElement | null;
+        if (!item) return;
+        item.open = true;
+        const tagged = [...item.querySelectorAll<HTMLElement>('[data-tcb-field]')];
+        // A field inside a tagged area ("Recipe:0/1:Component:5:RatioPct" in "Recipe:0/1") uses that area.
+        const group =
+          tagged.find(node => node.dataset.tcbField === field) ??
+          tagged.find(node => field.startsWith(node.dataset.tcbField + ':')) ??
+          item;
+        let ancestor: HTMLElement | null = group;
+        while (ancestor && ancestor !== item) {
+          if (ancestor instanceof HTMLDetailsElement) ancestor.open = true;
+          ancestor = ancestor.parentElement;
+        }
+        const control = group.matches('input,select')
+          ? group
+          : (group.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)') ??
+            group.querySelector<HTMLElement>('input:not(:disabled),select:not(:disabled),summary') ??
+            item.querySelector<HTMLElement>('summary'));
+        control?.focus();
+        group.scrollIntoView({block: 'center', behavior: 'smooth'});
+      })
+    );
   }
   function close() {
     if (!busy && (!changed.length || window.confirm('Discard unsaved Opportunity item changes?'))) onClose();
@@ -461,10 +467,19 @@ export function TCBReview({
     const id = Number(d.row.ItemID);
     update(id, () => d);
     try {
-      const selected = activeCostInputs(d).ProcessLosses ?? [];
+      // Test exactly what the grid shows: older-format losses are displayed converted to per-grade rows
+      // with a generated formula, so they are sent that way too. Otherwise the server answers for the
+      // unconverted rows and the result never matches the displayed formula (it stays "—").
+      const shown = activeCostInputs(gradePathDraft(d));
+      const grid = {
+        ProcessLosses: shown.ProcessLosses ?? [],
+        ProcessLossMode: 'GradePath' as const,
+        ProcessLossLayout: 'Aligned' as const,
+        ProcessLossFormulas: shown.ProcessLossFormulas ?? {}
+      };
       const body = d.tcbVersion
-        ? {...versionPayload(d), CostInputs: {...activeCostInputs(d), ProcessLosses: selected}}
-        : {...formulaPayload(d), Inputs: {...payload(d).Inputs, ProcessLosses: selected}};
+        ? {...versionPayload(d), CostInputs: {...activeCostInputs(d), ...grid}}
+        : {...formulaPayload(d), Inputs: {...payload(d).Inputs, ...grid}};
       const result = await call<{
         ProcessLossSnapshots?: GradeLossResult[];
         saved?: {ProcessLossSnapshots?: GradeLossResult[]};

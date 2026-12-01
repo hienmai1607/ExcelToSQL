@@ -2,7 +2,7 @@ import {GradeTree} from './grade-tree';
 import {decimalDisplay} from './number-format';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {ApiError, call, type Row} from './api';
-import {Badge, ErrorNote, Modal} from './ui';
+import {Badge, ErrorNote, Modal, blockedReason, SaveHint, UNKNOWN_SAVE} from './ui';
 import {IconButton} from './icons';
 import {ProductGrades} from './product-grades';
 import {InlineMasterCreate} from './inline-master-create';
@@ -519,6 +519,7 @@ export function ProductMix({
       </section>
       {!readonly && (
         <div className="actions">
+          <SaveHint reason={busy || !data ? '' : blockedReason([[uncertain, UNKNOWN_SAVE]])} />
           <button className="primary" disabled={busy || uncertain || !data} onClick={review}>
             Review & save
           </button>

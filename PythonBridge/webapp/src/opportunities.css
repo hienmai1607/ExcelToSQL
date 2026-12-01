@@ -2,7 +2,7 @@
 .opportunity-page .opportunity-link{padding:0;text-align:left;font-weight:600}
 .opportunity-page .view-toolbar{display:flex;gap:8px}
 .opportunity-request-box{margin-top:18px}
-.active-packaging-request{display:block;min-width:135px;max-width:210px;margin-top:6px;font-size:11px;white-space:normal}
+.active-packaging-request{display:block;min-width:135px;max-width:210px;margin-top:6px;font-size:12px;white-space:normal}
 .opportunity-page .customer-actions{width:90px;min-width:90px;white-space:nowrap}
 @media(max-width:700px){.opportunity-numbers{grid-template-columns:1fr}}
 dialog.opportunity-editor{position:fixed;inset:0;margin:auto;width:min(1240px,96vw);max-width:96vw;max-height:90dvh;padding:24px;overflow:auto}
@@ -14,23 +14,22 @@ dialog.opportunity-editor{position:fixed;inset:0;margin:auto;width:min(1240px,96
 .opportunity-editor .customer-form-grid{margin:0;gap:12px}
 .opportunity-editor label{min-width:0;margin:0;gap:6px}
 .opportunity-editor input,.opportunity-editor select{min-width:0;width:100%}
-.opportunity-entry-items .section-label{padding:12px 18px;align-items:center;border-bottom:1px solid #d7e0d9}
+.opportunity-entry-items .section-label{padding:12px 18px;align-items:center;border-bottom:1px solid var(--border)}
 .opportunity-entry-items h3{margin:0}
 .opportunity-entry-list{max-height:42dvh;overflow:auto}
 .opportunity-entry-row{padding:12px 18px;display:grid;grid-template-columns:86px minmax(0,1fr);gap:14px;align-items:start}
-.opportunity-entry-row+.opportunity-entry-row{border-top:1px solid #d7e0d9}
+.opportunity-entry-row+.opportunity-entry-row{border-top:1px solid var(--border)}
 .opportunity-entry-row>header{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:18px}
-.opportunity-entry-row h3{margin:0;font-size:12px}
+.opportunity-entry-row h3{margin:0;font-size:13px}
 .opportunity-entry-row .icon-button{padding:4px}
 .opportunity-editor .opportunity-entry-fields{display:grid;grid-template-columns:1.1fr 1.5fr .8fr .8fr .8fr;gap:12px}
 .opportunity-entry-fields .opportunity-numbers{display:contents}
-.opportunity-editor .opportunity-entry-actions{position:sticky;bottom:-24px;padding:16px 0;margin-top:18px;background:var(--surface,#fff);border-top:1px solid #d7e0d9}
-[data-theme=dark] .opportunity-entry-row,[data-theme=dark] .opportunity-entry-items .section-label,[data-theme=dark] .opportunity-entry-actions{border-color:#40594b}
+.opportunity-editor .opportunity-entry-actions{position:sticky;bottom:-24px;padding:16px 0;margin-top:18px;background:var(--surface,var(--surface));border-top:1px solid var(--border)}
 @media(max-width:900px){.opportunity-header-fields{grid-template-columns:1fr 1fr}.opportunity-header-fields>.customer-form-grid{grid-column:1/-1}.opportunity-editor .opportunity-entry-fields{grid-template-columns:repeat(3,minmax(0,1fr))}.opportunity-entry-fields>label:nth-child(2){grid-column:span 2}}
 @media(max-width:550px){dialog.opportunity-editor{padding:16px}.opportunity-header-fields{grid-template-columns:1fr}.opportunity-editor .customer-form-grid{grid-template-columns:1fr 1fr}.opportunity-entry-row{grid-template-columns:1fr;padding:12px;gap:8px}.opportunity-entry-row>header{padding:0;justify-content:space-between}.opportunity-editor .opportunity-entry-fields{grid-template-columns:1fr 1fr}.opportunity-entry-fields>label:nth-child(2){grid-column:auto}.opportunity-entry-list{max-height:none}.opportunity-editor .opportunity-entry-actions{bottom:-16px}}
 .item-view-tabs{display:flex;gap:8px;margin-left:20px;flex-wrap:wrap}
 .item-view-tabs button{padding:7px 16px;border-radius:7px}
-.item-view-tabs button[aria-pressed="true"]{background:var(--accent,#287d71);color:#fff;border-color:var(--accent,#287d71)}
+.item-view-tabs button[aria-pressed="true"]{background:var(--accent,var(--primary));color:var(--on-primary);border-color:var(--accent,var(--primary))}
 @media(max-width:550px){.item-view-tabs{margin-left:0;width:100%}}
 .opportunity-requirements{grid-column:1/-1;padding:12px 0}.opportunity-requirements summary{cursor:pointer;margin-bottom:12px;font-weight:600}
 dialog.opportunity-entry-dialog{width:min(1760px,98vw);max-width:98vw;max-height:96dvh}
@@ -45,23 +44,23 @@ dialog.opportunity-entry-dialog{width:min(1760px,98vw);max-width:98vw;max-height
 .opportunity-bid-dates{display:contents}
 .opportunity-bid-dates>label{grid-column:span 2}
 .opportunity-editor input,.opportunity-editor select{height:38px}
-.opportunity-editor .opportunity-rate small{font-size:11px;margin:0;font-weight:400}
-.opportunity-entry-summary{grid-column:span 6;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-self:stretch;padding:6px 14px;border-left:1px solid var(--border,#d7e0d9)}
-.opportunity-entry-summary span{display:block;font-size:11px;color:var(--muted,#65756e);margin-bottom:8px}
+.opportunity-editor .opportunity-rate small{font-size:12px;margin:0;font-weight:400}
+.opportunity-entry-summary{grid-column:span 6;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-self:stretch;padding:6px 14px;border-left:1px solid var(--border,var(--border))}
+.opportunity-entry-summary span{display:block;font-size:12px;color:var(--muted,var(--text-muted));margin-bottom:8px}
 .opportunity-entry-summary strong{font-size:14px;font-variant-numeric:tabular-nums}
 .opportunity-header-box .customer-entry{padding:10px 12px}
 .opportunity-header-box .customer-entry>header{margin-bottom:8px}
-.opportunity-header-box h3{font-size:12px}
+.opportunity-header-box h3{font-size:13px}
 .opportunity-header-fields{gap:8px 12px}
-.opportunity-header-box label{font-size:11px;gap:4px}
-.opportunity-header-box input,.opportunity-header-box select{height:32px;padding:5px 9px;font-size:12px}
-.opportunity-header-box .opportunity-rate small{font-size:10px}
+.opportunity-header-box label{font-size:12px}
+.opportunity-header-box input,.opportunity-header-box select{height:32px;padding:5px 9px;font-size:13px}
+.opportunity-header-box .opportunity-rate small{font-size:11px}
 .packaging-copy{margin-bottom:12px}
 .packaging-copy-controls{display:flex;align-items:end;flex-wrap:wrap;gap:8px}
 .packaging-copy-controls label{width:min(420px,100%)}
 .packaging-copy-controls button{height:38px;white-space:nowrap}
-.packaging-copy>small{display:block;margin-top:5px;font-size:11px;color:var(--muted,#65756e)}
-.packaging-copy>p{margin:4px 0;font-size:11px}
+.packaging-copy>small{display:block;margin-top:5px;font-size:12px;color:var(--muted,var(--text-muted))}
+.packaging-copy>p{margin:4px 0;font-size:12px}
 .packaging-copy>p:empty{display:none}
 .packaging-entry-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .packaging-entry-grid .packaging-wide{grid-column:span 2}
@@ -71,7 +70,7 @@ dialog.opportunity-entry-dialog{width:min(1760px,98vw);max-width:98vw;max-height
  .opportunity-header-fields{grid-template-columns:repeat(4,minmax(0,1fr))}
  .opportunity-header-fields>label,.opportunity-header-fields>label:nth-child(2){grid-column:span 2}
  .opportunity-bid-dates>label{grid-column:span 2}
- .opportunity-entry-summary{grid-column:1/-1;border-left:0;border-top:1px solid var(--border,#d7e0d9);padding:12px 0 0}
+ .opportunity-entry-summary{grid-column:1/-1;border-left:0;border-top:1px solid var(--border,var(--border));padding:12px 0 0}
  .packaging-entry-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:550px){
@@ -89,9 +88,9 @@ dialog.opportunity-entry-dialog{width:min(1760px,98vw);max-width:98vw;max-height
  .opportunity-header-fields>.opportunity-currency{grid-column:span 2}
  .opportunity-header-fields>.opportunity-rate{grid-column:span 3}
  .opportunity-header-fields>.opportunity-rate:nth-of-type(5){grid-column:span 4}
- .opportunity-entry-summary{grid-column:span 3;align-self:stretch;border-top:0;border-left:1px solid var(--border,#d7e0d9);padding:6px 8px;gap:8px}
- .opportunity-entry-summary span{margin-bottom:4px;font-size:10px}
- .opportunity-entry-summary strong{font-size:12px}
+ .opportunity-entry-summary{grid-column:span 3;align-self:stretch;border-top:0;border-left:1px solid var(--border,var(--border));padding:6px 8px;gap:8px}
+ .opportunity-entry-summary span{margin-bottom:4px;font-size:11px}
+ .opportunity-entry-summary strong{font-size:13px}
 }
 
 .request-editor-header{display:flex;flex-wrap:wrap;align-items:center;gap:16px;padding:16px;margin-bottom:16px}
@@ -105,20 +104,20 @@ dialog.opportunity-entry-dialog{width:min(1760px,98vw);max-width:98vw;max-height
 .request-editor-item summary{padding:12px 0;font-weight:600}
 .request-editor-item fieldset{border:0;padding:0;min-width:0}
 .requirement-sections{display:grid;gap:14px;min-width:0}
-.requirement-sections>section{padding:12px;border:1px solid var(--border,#d7e0d9);border-radius:8px;min-width:0}
-.requirement-sections h4{margin:0 0 12px;font-size:12px}
+.requirement-sections>section{padding:12px;border:1px solid var(--border,var(--border));border-radius:8px;min-width:0}
+.requirement-sections h4{margin:0 0 12px;font-size:13px}
 .requirement-sections p{margin:6px 0;overflow-wrap:anywhere}
 
-.opportunity-entry-row.opportunity-mix-child{margin-left:24px;border-left:3px solid var(--border,#d7e0d9)}
-.opportunity-items tr.opportunity-mix-child{background:var(--surface-alt,#f7faf7)}
+.opportunity-entry-row.opportunity-mix-child{margin-left:24px;border-left:3px solid var(--border,var(--border))}
+.opportunity-items tr.opportunity-mix-child{background:var(--surface-alt,var(--surface-alt))}
 .mix-item-number{display:inline-block;min-width:32px;margin-right:6px;font-variant-numeric:tabular-nums}
 .mix-child-toggle{padding:4px 8px}
 .opportunity-mix-child .mix-item-number{padding-left:14px}
 @media(max-width:550px){.opportunity-entry-row.opportunity-mix-child{margin-left:8px}}
 
 /* Saved Mix item whose Product has a newer Active mix version. */
-.mix-version-update{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0 0;padding:8px 12px;border-radius:6px;background:#fff8e6;color:#5c4400;font-size:13px}
-.mix-version-update button{min-height:30px;padding:4px 10px;font-size:12px}
+.mix-version-update{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0 0;padding:8px 12px;border-radius:6px;background:var(--warning-soft);color:var(--warning);font-size:13px}
+.mix-version-update button{min-height:30px;padding:4px 10px;font-size:13px}
 .mix-update-preview section{margin:0 0 10px}.mix-update-preview h4{margin:0 0 4px;font-size:13px}.mix-update-preview ul{margin:0;padding-left:18px}
 /* The mix version notice spans the whole item row, not the narrow label column. */
 .opportunity-entry-row>.mix-version-update{grid-column:1/-1}

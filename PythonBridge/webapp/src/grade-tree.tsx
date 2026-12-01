@@ -1,4 +1,5 @@
 import {editableProcessTree} from './grade-process';
+import {compareGradePaths} from './tcb-model';
 import {decimalDisplay} from './number-format';
 import {useRef, type ReactNode, type CSSProperties} from 'react';
 import {useGradeMaterialAlignment} from './grade-material-alignment';
@@ -297,6 +298,9 @@ export function GradeTree({
                       rawGrades.some(g => g.ID === item.RawGradeID && g.FinalGrade === true) ||
                       (readonly && !!item.RawMaterialID)
                   )
+                  // Cards are positioned beside their tree rows; keep the reading and Tab order the same
+                  // (numeric hierarchy: 0/1/1, 0/1/2, 0/1/10, 0/2/1, 0/4).
+                  .sort((a, b) => compareGradePaths({Path: a.ParentID + '/' + a.ID}, {Path: b.ParentID + '/' + b.ID}))
                   .map(item => {
                     const id = item.ParentID + '/' + item.ID;
                     const materials = rawMaterials.filter(m => m.GradeID === item.RawGradeID);

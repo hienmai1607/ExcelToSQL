@@ -1,4 +1,4 @@
-import {useState, type InputHTMLAttributes} from 'react';
+import {useLayoutEffect, useRef, useState, type InputHTMLAttributes} from 'react';
 import {numberDisplay} from './number-format';
 import {palletCapacityKeys} from './pallet-capacities';
 
@@ -102,4 +102,56 @@ export function numericEntryError(field: string, value: string) {
   if (!new RegExp('^\\d+(\\.\\d{0,' + places + '})?$').test(value))
     return 'Use a non-negative number with up to ' + places + ' decimal places.';
   return '';
+}
+
+/** "12000" → "12,000"; anything that is not a plain number is returned unchanged. */
+export function groupDigits(value: string) {
+  const match = /^(-?)(\d{4,})(\.\d*)?$/.exec(value.trim());
+  return match ? match[1] + match[2].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (match[3] ?? '') : value;
+}
+
+/** A plain number box that shows thousand separators when it is not being edited ("12,000") and plain
+ * digits while typing. The value in and out stays raw ("12000"); pasted "12,000" is accepted as 12000. */
+export function GroupedInput({
+  value,
+  onFocus,
+  onBlur,
+  onChange,
+  ...props
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'value'> & {value: string}) {
+  const [focused, setFocused] = useState(false);
+  const input = useRef<HTMLInputElement>(null),
+    selectAll = useRef(false);
+  // Tabbing in (or select-all) selects "12,000"; switching to "12000" must keep it all selected, so
+  // typing replaces the number instead of appending to it.
+  // The selection may also be made after focus but before this re-render (select-all, automation), so it
+  // is read again from the box just before "12,000" is swapped for "12000".
+  const shown = input.current;
+  if (focused && shown && shown.value !== value && shown.value)
+    selectAll.current ||= shown.selectionStart === 0 && shown.selectionEnd === shown.value.length;
+  useLayoutEffect(() => {
+    if (focused && selectAll.current) input.current?.select();
+    selectAll.current = false;
+  }, [focused]);
+  return (
+    <input
+      {...props}
+      ref={input}
+      value={focused || props.readOnly ? value : groupDigits(value)}
+      onFocus={e => {
+        const el = e.target;
+        selectAll.current = !!el.value && el.selectionStart === 0 && el.selectionEnd === el.value.length;
+        setFocused(true);
+        onFocus?.(e);
+      }}
+      onBlur={e => {
+        setFocused(false);
+        onBlur?.(e);
+      }}
+      onChange={e => {
+        if (/^\d{1,3}(,\d{3})+(\.\d*)?$/.test(e.target.value)) e.target.value = e.target.value.replaceAll(',', '');
+        onChange?.(e);
+      }}
+    />
+  );
 }

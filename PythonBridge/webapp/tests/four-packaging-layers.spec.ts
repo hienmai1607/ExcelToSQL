@@ -313,10 +313,12 @@ test('four-layer response exposes every type and remains within the viewport', a
   for (const width of [1920, 1280, 390]) {
     await page.setViewportSize({width, height: 1080});
     for (const order of orders) {
-      const section = editor.getByRole('region', {name: order + ' packaging response', exact: true});
+      const section = editor.getByRole('row', {name: order + ' packaging response', exact: true});
       const quantity = await section.locator('.packing-layer-quantity').boundingBox();
-      const pricing = await section.locator('.response-layer-pricing').boundingBox();
-      expect(pricing!.y).toBeGreaterThanOrEqual(quantity!.y + quantity!.height);
+      const type = await section.getByLabel(order + ' Type', {exact: true}).boundingBox();
+      // Desktop: quantity and Type share the layer's row; phones stack the row as a card.
+      if (width === 390) expect(type!.y).toBeGreaterThanOrEqual(quantity!.y + quantity!.height - 1);
+      else expect(Math.abs(type!.y + type!.height / 2 - (quantity!.y + quantity!.height / 2))).toBeLessThan(8);
       await expect(section.getByLabel(order + ' Type', {exact: true})).toBeVisible();
       await expect(section.getByLabel(order + ' net weight (g)', {exact: true})).toBeVisible();
     }

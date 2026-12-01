@@ -213,17 +213,17 @@ test('request layers share a row and packaging regions use lines rather than box
   const editor = page.getByRole('dialog', {name: 'Edit Packaging request'});
   await editor.getByText('Packaging request', {exact: true}).click();
   const regions = ['Primary', 'Secondary', 'Tertiary'].map(layer =>
-    editor.getByRole('region', {name: layer + ' packaging requirements', exact: true})
+    editor.getByRole('row', {name: layer + ' packaging requirements', exact: true})
   );
   const boxes = await Promise.all(regions.map(r => r.boundingBox()));
-  expect(Math.max(...boxes.map(b => b!.y)) - Math.min(...boxes.map(b => b!.y))).toBeLessThan(1);
-  // Since 0620a91 each layer is a light bordered section; all three share the same frame.
-  const frames = await Promise.all(
-    regions.map(region =>
-      region.evaluate(el => ({radius: getComputedStyle(el).borderRadius, border: getComputedStyle(el).borderTopWidth}))
-    )
-  );
-  for (const frame of frames) expect(frame).toEqual(frames[0]);
+  // One row per layer, in order, all in one table frame with the same left and right edges.
+  for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.y).toBeGreaterThan(boxes[i - 1]!.y);
+  for (const box of boxes) {
+    expect(Math.abs(box!.x - boxes[0]!.x)).toBeLessThan(1);
+    expect(Math.abs(box!.width - boxes[0]!.width)).toBeLessThan(1);
+  }
+  const table = editor.getByRole('table', {name: 'Packing Way layers', exact: true});
+  expect(await table.evaluate(el => getComputedStyle(el).borderTopWidth)).toBe('1px');
   await editor.screenshot({path: info.outputPath('horizontal-request-1920.png')});
   await page.setViewportSize({width: 390, height: 844});
   expect(
@@ -262,7 +262,7 @@ test('PIC submission belongs to Item View and sales has no review or assignment 
     .getByRole('button', {name: 'Confirm', exact: true})
     .click();
   await expect.poll(() => state.row.ItemStage).toBe('Pending Review');
-  await page.unrouteAll({behavior: 'wait'});
+  // The sales mocks are added on top: newer routes take precedence, so no request can reach the real API.
   const sales = await setup(page, 'Opportunity');
   const salesTable = await items(page);
   await expect(salesTable.getByRole('combobox')).toHaveCount(0);

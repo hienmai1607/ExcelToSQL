@@ -1,7 +1,10 @@
+import {useEffect, useRef, useState} from 'react';
 import {pageAccess} from './workspace-access';
 import {Icon, type IconName} from './icons';
-import {AppearanceControls} from './profile';
+import {AppearanceControls, useProfile} from './profile';
+import {CommandPalette, rememberPage, type PaletteItem} from './command-palette';
 import type {Session} from './api';
+import ofiLogo from './assets/ofi-logo.png';
 
 type NavItem = {key: string; label: string; icon: IconName; allowed: boolean};
 /** The navigation this user sees: groups of pages allowed by scope and page permission. The address bar
@@ -131,6 +134,16 @@ export function navigablePage(session: Session, page: string) {
   return navigationGroups(session).some(group => group.items.some(item => item.key === page));
 }
 
+const COLLAPSED = 'bridge:nav-collapsed';
+function readCollapsed(): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(COLLAPSED) || '[]');
+    return Array.isArray(list) ? list.filter(x => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 export function WorkspaceSidebar({
   session,
   tab,
@@ -141,39 +154,136 @@ export function WorkspaceSidebar({
   onNavigate: (tab: string) => void;
 }) {
   const visibleGroups = navigationGroups(session);
+  const {profile, ready, saving, save, setAppearance} = useProfile();
+  const favourites = (profile.settings.favourites ?? []).filter(key =>
+    visibleGroups.some(group => group.items.some(item => item.key === key))
+  );
+  const [collapsed, setCollapsed] = useState(readCollapsed),
+    [palette, setPalette] = useState(false);
+  const saving$ = useRef(false);
+  useEffect(() => rememberPage(tab), [tab]);
+  // Ctrl K / ⌘K opens the page and record search from anywhere.
+  useEffect(() => {
+    const open = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPalette(true);
+      }
+    };
+    window.addEventListener('keydown', open);
+    return () => window.removeEventListener('keydown', open);
+  }, []);
+  const toggleGroup = (label: string) =>
+    setCollapsed(list => {
+      const next = list.includes(label) ? list.filter(x => x !== label) : [...list, label];
+      try {
+        localStorage.setItem(COLLAPSED, JSON.stringify(next));
+      } catch {
+        /* collapsed groups are a convenience; they reset when storage is unavailable */
+      }
+      return next;
+    });
+  async function toggleFavourite(key: string) {
+    if (saving$.current || !ready || saving) return;
+    saving$.current = true;
+    const previous = profile.settings,
+      next = favourites.includes(key) ? favourites.filter(k => k !== key) : [...favourites, key].slice(0, 20);
+    setAppearance({favourites: next});
+    try {
+      await save({...previous, favourites: next});
+    } catch {
+      setAppearance({favourites: previous.favourites ?? []});
+    } finally {
+      saving$.current = false;
+    }
+  }
+  const items = visibleGroups.flatMap(group => group.items.map(item => ({...item, group: group.label})));
+  const label = (item: NavItem) =>
+    item.key === 'packaging-types'
+      ? 'Packaging Types'
+      : item.key === 'packaging-dimensions'
+        ? 'Packaging Dimensions'
+        : item.label;
+  const navButton = (item: NavItem, favourite: boolean) => (
+    <div className={'nav-item' + (favourites.includes(item.key) ? ' is-favourite' : '')} key={item.key}>
+      <button
+        title={item.label}
+        aria-label={item.label}
+        aria-current={tab === item.key && !favourite ? 'page' : undefined}
+        className={tab === item.key ? 'active' : ''}
+        onClick={() => onNavigate(item.key)}
+      >
+        <Icon name={item.icon} />
+        <span className="nav-text">{label(item)}</span>
+      </button>
+      {!favourite && (
+        <button
+          className="nav-favourite"
+          aria-label={
+            favourites.includes(item.key)
+              ? 'Remove ' + label(item) + ' from favourites'
+              : 'Add ' + label(item) + ' to favourites'
+          }
+          aria-pressed={favourites.includes(item.key)}
+          title={favourites.includes(item.key) ? 'Remove from favourites' : 'Add to favourites'}
+          disabled={!ready || saving}
+          onClick={() => void toggleFavourite(item.key)}
+        >
+          <Icon name="star" />
+        </button>
+      )}
+    </div>
+  );
   return (
     <aside className="sidebar">
       <div className="brand">
-        <span className="logo">P</span>
+        <img className="logo" src={ofiLogo} alt="ofi" width={73} height={48} />
         <div>
           Presales PL3.0<small>Commercial workspace</small>
         </div>
       </div>
+      <button
+        className="nav-search"
+        aria-label="Go to page or record"
+        aria-keyshortcuts="Control+K"
+        title="Go to page or record (Ctrl K)"
+        onClick={() => setPalette(true)}
+      >
+        <Icon name="search" />
+        <span className="nav-text">Search…</span>
+        <kbd>Ctrl K</kbd>
+      </button>
       <nav aria-label="Workspace navigation">
-        {visibleGroups.map(group => (
-          <section className="nav-group" aria-label={group.label} key={group.label}>
-            <h2 className="nav-group-title">{group.label}</h2>
-            {group.items.map(item => (
-              <button
-                key={item.key}
-                title={item.label}
-                aria-label={item.label}
-                aria-current={tab === item.key ? 'page' : undefined}
-                className={tab === item.key ? 'active' : ''}
-                onClick={() => onNavigate(item.key)}
-              >
-                <Icon name={item.icon} />
-                <span className="nav-text">
-                  {item.key === 'packaging-types'
-                    ? 'Packaging Types'
-                    : item.key === 'packaging-dimensions'
-                      ? 'Packaging Dimensions'
-                      : item.label}
-                </span>
-              </button>
-            ))}
+        {favourites.length > 0 && (
+          <section className="nav-group nav-favourites" aria-label="Favourites">
+            <h2 className="nav-group-title">Favourites</h2>
+            {favourites.map(key => {
+              const item = items.find(x => x.key === key)!;
+              return navButton(item, true);
+            })}
           </section>
-        ))}
+        )}
+        {visibleGroups.map(group => {
+          // The group holding the current page always stays open.
+          const closed = collapsed.includes(group.label) && !group.items.some(item => item.key === tab);
+          return (
+            <section className={'nav-group' + (closed ? ' collapsed' : '')} aria-label={group.label} key={group.label}>
+              <h2 className="nav-group-title">
+                <button
+                  className="nav-group-toggle"
+                  aria-expanded={!closed}
+                  aria-label={group.label + ' pages'}
+                  onClick={() => toggleGroup(group.label)}
+                >
+                  <span>{group.label}</span>
+                  {closed && <small>{group.items.length}</small>}
+                  <Icon name={closed ? 'right' : 'down'} />
+                </button>
+              </h2>
+              {group.items.map(item => navButton(item, false))}
+            </section>
+          );
+        })}
       </nav>
       <div className="sidebar-account">
         <AppearanceControls />
@@ -185,6 +295,17 @@ export function WorkspaceSidebar({
           </div>
         </div>
       </div>
+      {palette && (
+        <CommandPalette
+          items={items.map(
+            item => ({key: item.key, label: label(item), icon: item.icon, group: item.group}) as PaletteItem
+          )}
+          favourites={favourites}
+          canOpen={page => items.some(item => item.key === page)}
+          onNavigate={onNavigate}
+          onClose={() => setPalette(false)}
+        />
+      )}
     </aside>
   );
 }

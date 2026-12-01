@@ -92,7 +92,8 @@ test('Administrator group and all four pages are Admin-only', async ({page}, inf
   await expect(group).toBeVisible();
   await expect(nav.getByRole('region')).toHaveCount(6);
   // 28: the Recipe Components page was removed (components are a fixed system catalog).
-  await expect(nav.getByRole('button')).toHaveCount(28);
+  // Page buttons only: each page also has a favourites star and each group a fold toggle.
+  await expect(nav.locator('.nav-item > button:first-child')).toHaveCount(28);
   for (const title of ['User role', 'User master', 'Market Master', 'Currency Master']) {
     await nav.getByRole('button', {name: title, exact: true}).click();
     await expect(page.getByRole('heading', {name: title, exact: true})).toBeVisible();
@@ -222,7 +223,8 @@ test('role maintenance fits mobile without horizontal page overflow', async ({pa
 test('sidebar removes inaccessible pages and empty groups while preserving Display and Edit pages', async ({page}) => {
   await setup(page, false, permissions({requests: 'display', customers: 'edit'}));
   const nav = page.getByRole('navigation', {name: 'Workspace navigation'});
-  await expect(nav.getByRole('button')).toHaveCount(2);
+  // Page buttons only: each page also has a favourites star and each group a fold toggle.
+  await expect(nav.locator('.nav-item > button:first-child')).toHaveCount(2);
   await expect(nav.getByRole('button', {name: 'Packaging Requests', exact: true})).toBeEnabled();
   await expect(nav.getByRole('button', {name: 'Customers', exact: true})).toBeEnabled();
   await expect(nav.getByRole('region', {name: 'Sales workspace', exact: true})).toBeVisible();

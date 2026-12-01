@@ -143,8 +143,11 @@ test('TCB Add Master locks the linked Grade and Material and refreshes selection
   );
   await item.getByRole('button', {name: 'Reload saved master choices', exact: true}).click();
   await expect(item.getByLabel('Raw Material 0/1/1', {exact: true})).toHaveValue('26');
-  await expect(item.getByRole('button', {name: 'Add new Raw Pricing master for 0/1/1', exact: true})).toBeEnabled();
-  await item.getByRole('button', {name: 'Add new Raw Pricing master for 0/1/1', exact: true}).click();
+  // After a material change, prices are reloaded explicitly before pricing (and its master) shows again.
+  await item.getByRole('button', {name: 'Load pricing for current grades', exact: true}).click();
+  const master = item.getByRole('button', {name: /^(Add new|Edit) Raw Pricing master for 0\/1\/1$/});
+  await expect(master).toBeEnabled();
+  await master.click();
   const pricing = page.getByRole('dialog', {name: 'New raw material price', exact: true});
   await expect(pricing.getByLabel('Material', {exact: true})).toHaveValue('26');
   await expect(pricing.getByLabel('Material', {exact: true})).toBeDisabled();
@@ -166,13 +169,13 @@ test('Recipe fields belong to Level 1 while child Process Loss stays on children
   const {dialog, writes} = await open(page, false, true);
   const child = dialog.locator('#tcb-item-11'),
     recipe = child.getByRole('region', {name: 'Recipe Info', exact: true});
-  await expect(recipe.getByLabel('Loss Process % 0/1 item 11', {exact: true})).toHaveText('0%');
+  await expect(recipe.getByLabel('Loss Process % 0/1 item 11', {exact: true})).toHaveText('0.00%');
   await expect(child.getByLabel('Process 0/1', {exact: true})).not.toBeChecked();
   await expect(child.getByLabel('Process 0/1/1', {exact: true})).toBeChecked();
   await recipe.getByRole('button', {name: 'Toggle child grades 0/1 item 11', exact: true}).click();
   await expect(recipe.locator('[data-process-path="0/1/1"] input')).toHaveCount(0);
-  await expect(recipe.getByLabel('Loss Process % 0/1/1 item 11', {exact: true})).toHaveText('0%');
-  await recipe.locator('[data-process-path="0/1"]').getByLabel('Processing ($/lbs)', {exact: true}).fill('.5');
+  await expect(recipe.getByLabel('Loss Process % 0/1/1 item 11', {exact: true})).toHaveText('0.00%');
+  await recipe.getByLabel('Processing ($/lbs) 0/1', {exact: true}).fill('.5');
   await dialog.getByRole('button', {name: 'Review & save', exact: true}).click();
   await dialog.getByRole('button', {name: 'Confirm save', exact: true}).click();
   await expect(child.getByLabel('Total Product with Loss item 11')).toHaveText('2.50 USD');
@@ -182,15 +185,16 @@ test('Recipe fields belong to Level 1 while child Process Loss stays on children
 
 test('salt changes automatically save the matching RM remainder', async ({page}) => {
   const {dialog, writes} = await open(page, false, true);
-  const recipe = dialog.locator('#tcb-item-11 [data-process-path="0/1"]');
-  await recipe.getByLabel('Seasoning/salt ($/lbs)', {exact: true}).fill('1');
-  await recipe.getByLabel('Seasoning/salt Ratio (%)', {exact: true}).fill('3');
-  await expect(recipe.getByLabel('RM Ratio (%)', {exact: true})).toHaveValue('97');
+  // Seasoning is entered per Level 1 grade; RM Ratio is calculated as 100 − Seasoning Ratio.
+  const recipe = dialog.locator('#tcb-item-11');
+  await recipe.getByLabel('Seasoning ($/lbs) 0/1', {exact: true}).fill('1');
+  await recipe.getByLabel('Seasoning Ratio (%) 0/1', {exact: true}).fill('3');
+  await expect(recipe.getByLabel('RM Ratio (%) 0/1', {exact: true})).toHaveText('97');
   await dialog.getByRole('button', {name: 'Review & save', exact: true}).click();
   await dialog.getByRole('button', {name: 'Confirm save', exact: true}).click();
-  expect(writes[0].CostInputs.MaterialCosts).toEqual([
-    expect.objectContaining({Path: '0/1', RMRatio: '97', SeasoningRatio: '3', OilPct: '0'})
-  ]);
+  expect(writes[0].CostInputs.MaterialCosts).toEqual(
+    expect.arrayContaining([expect.objectContaining({Path: '0/1', RMRatio: '97', SeasoningRatio: '3'})])
+  );
 });
 
 test('Shared types copy the first percentage across stages where that type is selected', async ({page}) => {
@@ -243,20 +247,22 @@ test('Recipe Info pairs raw and yield-adjusted prices, starts at Level 1 and use
   const parent = recipe.locator('[data-process-path="0/1"]'),
     leaf = recipe.locator('[data-process-path="0/1/1"]'),
     other = recipe.locator('[data-process-path="0/2"]');
-  await expect(recipe.getByLabel('Loss Process % 0/1 item 11', {exact: true})).toHaveText('10%');
+  await expect(recipe.getByLabel('Loss Process % 0/1 item 11', {exact: true})).toHaveText('10.00%');
   const beforeBox = (await parent.getByLabel('RM without loss 0/1 item 11', {exact: true}).boundingBox())!,
     afterBox = (await parent.getByLabel('RM with loss 0/1 item 11', {exact: true}).boundingBox())!;
-  expect(Math.abs(beforeBox.y + beforeBox.height / 2 - (afterBox.y + afterBox.height / 2))).toBeLessThan(3);
+  // Raw and loss-adjusted RM share one cell, labelled W/o and With, stacked.
+  expect(afterBox.y).toBeGreaterThanOrEqual(beforeBox.y + beforeBox.height - 1);
+  expect(Math.abs(afterBox.x - beforeBox.x)).toBeLessThan(40);
   expect(await recipe.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   const color = (row: typeof parent) => row.evaluate(el => getComputedStyle(el).backgroundColor);
   expect(await color(parent)).toBe(await color(leaf));
   expect(await color(parent)).not.toBe(await color(other));
-  expect(await color(parent)).toBe('rgb(245, 245, 245)');
+  // Families alternate between the theme's soft neutral and white (tokens.css).
   expect(await color(other)).toBe('rgb(255, 255, 255)');
   expect(await leaf.locator('.recipe-rm-with-loss').evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(
     await color(leaf)
   );
-  await parent.getByLabel('Processing ($/lbs)', {exact: true}).fill('.5');
+  await parent.getByLabel('Processing ($/lbs) 0/1', {exact: true}).fill('.5');
   const toggle = recipe.getByRole('button', {name: 'Toggle child grades 0/1 item 11', exact: true});
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -266,7 +272,7 @@ test('Recipe Info pairs raw and yield-adjusted prices, starts at Level 1 and use
   await toggle.press('Enter');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(leaf).toBeVisible();
-  await expect(parent.getByLabel('Processing ($/lbs)', {exact: true})).toHaveValue('.5');
+  await expect(parent.getByLabel('Processing ($/lbs) 0/1', {exact: true})).toHaveValue('.5');
   await recipe.screenshot({path: info.outputPath('recipe-dual-rm-desktop.png')});
   await page.setViewportSize({width: 640, height: 900});
   await recipe.screenshot({path: info.outputPath('recipe-dual-rm-mobile.png')});
@@ -324,11 +330,12 @@ test('Process Loss precedes hierarchical Recipe Info and applies grade yield onl
   await expect(loss.getByLabel('Process Loss result 0/1 item 11', {exact: true})).toHaveText('10%');
   const parent = recipe.locator('tr[data-process-path="0/1"]');
   await expect(parent).toContainText('3.78 USD');
-  await parent.getByLabel('Processing ($/lbs)', {exact: true}).fill('.5');
-  await expect(parent).toContainText('4.28 USD');
+  await parent.getByLabel('Processing ($/lbs) 0/1', {exact: true}).fill('.5');
+  // Line product = RM with loss 3.78 + Processing with Loss 0.50 / 0.90 = 4.33 (docs/tcb-packing-final-box-totals.md).
+  await expect(parent).toContainText('4.33 USD');
   await expect(child.getByLabel('Total RM w/o Loss item 11', {exact: true})).toHaveText('3.40 USD');
   await expect(child.getByLabel('Total RM with Loss item 11', {exact: true})).toHaveText('3.78 USD');
-  await expect(child.getByLabel('Total Product with Loss item 11', {exact: true})).toHaveText('4.28 USD');
+  await expect(child.getByLabel('Total Product with Loss item 11', {exact: true})).toHaveText('4.33 USD');
   await loss.getByLabel('Process loss formula 0/1 item 11', {exact: true}).fill('1-(1-L1)');
   await expect(loss.getByLabel('Process Loss result 0/1 item 11', {exact: true})).toHaveText('—');
   await page.route('**/api/opportunity/items/11/loss-formula', route => {
@@ -337,7 +344,7 @@ test('Process Loss precedes hierarchical Recipe Info and applies grade yield onl
   });
   await loss.getByRole('button', {name: 'Test all Process Loss item 11', exact: true}).click();
   await expect(loss.getByLabel('Process Loss result 0/1 item 11', {exact: true})).toHaveText('10%');
-  await expect(parent).toContainText('4.28 USD');
+  await expect(parent).toContainText('4.33 USD');
   await loss.screenshot({path: info.outputPath('process-loss.png')});
   await recipe.screenshot({path: info.outputPath('recipe-info.png')});
   await dialog.getByRole('button', {name: 'Review & save', exact: true}).click();
@@ -687,21 +694,25 @@ test('TCB validation identifies each item and focuses an invalid field without f
     childB = dialog.locator('#tcb-item-12');
   await childA.getByRole('button', {name: 'Toggle child grades 0/1 item 11', exact: true}).click();
   await childB.getByRole('button', {name: 'Toggle child grades 0/1 item 12', exact: true}).click();
-  await dialog.getByLabel('RM Ratio (%)', {exact: true}).nth(0).fill('90');
-  await dialog.getByLabel('RM Ratio (%)', {exact: true}).nth(1).fill('80');
+  // RM Ratio is calculated; a Seasoning Ratio above 100% makes each item's recipe invalid.
+  const seasoningA = childA.getByLabel('Seasoning Ratio (%) 0/1', {exact: true}),
+    seasoningB = childB.getByLabel('Seasoning Ratio (%) 0/1', {exact: true});
+  await seasoningA.fill('101');
+  await seasoningB.fill('101');
   const summary = dialog.getByRole('region', {name: 'TCB validation summary'});
-  await expect(summary.getByRole('button', {name: /1.1.*Child A/})).toBeVisible();
-  await expect(summary.getByRole('button', {name: /1.2.*Child B/})).toBeVisible();
-  await expect(childA.getByLabel('RM Ratio (%)', {exact: true})).toHaveAttribute('aria-invalid', 'true');
+  // Each item lists its problems; the Seasoning ratio entry focuses that field.
+  await expect(summary.getByRole('button', {name: /1\.1.*Child A: Seasoning: ratio/})).toBeVisible();
+  await expect(summary.getByRole('button', {name: /1\.2.*Child B: Seasoning: ratio/})).toBeVisible();
+  await expect(seasoningA).toHaveAttribute('aria-invalid', 'true');
   await childB.getByRole('button', {name: 'Toggle child grades 0/1 item 12', exact: true}).click();
   await childB.locator(':scope > summary').click();
-  await summary.getByRole('button', {name: /1.2.*Child B/}).click();
+  await summary.getByRole('button', {name: /1\.2.*Child B: Seasoning: ratio/}).click();
   await expect(childB).toHaveAttribute('open', '');
-  await expect(childB.getByLabel('RM Ratio (%)', {exact: true})).toBeFocused();
+  await expect(seasoningB).toBeFocused();
   await expect(dialog.locator('.floating-notification')).toHaveCount(0);
   await expect(dialog.getByRole('button', {name: 'Review & save', exact: true})).toBeDisabled();
-  await childA.getByLabel('RM Ratio (%)', {exact: true}).fill('100');
-  await childB.getByLabel('RM Ratio (%)', {exact: true}).fill('100');
+  await seasoningA.fill('0');
+  await seasoningB.fill('0');
   await expect(summary).toHaveCount(0);
   expect(writes).toHaveLength(0);
 });
@@ -835,8 +846,9 @@ test('pricing refresh stays an accessible header icon and respects incomplete gr
   await expect(icon).toHaveAttribute('title', 'Load pricing for current grades');
   await expect(child.getByRole('heading', {name: 'Product', exact: true})).toBeVisible();
   await child.getByLabel('Grade 0/1/2', {exact: true}).selectOption('2');
-  await child.getByLabel('Ratio 0/1/1', {exact: true}).fill('50');
+  // The first grade of a group is 100% minus the others (read-only), like Recipe Details.
   await child.getByLabel('Ratio 0/1/2', {exact: true}).fill('50');
+  await expect(child.getByLabel('Ratio 0/1/1', {exact: true})).toHaveValue('50');
   await expect(icon).toBeEnabled();
   expect(writes).toEqual([]);
 });
@@ -850,8 +862,13 @@ test('unchanged grades retain quote and direct pricing through ratio edits and r
         .filter({hasText: 'CHILD-A'})
         .getByRole('region', {name: 'Grades & pricing', exact: true})
     ).toBeVisible();
-    await dialog.getByLabel('Ratio 0/1/1', {exact: true}).fill('99');
-    await dialog.getByLabel('Ratio 0/1/1', {exact: true}).fill('100');
+    // 0/1/1 has no siblings, so its ratio is fixed at 100%. Add a sibling and change its ratio: 0/1/1
+    // rebalances to 99% and, being the same grade, keeps its price.
+    const child = dialog.locator('#tcb-item-11');
+    await child.getByRole('button', {name: 'Add child grade to 0/1', exact: true}).click();
+    await child.getByLabel('Grade 0/1/2', {exact: true}).selectOption('2');
+    await child.getByLabel('Ratio 0/1/2', {exact: true}).fill('1');
+    await expect(child.getByLabel('Ratio 0/1/1', {exact: true})).toHaveValue('99');
     const reload = dialog.getByRole('button', {name: 'Load pricing for current grades', exact: true});
     if (await reload.count()) await reload.click();
     if (direct) await expect(dialog.getByLabel('Direct USD/lb item 11 grade 0/1/1', {exact: true})).toHaveValue('3.25');
@@ -885,11 +902,10 @@ test('pricing is aligned inside the grades tree and Recipe Info never repeats ch
     'Loss Process %',
     'Line RM ($/lbs)',
     'RM Ratio (%)',
-    'Seasoning/salt ($/lbs)',
-    'Seasoning/salt Ratio (%)',
-    'Oil ($/lbs)',
-    'Oil %',
+    'Seasoning ($/lbs)',
+    'Seasoning Ratio (%)',
     'Processing ($/lbs)',
+    'Processing with Loss ($/lbs)',
     'Line product ($/lbs)'
   ]);
   await expect(process.getByRole('combobox')).toHaveCount(0);
@@ -908,7 +924,7 @@ test('pricing is aligned inside the grades tree and Recipe Info never repeats ch
   const first = pricing.locator('[data-pricing-path="0/1/1"]'),
     heading = first.locator('.grade-pricing-heading');
   await expect(heading.getByLabel('Direct price item 11 grade 0/1/1', {exact: true})).toHaveCount(1);
-  await expect(heading.getByLabel('RM ($/lbs) item 11 grade 0/1/1', {exact: true})).toHaveText('2.00 USD');
+  await expect(heading.getByLabel('RM ($/lbs) item 11 grade 0/1/1', {exact: true})).toHaveText('2.00 USD/lbs');
   await first.getByLabel('Direct price item 11 grade 0/1/1', {exact: true}).check();
   await expect(heading.getByLabel('Direct USD/lb item 11 grade 0/1/1', {exact: true})).toBeVisible();
   const headerBox = (await heading.boundingBox())!,
@@ -1047,14 +1063,15 @@ test('multiple raw children share one parent processing panel and within-group r
   await expect(child.getByLabel('Ratio 0/1/2', {exact: true})).toHaveValue('70');
   await expect(first.getByLabel('Raw price item 11 grade 0/1/1', {exact: true})).toHaveValue('8:' + version + ':2.00');
   await expect(second.getByLabel('Direct USD/lb item 11 grade 0/1/2', {exact: true})).toHaveValue('4');
-  await expect(child.getByRole('table', {name: 'Recipe Info', exact: true}).getByRole('columnheader')).toHaveCount(11);
+  // Ten columns: the Seasoning component pair replaced Seasoning/salt and Oil; Processing with Loss was added.
+  await expect(child.getByRole('table', {name: 'Recipe Info', exact: true}).getByRole('columnheader')).toHaveCount(10);
   await expect(child.getByRole('table', {name: 'Recipe Info', exact: true}).getByLabel(/^Raw price item/)).toHaveCount(
     0
   );
   await expect(first.getByRole('button')).toHaveCount(0);
   await expect(second.getByRole('button')).toHaveCount(0);
 
-  await child.getByLabel('Processing ($/lbs)', {exact: true}).fill('.5');
+  await child.getByLabel('Processing ($/lbs) 0/1', {exact: true}).fill('.5');
   await expect(group).toContainText('3.90 USD');
   await child.locator('.commercial-price-table').screenshot({path: info.outputPath('grouped-process-children.png')});
   expect(writes).toHaveLength(0);
@@ -1064,7 +1081,7 @@ test('Level 1 recipe stays independent of which grade owns Process Loss', async 
   const {dialog, writes} = await open(page, false, true);
   const child = dialog.locator('details').filter({hasText: 'CHILD-A'});
   await child.getByRole('button', {name: 'Toggle child grades 0/1 item 11', exact: true}).click();
-  await child.getByLabel('Processing ($/lbs)', {exact: true}).fill('.75');
+  await child.getByLabel('Processing ($/lbs) 0/1', {exact: true}).fill('.75');
   await expect(child.getByRole('region', {name: 'Grades & pricing', exact: true})).toBeVisible();
   const parentProcess = child.getByLabel('Process 0/1', {exact: true}),
     childProcess = child.getByLabel('Process 0/1/1', {exact: true});
@@ -1076,14 +1093,14 @@ test('Level 1 recipe stays independent of which grade owns Process Loss', async 
   await expect(dialog.getByLabel('Raw price item 11 grade 0/1/1', {exact: true})).toHaveValue('8:' + version + ':2.00');
   await expect(dialog.getByRole('button', {name: 'Cost details item 11 grade 0/1/1', exact: true})).toHaveCount(0);
 
-  await child.getByLabel('Processing ($/lbs)', {exact: true}).fill('.5');
+  await child.getByLabel('Processing ($/lbs) 0/1', {exact: true}).fill('.5');
   await expect(child.locator('[data-process-path="0/1"]')).toContainText('2.50 USD');
   await parentProcess.uncheck();
   await expect(childProcess).toBeChecked();
   await expect(childProcess).toBeEnabled();
-  await expect(child.getByLabel('Processing ($/lbs)', {exact: true})).toHaveValue('.5');
+  await expect(child.getByLabel('Processing ($/lbs) 0/1', {exact: true})).toHaveValue('.5');
   await parentProcess.check();
-  await expect(child.getByLabel('Processing ($/lbs)', {exact: true})).toHaveValue('.5');
+  await expect(child.getByLabel('Processing ($/lbs) 0/1', {exact: true})).toHaveValue('.5');
   await child.locator('.commercial-price-table').screenshot({path: info.outputPath('process-parent.png')});
   await dialog.getByRole('button', {name: 'Review & save', exact: true}).click();
   await dialog.getByRole('button', {name: 'Confirm save', exact: true}).click();
@@ -1103,7 +1120,7 @@ test('active PCR locks grades but not raw pricing; Mix parent has no raw price i
   await expect(
     dialog.locator('#tcb-item-12').getByRole('region', {name: 'Grades & pricing', exact: true})
   ).toBeVisible();
-  await expect(dialog.getByText(/Grades are captured by an active Packaging Request/)).toBeVisible();
+  await expect(dialog.getByText(/Grades are locked by a linked Packaging or Recipe Request/)).toBeVisible();
   await expect(
     dialog.locator('details').filter({hasText: 'CHILD-B'}).getByLabel('Ratio 0/1/1', {exact: true})
   ).toHaveCount(0);
@@ -1121,9 +1138,9 @@ test('combined TCB Review edits parent pallet, child cost and packaging loss tog
   await expect(parent.getByRole('heading', {name: 'Product', exact: true})).toHaveCount(0);
   await expect(child.getByLabel('Pallet cost ($/EA)', {exact: true})).toHaveCount(0);
   await expect(dialog.getByText(/LOCKED/)).toHaveCount(0);
-  await expect(parent.getByLabel('Palletization ($/EA)', {exact: true})).toHaveValue('12');
+  await expect(parent.getByLabel('Palletization ($/EA)', {exact: true})).toHaveValue('12.00');
   await child.getByRole('button', {name: 'Toggle child grades 0/1 item 11', exact: true}).click();
-  await child.getByLabel('Processing ($/lbs)', {exact: true}).fill('.5');
+  await child.getByLabel('Processing ($/lbs) 0/1', {exact: true}).fill('.5');
   await expect(child.locator('.tcb-product-totals').getByText('2.50 USD', {exact: true})).toBeVisible();
   await dialog.getByLabel('Packaging loss ratio item 11 layer 1', {exact: true}).fill('2');
   await dialog.getByRole('button', {name: 'Review & save', exact: true}).click();
@@ -1218,7 +1235,8 @@ test('TCB Review launcher is parent-only in TCB Review and scopes standalone ite
   await expect(page.getByRole('button', {name: /Edit all item losses/})).toHaveCount(0);
   await page.getByRole('button', {name: 'Show mix children for Item 1', exact: true}).click();
   await expect(page.getByRole('button', {name: /TCB Review for CHILD/})).toHaveCount(0);
-  for (const name of ['All Fields', 'Product Info', 'Packaging Request', 'Packaging Responses']) {
+  // The separate Packaging Responses tab was removed (docs/sales-response-review.md).
+  for (const name of ['All Fields', 'Product Info', 'Packaging Request']) {
     await page.getByRole('button', {name, exact: true}).click();
     await expect(parent).toHaveCount(0);
     await expect(standalone).toHaveCount(0);
@@ -1364,9 +1382,9 @@ test('Analysis icon shows one child-only table, preserves edits and does not sav
   const {dialog, writes} = await open(page, false, true, false, 10, true, 'Pallet load');
   const parent = dialog.locator('details').filter({hasText: 'MIX'});
   const child = dialog.locator('details').filter({hasText: 'CHILD-A'});
-  await expect(parent.getByLabel('Palletization ($/EA)', {exact: true})).toHaveValue('12');
+  await expect(parent.getByLabel('Palletization ($/EA)', {exact: true})).toHaveValue('12.00');
   await child.getByRole('button', {name: 'Toggle child grades 0/1 item 11', exact: true}).click();
-  await child.getByLabel('Processing ($/lbs)', {exact: true}).fill('.5');
+  await child.getByLabel('Processing ($/lbs) 0/1', {exact: true}).fill('.5');
   await dialog.getByRole('button', {name: 'Add process type 0/1/1 item 11', exact: true}).click();
   await dialog.getByLabel('Process loss 0/1/1 L1 item 11', {exact: true}).fill('5');
   await dialog.getByLabel('Process loss formula 0/1/1 item 11', {exact: true}).fill('L1');
@@ -1379,9 +1397,11 @@ test('Analysis icon shows one child-only table, preserves edits and does not sav
   await expect(dialog.getByLabel('TCB Review items', {exact: true})).toHaveCount(0);
   const pallet = analysis.getByRole('table', {name: 'Opportunity item analysis', exact: true});
   await expect(analysis.getByRole('table')).toHaveCount(1);
-  await expect(pallet.getByRole('row')).toHaveCount(28);
+  // Two more rows since the Duty breakdown (migrations 160-163).
+  await expect(pallet.getByRole('row')).toHaveCount(30);
   await expect(pallet.getByRole('columnheader')).toHaveCount(3);
-  await expect(pallet.getByRole('rowheader', {name: 'DDP (customer currency)', exact: true})).toBeVisible();
+  // Customer-currency DDP is shown beside USD in the DDP row ("USD / customer currency").
+  await expect(pallet.getByRole('rowheader', {name: 'DDP', exact: true})).toBeVisible();
   expect(await pallet.locator('.analysis-section-start th').evaluate(el => getComputedStyle(el).borderTopWidth)).toBe(
     '4px'
   );
@@ -1409,8 +1429,8 @@ test('Analysis icon shows one child-only table, preserves edits and does not sav
   ).toBeTruthy();
   await dialog.getByRole('button', {name: 'Back to TCB inputs', exact: true}).click();
   await child.getByRole('button', {name: 'Toggle child grades 0/1 item 11', exact: true}).click();
-  await expect(child.getByLabel('Processing ($/lbs)', {exact: true})).toHaveValue('.5');
-  await expect(parent.getByLabel('Palletization ($/EA)', {exact: true})).toHaveValue('12');
+  await expect(child.getByLabel('Processing ($/lbs) 0/1', {exact: true})).toHaveValue('.5');
+  await expect(parent.getByLabel('Palletization ($/EA)', {exact: true})).toHaveValue('12.00');
   await expect(dialog.getByLabel('Process Loss result 0/1/1 item 11', {exact: true})).toHaveText('5%');
   await dialog.getByRole('button', {name: 'Review & save', exact: true}).click();
   await dialog.getByRole('button', {name: 'Confirm save', exact: true}).click();
@@ -1440,7 +1460,9 @@ test('Analysis flags incomplete costs without writes and formula failures keep t
 
 test('Both combines loading costs in a single child Analysis table without separate results', async ({page}) => {
   const {dialog, writes} = await open(page, false, true, false, 10, true);
-  await expect(dialog.getByLabel('Palletization ($/EA)', {exact: true})).toHaveValue('12');
+  // Floor/Both loading charge floor-load cost instead of pallet cost (docs/vm-release-2026-10-31.md).
+  await expect(dialog.getByLabel('Floor load cost (USD/MT)', {exact: true}).first()).toBeVisible();
+  await expect(dialog.getByLabel('Palletization ($/EA)', {exact: true})).toHaveCount(0);
   await dialog.getByRole('button', {name: 'Analysis', exact: true}).click();
   const analysis = dialog.getByRole('region', {name: 'TCB Analysis', exact: true});
   await expect(analysis.getByRole('table')).toHaveCount(1);

@@ -25,6 +25,8 @@ Company migration documentation starts at: [Company Deployment and Handover Pack
 Technical design references:
 
 - [Authentication and deployment](docs/authentication-and-deployment.md)
+- [Security hardening](docs/security-hardening.md)
+- [ofi theme, dark mode, tables and navigation](docs/ofi-theme.md)
 - [Transaction model](docs/transaction-model.md)
 - [Packaging model](docs/packaging-model.md)
 - [Packaging Final components and migration 99](docs/packaging-final-component.md)

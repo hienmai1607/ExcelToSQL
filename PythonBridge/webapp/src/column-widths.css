@@ -3,18 +3,15 @@
 .resizable-table th .sort-heading{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .resizable-table td input,.resizable-table td select{max-width:100%;min-width:0;box-sizing:border-box}
 .column-resizer{position:absolute;right:0;top:0;bottom:0;width:9px;cursor:col-resize;touch-action:none;user-select:none;z-index:2}
-.column-resizer:hover,.column-resizer:focus-visible{background:#43847766;outline:2px solid #438477;outline-offset:-2px}
+.column-resizer:hover,.column-resizer:focus-visible{background:color-mix(in srgb, var(--primary) 40%, transparent);outline:2px solid var(--primary);outline-offset:-2px}
 
 .resizable-table .customer-actions{width:auto;white-space:normal;padding:8px 12px;text-overflow:clip}
 .resizable-table .customer-actions button{margin:2px}
 
 /* Keep row actions available without visiting the bottom horizontal scrollbar. */
-.pin-first-column thead tr>th:first-child,.pin-first-column tbody tr>td:first-child:not([colspan]){position:sticky;left:0;z-index:3;box-shadow:1px 0 0 var(--border,#d7e0d9),3px 0 5px #132c3310}
-.pin-first-column thead tr>th:first-child{background:#f7f9f7;z-index:4}
-.pin-first-column tbody tr>td:first-child:not([colspan]){background:var(--surface,#fff)}
-.pin-first-column tbody tr:hover>td:first-child:not([colspan]){background:#fafcf9}
-.pin-first-column tbody tr.selected>td:first-child:not([colspan]){background:#edf5ee}
-.pin-first-column tbody tr.opportunity-mix-child>td:first-child:not([colspan]){background:var(--surface-alt,#f7faf7)}
-[data-theme=dark] .pin-first-column thead tr>th:first-child{background:#22362e}
-[data-theme=dark] .pin-first-column tbody tr:hover>td:first-child:not([colspan]),[data-theme=dark] .pin-first-column tbody tr.selected>td:first-child:not([colspan]){background:#2c4437}
-[data-theme=dark] .pin-first-column tbody tr.opportunity-mix-child>td:first-child:not([colspan]){background:#22362e}
+.pin-first-column thead tr>th:first-child,.pin-first-column tbody tr>td:first-child:not([colspan]){position:sticky;left:0;z-index:3;box-shadow:1px 0 0 var(--border,#d7e0d9),3px 0 5px color-mix(in srgb, var(--primary) 6%, transparent)}
+.pin-first-column thead tr>th:first-child{background:var(--surface-alt);z-index:4}
+.pin-first-column tbody tr>td:first-child:not([colspan]){background:var(--surface,var(--surface))}
+.pin-first-column tbody tr:hover>td:first-child:not([colspan]){background:var(--surface-alt)}
+.pin-first-column tbody tr.selected>td:first-child:not([colspan]){background:var(--primary-soft)}
+.pin-first-column tbody tr.opportunity-mix-child>td:first-child:not([colspan]){background:var(--surface-alt,var(--surface-alt))}

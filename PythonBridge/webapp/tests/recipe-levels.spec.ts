@@ -1,5 +1,5 @@
 import {test, expect, type Page} from '@playwright/test';
-import {flattenDetails, detailsFromFlat, type RecipeDetails} from '../src/recipe-levels';
+import {flattenDetails, detailsFromFlat, finalProcessRows, type RecipeDetails} from '../src/recipe-levels';
 import {type RecipeLine} from '../src/npd-model';
 const raw: RecipeLine = {
   Kind: 'Raw',
@@ -569,4 +569,89 @@ test('the nut grade own Default Recipe wins over the All grades one, and Full vi
     'Note',
     'Actions'
   ]);
+});
+
+test('Final Process lists each nut last-level inputs with a rolled-up output cost and combined ingredients', () => {
+  const details: RecipeDetails = {
+    Version: 1,
+    Nuts: [
+      {
+        GradePath: '0/1',
+        BlendRatioPct: '40',
+        Levels: [
+          {
+            ...level('Oil roast', '96', [{IngredientID: 1, RatioPct: '4'}]),
+            OutputName: 'Oil roasted Cashews',
+            LossPct: '5'
+          },
+          level('Seasoning', '94', [
+            {IngredientID: 1, RatioPct: '3'},
+            {IngredientID: 2, RatioPct: '3'}
+          ])
+        ]
+      },
+      {GradePath: '0/2', BlendRatioPct: '40', Levels: [level('Dry roast', '97', [{IngredientID: 2, RatioPct: '3'}])]},
+      {GradePath: '0/3', BlendRatioPct: '20', Levels: [level('Dry roast', '100')]}
+    ]
+  };
+  const lines = flattenDetails(details, []),
+    prices = new Map(lines.map((line, i) => [i, line.Kind === 'Raw' ? 2 : line.IngredientID === 1 ? 3 : 0.5])),
+    rows = finalProcessRows(
+      details,
+      lines,
+      i => prices.get(i) ?? null,
+      path => path
+    );
+  expect(rows.map(r => r.kind)).toEqual(['output', 'line', 'line', 'line', 'line']);
+  const output = rows[0] as Extract<(typeof rows)[number], {kind: 'output'}>;
+  expect(output.name).toBe('Oil roasted Cashews');
+  expect(output.fromLevel).toBe(1);
+  expect(output.ratio).toBeCloseTo(37.6);
+  // Level 1 output per kg: (96% raw + 4% oil) / 95% yield.
+  expect(output.usdPerKg).toBeCloseTo((0.96 * 2 + 0.04 * 3) / 0.95);
+  expect(rows.map(r => Number(r.ratio.toFixed(6)))).toEqual([37.6, 38.8, 20, 1.2, 2.4]);
+  expect(rows.reduce((sum, r) => sum + r.ratio, 0)).toBeCloseTo(100);
+  // Salt from both nuts is one row pointing at the Full view salt line.
+  const salt = rows[4] as Extract<(typeof rows)[number], {kind: 'line'}>;
+  expect(lines[salt.index].IngredientID).toBe(2);
+  // A missing price anywhere in the earlier levels leaves the output cost unknown.
+  expect(
+    (
+      finalProcessRows(
+        details,
+        lines,
+        i => (i === 3 ? null : 1),
+        p => p
+      )[0] as any
+    ).usdPerKg
+  ).toBeNull();
+});
+
+test('Final Process tab shows the previous output and last-level ingredients like Full view', async ({page}) => {
+  await setup(page);
+  const sheet = page.getByRole('dialog', {name: 'RCP-LEVELS', exact: true});
+  await sheet.getByRole('tab', {name: 'Details', exact: true}).click();
+  await sheet.getByLabel('Output name 0/1 Level 1', {exact: true}).fill('Oil roasted Cashews');
+  await sheet.getByRole('button', {name: 'Add ingredient', exact: true}).click();
+  await sheet.getByLabel('Ingredient 0/1 Level 1 line 2', {exact: true}).selectOption('1');
+  await sheet.getByLabel('Ingredient ratio 0/1 Level 1 line 2', {exact: true}).fill('4');
+  await sheet.getByRole('button', {name: 'Add level', exact: true}).click();
+  await sheet.locator('.recipe-level-card').nth(1).getByRole('button', {name: 'Add ingredient', exact: true}).click();
+  await sheet.getByLabel('Ingredient 0/1 Level 2 line 2', {exact: true}).selectOption('1');
+  await sheet.getByLabel('Ingredient ratio 0/1 Level 2 line 2', {exact: true}).fill('3');
+  await sheet.getByRole('tab', {name: 'Full view', exact: true}).click();
+  // The ingredient price becomes editable once the automatic pricing preview finds no master quote.
+  await expect(sheet.locator('input[aria-label="Price (USD/KG) line 2"]')).toBeVisible();
+  await sheet.getByLabel('Price (USD/KG) line 1', {exact: true}).fill('2');
+  await sheet.getByLabel('Price (USD/KG) line 2', {exact: true}).fill('3');
+  await sheet.getByRole('tab', {name: 'Final Process', exact: true}).click();
+  const table = sheet.getByRole('table', {name: 'Final process ingredients', exact: true});
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await expect(table.locator('tbody tr').first()).toContainText('Oil roasted Cashews');
+  await expect(table.locator('tbody tr').first()).toContainText('Level 1 output');
+  await expect(sheet.getByLabel('Ratio final line 1', {exact: true})).toHaveText('97.00');
+  await expect(sheet.getByLabel('Ratio final line 2', {exact: true})).toHaveText('3.00');
+  await expect(sheet.getByLabel('Price (USD/KG) final line 1', {exact: true})).toHaveText('2.04');
+  // The ingredient line keeps its Full view price controls.
+  await expect(sheet.getByLabel('Price (USD/KG) line 2', {exact: true})).toHaveValue('3.00');
 });

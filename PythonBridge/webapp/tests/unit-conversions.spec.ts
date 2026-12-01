@@ -101,9 +101,10 @@ test('conversion grid keeps its final row inside the scroll region and shares se
   ).toHaveCount(0);
   await expect(table.locator('tbody tr')).toHaveCount(30);
   const icons = page.locator('.conversions-page .view-toolbar > button');
+  // Toolbar buttons share one height; labelled ones (Refresh, Layout) are as wide as their word.
   for (const button of await icons.all()) {
     const b = (await button.boundingBox())!;
-    expect(b.width).toBe(28);
+    expect(b.width).toBeGreaterThanOrEqual(28);
     expect(b.height).toBe(28);
   }
   await grid.evaluate(el => {

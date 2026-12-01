@@ -38,6 +38,7 @@ preferences_contract
 product_mix_contract
 recipe_level_loss_contract
 recipe_scope_contract
+security_hardening_contract
 shared_master_views_contract
 shipping_geometry_contract
 tcb_analysis_columns_contract

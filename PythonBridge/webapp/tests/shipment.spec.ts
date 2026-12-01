@@ -661,12 +661,13 @@ test('revised cost controls, conditional sections, conversions and five-column a
   await expect(item.getByLabel('Floor load cost (USD/MT)', {exact: true})).toHaveCount(0);
   await item.getByLabel('Loading request', {exact: true}).selectOption('Both');
   await item.getByLabel('Floor load cost (USD/MT)', {exact: true}).fill('100');
-  const layer = item.getByRole('region', {name: 'Primary packaging requirements', exact: true});
+  const layer = item.getByRole('row', {name: 'Primary packaging requirements', exact: true});
+  // A layer's choices share its table row.
   const layerBoxes = await layer
-    .locator('.packaging-entry-grid>label')
+    .locator('td select')
     .evaluateAll(nodes => nodes.slice(0, 3).map(n => n.getBoundingClientRect()));
   expect(Math.max(...layerBoxes.map(n => n.y)) - Math.min(...layerBoxes.map(n => n.y))).toBeLessThan(2);
-  await expect(layer.getByRole('heading', {name: 'Primary packaging', exact: true})).toHaveText('I');
+  await expect(layer.locator('.packaging-layer-symbol')).toHaveText('I');
   const shipment = item.getByRole('region', {name: 'Shipment', exact: true});
   const boxes = await shipment
     .locator('.shipment-entry-grid>label,.shipment-entry-grid>.shipment-cost-field')

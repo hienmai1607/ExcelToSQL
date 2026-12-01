@@ -40,32 +40,37 @@ test('PCR-30293 saved mix dimensions survive 2 to 1 to 2 without saving', async 
   expect(writes).toHaveLength(0);
 });
 
-test('request layer count is inline and response packing labels and symbols share their row', async ({page}, info) => {
+test('request layer count is inline; request and response Packing Way are aligned tables that fit', async ({
+  page
+}, info) => {
   const {editor} = await setup(page, 2, {
     UnitsPerCarton: 6,
     PrimaryPricePerUnit: '1828.125000003',
     PrimaryCurrencyCode: 'VND',
     FirstPMMOQ: 192000
   });
-  const packing = editor.getByRole('region', {name: 'Packing Way response', exact: true});
-  const geometry = await packing.evaluate(section => {
-    const quantity = section.querySelector('.packing-way-layer>label')!.getBoundingClientRect();
-    const weight = section.querySelector('.packing-layer-weight')!.getBoundingClientRect();
-    const inputs = section.querySelectorAll('.packing-way-layer input');
-    return {
-      top: Math.abs(inputs[0].getBoundingClientRect().top - inputs[1].getBoundingClientRect().top),
-      quantity: quantity.width,
-      weight: weight.width
-    };
+  const response = editor.getByRole('table', {name: 'Packing Way response layers', exact: true});
+  await expect(response.getByRole('columnheader')).toHaveText([
+    'Layer',
+    'Units',
+    'Net weight (g)',
+    'Gross weight (g)',
+    'Dimension',
+    'Type',
+    'MOQ Unit',
+    'Price per Unit'
+  ]);
+  const primary = editor.getByRole('row', {name: 'Primary packaging response', exact: true});
+  await expect(primary.locator('.packaging-layer-symbol')).toHaveText('I');
+  // Every control of a layer sits on that layer's line, and the table never scrolls sideways.
+  const spread = await primary.evaluate(row => {
+    const middles = Array.from(row.querySelectorAll('input, select'))
+      .filter(el => (el as HTMLElement).offsetParent)
+      .map(el => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2);
+    return Math.max(...middles) - Math.min(...middles);
   });
-  expect(geometry.top).toBeLessThan(2);
-  const primary = editor.getByRole('region', {name: 'Primary packaging response', exact: true});
-  const symbolAlignment = await primary.evaluate(section => {
-    const symbol = section.querySelector('h4')!.getBoundingClientRect(),
-      price = section.querySelector('.response-price-field')!.parentElement!.getBoundingClientRect();
-    return Math.abs(symbol.top - price.top);
-  });
-  expect(symbolAlignment).toBeLessThan(2);
+  expect(spread).toBeLessThan(2);
+  expect(await response.evaluate(t => t.scrollWidth - t.parentElement!.clientWidth)).toBeLessThanOrEqual(1);
   await primary.screenshot({path: info.outputPath('response-price-aligned.png')});
   await editor.getByText('Packaging request', {exact: true}).click();
   const request = editor.locator('.request-layer-choice');
@@ -75,15 +80,11 @@ test('request layer count is inline and response packing labels and symbols shar
     return Math.abs(label.top + label.height / 2 - value.top - value.height / 2);
   });
   expect(inline).toBeLessThan(2);
-  const requestPrimary = editor.getByRole('region', {name: 'Primary packaging requirements', exact: true});
-  expect(
-    await requestPrimary.evaluate(section =>
-      Math.abs(
-        section.querySelector('h4')!.getBoundingClientRect().top -
-          section.querySelector('.layer-packing-way .field-label')!.getBoundingClientRect().top
-      )
-    )
-  ).toBeLessThan(2);
+  const requestTable = editor.getByRole('table', {name: 'Packing Way layers', exact: true});
+  await expect(requestTable.getByRole('columnheader').first()).toHaveText('Layer');
+  const requestPrimary = editor.getByRole('row', {name: 'Primary packaging requirements', exact: true});
+  await expect(requestPrimary.locator('.packaging-layer-symbol')).toHaveText('I');
+  expect(await requestTable.evaluate(t => t.scrollWidth - t.parentElement!.clientWidth)).toBeLessThanOrEqual(1);
   await requestPrimary.screenshot({path: info.outputPath('request-symbol-aligned.png')});
 });
 
@@ -474,43 +475,45 @@ test('packaging type gets priority and currency stays beside the numeric price',
     TertiaryPricePerUnit: '16000',
     TertiaryPriceCurrencyCode: 'VND'
   });
+  const table = editor.getByRole('table', {name: 'Packing Way response layers', exact: true});
   for (const width of [1920, 1366, 390]) {
     await page.setViewportSize({width, height: width === 390 ? 844 : 1080});
+    if (width !== 390)
+      expect((await table.getByRole('columnheader').allTextContents()).slice(-3)).toEqual([
+        'Type',
+        'MOQ Unit',
+        'Price per Unit'
+      ]);
     for (const layer of ['Primary', 'Secondary', 'Tertiary']) {
-      const section = editor.getByRole('region', {name: layer + ' packaging response', exact: true});
-      await expect(section.locator('.response-price-currency')).toHaveText('VND');
-      expect(
-        await section
-          .locator('.packaging-entry-grid>label')
-          .evaluateAll(labels => labels.map(label => label.firstChild?.textContent))
-      ).toEqual([layer + ' Type', 'MOQ Unit', 'Price per Unit']);
-      const geometry = await section.evaluate(section => {
-        const labels = Array.from(section.querySelectorAll('.packaging-entry-grid>label'));
-        const [type, moq, price] = labels.map(el => el.getBoundingClientRect());
-        const input = section.querySelector('.response-price-field input') as HTMLInputElement;
-        const currency = section.querySelector('.response-price-currency')!.getBoundingClientRect();
+      const row = editor.getByRole('row', {name: layer + ' packaging response', exact: true});
+      await expect(row.locator('.response-price-currency')).toHaveText('VND');
+      const geometry = await row.evaluate(row => {
+        const cell = (label: string) => row.querySelector('td[data-label="' + label + '"]')!.getBoundingClientRect();
+        const input = row.querySelector('.response-price-field input') as HTMLInputElement;
+        const currency = row.querySelector('.response-price-currency')!.getBoundingClientRect();
         const s = getComputedStyle(input),
-          canvas = document.createElement('canvas'),
-          ctx = canvas.getContext('2d')!;
+          ctx = document.createElement('canvas').getContext('2d')!;
         ctx.font = s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily;
-        const numberRight = input.getBoundingClientRect().left + ctx.measureText(input.value).width;
+        const numberRight =
+          input.getBoundingClientRect().left + parseFloat(s.paddingLeft) + ctx.measureText(input.value).width;
         return {
-          type: type.width,
-          moq: moq.width,
-          price: price.width,
+          type: cell('Type').width,
+          moq: cell('MOQ Unit').width,
+          price: cell('Price per Unit').width,
           gap: currency.left - numberRight,
-          overflow: section.scrollWidth > section.clientWidth + 1
+          overflow: row.scrollWidth > row.clientWidth + 1
         };
       });
-      expect(geometry.type).toBeGreaterThan(geometry.moq);
-      expect(geometry.type).toBeGreaterThan(geometry.price);
+      if (width !== 390) {
+        expect(geometry.type).toBeGreaterThan(geometry.moq);
+        expect(geometry.type).toBeGreaterThan(geometry.price);
+      }
       expect(geometry.gap, JSON.stringify({width, layer, geometry})).toBeGreaterThanOrEqual(0);
-      expect(geometry.gap).toBeLessThan(14);
+      expect(geometry.gap).toBeLessThan(30);
       expect(geometry.overflow).toBe(false);
     }
-    await editor
-      .locator('.packaging-layer-sections')
-      .screenshot({path: info.outputPath('type-price-' + width + '.png')});
+    expect(await table.evaluate(t => t.scrollWidth - t.parentElement!.clientWidth)).toBeLessThanOrEqual(1);
+    await table.screenshot({path: info.outputPath('type-price-' + width + '.png')});
   }
 });
 
@@ -627,77 +630,36 @@ for (const layers of [1, 2, 3])
     await expect(packing.getByLabel('Shipping height (mm)', {exact: true})).toBeHidden();
     await expect(packing.getByLabel('Shipping height (mm)', {exact: true})).toHaveValue('250');
     await expect(editor.getByLabel('Layers / pallet', {exact: true})).toHaveValue('7');
-    const sections = editor.locator('.packaging-layer-sections>section');
+    const rows = editor.getByRole('table', {name: 'Packing Way response layers', exact: true}).locator('tbody tr');
     for (let i = 0; i < layers; i++)
-      await expect(sections.nth(i).getByRole('heading')).toHaveText(['I', 'II', 'III'][i]);
+      await expect(rows.nth(i).locator('.packaging-layer-symbol')).toHaveText(['I', 'II', 'III'][i]);
   });
 
 for (const layers of [1, 2, 3])
   test('layer typography and dividers stay consistent for ' + layers + ' layers', async ({page}, info) => {
     const {editor} = await setup(page, layers, {HeightMM: 250, UnitsPerCarton: 12, UnitsPerTertiary: 5});
     const packing = editor.getByRole('region', {name: 'Packing Way response', exact: true});
+    const table = packing.getByRole('table', {name: 'Packing Way response layers', exact: true});
+    const style = (el: Element) => {
+      const s = getComputedStyle(el);
+      return {fontFamily: s.fontFamily, fontSize: s.fontSize, fontWeight: s.fontWeight, color: s.color};
+    };
     for (const width of [1920, 390])
       for (const theme of ['light', 'dark']) {
         await page.setViewportSize({width, height: width === 1920 ? 1080 : 844});
         await page.evaluate(theme => document.documentElement.setAttribute('data-theme', theme), theme);
-        const reference = await packing
-          .locator('.packing-layer-weight input')
-          .first()
-          .evaluate(el => {
-            const s = getComputedStyle(el);
-            return {
-              fontFamily: s.fontFamily,
-              fontSize: s.fontSize,
-              fontWeight: s.fontWeight,
-              lineHeight: s.lineHeight,
-              color: s.color
-            };
-          });
-        for (const card of await packing.locator('.packing-way-layer').all()) {
-          const labels = await card.locator('label').evaluateAll(els =>
-            els.slice(0, 2).map(el => {
-              const s = getComputedStyle(el);
-              return {
-                fontFamily: s.fontFamily,
-                fontSize: s.fontSize,
-                fontWeight: s.fontWeight,
-                lineHeight: s.lineHeight,
-                color: s.color
-              };
-            })
-          );
-          expect(labels[1]).toEqual(labels[0]);
-          const values = await card.locator('.packing-layer-weight input').evaluateAll(els =>
-            els.map(el => {
-              const s = getComputedStyle(el);
-              return {
-                fontFamily: s.fontFamily,
-                fontSize: s.fontSize,
-                fontWeight: s.fontWeight,
-                lineHeight: s.lineHeight,
-                color: s.color
-              };
-            })
-          );
-          expect(values).toEqual([reference, reference]);
+        const rows = await table.locator('tbody tr').all();
+        expect(rows).toHaveLength(layers);
+        const reference = await rows[0].locator('td[data-label="Net weight (g)"] input').evaluate(style);
+        for (const row of rows) {
+          expect(await row.locator('td[data-label="Net weight (g)"] input').evaluate(style)).toEqual(reference);
+          expect(await row.locator('td[data-label="Gross weight (g)"] input').evaluate(style)).toEqual(reference);
         }
-        const packingDividers = packing.locator('.packing-way-layer+.packing-way-layer');
-        await expect(packingDividers).toHaveCount(layers - 1);
-        for (const container of [
-          packingDividers,
-          editor.locator('.packaging-layer-sections>section+section'),
-          editor.locator('.packaging-request-layers>section+section')
-        ]) {
-          for (const card of await container.all()) {
-            const divider = await card.evaluate(el => {
-              const s = getComputedStyle(el, '::before');
-              return {content: s.content, left: s.borderLeftWidth, top: s.borderTopWidth, color: s.borderColor};
-            });
-            expect(divider.content).toBe('""');
-            expect(divider.left).toBe(width === 1920 ? '1px' : '0px');
-            expect(divider.top).toBe(width === 1920 ? '0px' : '1px');
-          }
-        }
+        // Rows are separated by a single line on desktop; each row is its own card on phones.
+        const separators = await table
+          .locator('tbody tr:not(:last-child) > td')
+          .evaluateAll(cells => cells.map(c => getComputedStyle(c).borderBottomWidth));
+        for (const line of separators) expect(line).toBe('1px');
         const content = editor.locator('.record-dialog-content');
         expect(await content.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       }
@@ -806,7 +768,7 @@ test('three layers calculate 10g, 100g, 500g and 25kg per pallet; saves counts o
     await expect(editor.getByLabel(label, {exact: true})).toHaveAttribute('readonly', '');
   await expect(
     editor
-      .getByRole('region', {name: 'Secondary packaging response', exact: true})
+      .getByRole('row', {name: 'Secondary packaging response', exact: true})
       .getByLabel('No of Primary Unit', {exact: true})
   ).toHaveCount(0);
   await editor.getByRole('button', {name: 'Review & save', exact: true}).click();

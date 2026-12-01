@@ -6,7 +6,7 @@ import {palletPreview} from './pallet-calculation';
 import {typeOrders, typeLabel, parentTypeIDs} from './packaging-orders';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {call, ApiError, type Row} from './api';
-import {Modal, ErrorNote, Badge, FieldLabel, Notification} from './ui';
+import {Modal, ErrorNote, Badge, FieldLabel, Notification, blockedReason, SaveHint, UNKNOWN_SAVE} from './ui';
 import {IconButton} from './icons';
 import {ProductGrades, type GradeDraft} from './product-grades';
 import {masterConfig, lookupLabel, type MasterEntity, type Lookups, type Field} from './master-config';
@@ -778,6 +778,7 @@ export function MasterEditor({
     <Modal
       label={(readOnly ? 'View ' : row ? 'Edit ' : 'New ') + config.singular}
       className="customer-drawer batch-drawer"
+      dirty={dirty}
       onClose={close}
     >
       <div className="customer-editor-heading">
@@ -1446,6 +1447,18 @@ export function MasterEditor({
         )}
         {!readOnly && (
           <div className="actions batch-actions">
+            <SaveHint
+              reason={
+                busy || childRefresh || masterRefresh
+                  ? ''
+                  : blockedReason([
+                      [uncertain, UNKNOWN_SAVE],
+                      [!!retryMaster, 'Finish or cancel the master change first.'],
+                      [!pending.length, 'Nothing to save yet.'],
+                      [!!row && !dirty, 'No changes yet.']
+                    ])
+              }
+            />
             <button
               className="primary"
               disabled={

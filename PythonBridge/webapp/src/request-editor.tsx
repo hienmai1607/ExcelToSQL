@@ -8,7 +8,7 @@ import {ItemReviewActions} from './item-review-actions';
 import {canRespondPackaging} from './packaging-access';
 import {useEffect, useRef, useState} from 'react';
 import {api, call, ApiError, text, date, type Row} from './api';
-import {Modal, ErrorNote, Badge, Pager, Notification, FieldLabel} from './ui';
+import {Modal, ErrorNote, Badge, Pager, Notification, FieldLabel, blockedReason, SaveHint, UNKNOWN_SAVE} from './ui';
 import {IconButton} from './icons';
 import {useSession} from './session';
 import {webResponseFields as responseFields, fieldValues, fieldPayload, responseFieldActive} from './packaging-fields';
@@ -450,6 +450,7 @@ export function RequestEditor({
     <Modal
       label={readOnly ? 'Packaging request view' : 'Edit Packaging request'}
       className="dialog opportunity-editor record-dialog"
+      dirty={dirty}
       onClose={leave}
     >
       <div className="customer-editor-heading">
@@ -703,9 +704,21 @@ export function RequestEditor({
             onClick={savePageSize}
           />
           {!readOnly && (
-            <button className="primary" disabled={!dirty || busy || loading || uncertain} onClick={review}>
-              Review &amp; save
-            </button>
+            <>
+              <SaveHint
+                reason={
+                  busy || loading
+                    ? ''
+                    : blockedReason([
+                        [uncertain, UNKNOWN_SAVE],
+                        [!dirty, 'No changes yet.']
+                      ])
+                }
+              />
+              <button className="primary" disabled={!dirty || busy || loading || uncertain} onClick={review}>
+                Review &amp; save
+              </button>
+            </>
           )}
         </div>
       </footer>

@@ -21,7 +21,7 @@
 .packaging-type-fields [data-field="PackagingOrders"]>.field-error:not(:empty){grid-column:1/9;grid-row:5}
 .packaging-type-fields input[type="checkbox"]{width:18px;height:18px;flex:0 0 18px;margin:0}
 @media(max-width:700px){
- .customer-drawer .packaging-type-fields .packaging-order-option{gap:5px;font-size:11px;white-space:normal}
+ .customer-drawer .packaging-type-fields .packaging-order-option{gap:5px;font-size:12px;white-space:normal}
  .packaging-type-fields{gap:12px 6px}
  .master-fields.packaging-type-fields [data-field="ParentTypeIDs"]{grid-column:1/-1;grid-row:1}
  .master-fields.packaging-type-fields [data-field="PackagingType"]{grid-column:1/-1;grid-row:2}
@@ -29,7 +29,7 @@
  .customer-drawer .packaging-type-fields .packaging-order-option[data-order="Secondary"]{grid-column:7/13;grid-row:3}
  .customer-drawer .packaging-type-fields .packaging-order-option[data-order="Tertiary"]{grid-column:1/7;grid-row:4}
  .customer-drawer .packaging-type-fields .packaging-order-option[data-order="Quaternary"]{grid-column:7/13;grid-row:4}
- .master-fields.packaging-type-fields [data-field="Shipping"],.master-fields.packaging-type-fields [data-field="FinalComponent"],.customer-drawer .packaging-type-fields .packaging-order-option[data-order="Pallet"]{grid-row:5;font-size:11px}
+ .master-fields.packaging-type-fields [data-field="Shipping"],.master-fields.packaging-type-fields [data-field="FinalComponent"],.customer-drawer .packaging-type-fields .packaging-order-option[data-order="Pallet"]{grid-row:5;font-size:12px}
  .master-fields.packaging-type-fields [data-field="Status"]{grid-column:1/-1;grid-row:6}
 }
 
@@ -77,7 +77,7 @@
 .inline-master-field{display:flex;align-items:center;gap:6px;min-width:0}
 .inline-master-field select{flex:1;min-width:0;width:0}
 .inline-master-field .icon-button{flex:none}
-.add-master-button{display:inline-flex;align-items:center;justify-content:center;gap:0;flex:none;min-width:40px;min-height:40px;padding:8px;border:1px solid var(--accent);border-radius:8px;background:color-mix(in srgb,var(--accent) 12%,var(--surface));color:var(--accent);font-size:11px;font-weight:700;white-space:nowrap}
+.add-master-button{display:inline-flex;align-items:center;justify-content:center;gap:0;flex:none;min-width:40px;min-height:40px;padding:8px;border:1px solid var(--accent);border-radius:8px;background:color-mix(in srgb,var(--accent) 12%,var(--surface));color:var(--accent);font-size:12px;font-weight:700;white-space:nowrap}
 .add-master-button:not(:disabled):hover{box-shadow:inset 0 0 0 1px var(--accent)}
 .add-master-button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .add-master-symbol{position:relative;display:inline-flex;padding-right:5px}
@@ -91,7 +91,7 @@
 .opportunity-entry-dialog .inline-master-field>.add-master-button{width:28px;height:28px;min-width:28px;min-height:28px;max-width:28px;max-height:28px;padding:4px;align-self:center}
 .opportunity-entry-dialog .add-master-symbol{padding-right:3px}
 .opportunity-entry-dialog .add-master-symbol svg{width:16px;height:16px}
-.opportunity-entry-dialog .add-master-symbol>span{font-size:12px;bottom:-3px}
+.opportunity-entry-dialog .add-master-symbol>span{font-size:13px;bottom:-3px}
 .category-details-row{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,2fr) minmax(100px,1fr);gap:14px;align-items:start}\n.category-details-row>label{margin:0;display:flex;flex-direction:column;gap:8px;align-self:start}\n.category-details-row input,.category-details-row select{height:44px;min-height:44px;margin:0;box-sizing:border-box}
 .master-fields .category-details-row>label:first-child{grid-column:auto}
 .master-fields.product-master-fields{grid-template-columns:repeat(4,minmax(0,1fr))}

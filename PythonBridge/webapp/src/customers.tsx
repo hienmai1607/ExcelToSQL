@@ -2,7 +2,20 @@ import {ResizableTable, ColumnResizer, columnWidth} from './column-widths';
 import {timestamp} from './datetime';
 import {useEffect, useRef, useState} from 'react';
 import {api, ApiError, call, date, text, type Row, type Page} from './api';
-import {Badge, ErrorNote, Modal, Pager, PageSizeSetting, LayoutPanel, ColumnOrder, Notification, InfoTip} from './ui';
+import {
+  Badge,
+  ErrorNote,
+  Modal,
+  Pager,
+  PageSizeSetting,
+  LayoutPanel,
+  ColumnOrder,
+  Notification,
+  InfoTip,
+  blockedReason,
+  SaveHint,
+  UNKNOWN_SAVE
+} from './ui';
 import './customers.css';
 import {BusinessDelete} from './business-delete';
 import {IconButton} from './icons';
@@ -628,6 +641,7 @@ export function CustomerEditor({
     <Modal
       label={row ? (canWrite ? 'Edit customer' : 'View customer') : 'New customer'}
       className="customer-drawer"
+      dirty={dirty}
       onClose={close}
     >
       <div className="customer-editor-heading">
@@ -728,6 +742,17 @@ export function CustomerEditor({
         </fieldset>
         {canWrite && (
           <div className="actions">
+            <SaveHint
+              reason={
+                saving
+                  ? ''
+                  : blockedReason([
+                      [uncertain, UNKNOWN_SAVE],
+                      [!!lookupError, 'Markets or currencies could not be loaded.'],
+                      [!!row && !dirty, 'No changes yet.']
+                    ])
+              }
+            />
             <button
               className="primary"
               type="submit"

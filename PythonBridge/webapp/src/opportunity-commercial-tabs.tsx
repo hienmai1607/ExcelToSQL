@@ -572,6 +572,11 @@ export function ItemProcessInfo({d, busy, review, update}: CommercialProps) {
                             min="0"
                             max={field === 'RatioPct' ? 100 : undefined}
                             step="0.000001"
+                            // Marked invalid when the problem list names this field (screen readers).
+                            aria-invalid={issues.some(
+                              x => x.field === 'Recipe:' + group.Path + ':Component:' + component.ID + ':' + field
+                            )}
+                            data-tcb-field={'Recipe:' + group.Path + ':Component:' + component.ID + ':' + field}
                             className={
                               npd &&
                               !npd.Inactive &&
@@ -622,6 +627,8 @@ export function ItemProcessInfo({d, busy, review, update}: CommercialProps) {
                     {group.process ? (
                       <input
                         aria-label={'Processing ($/lbs) ' + group.Path}
+                        aria-invalid={issues.some(x => x.field === 'Recipe:' + group.Path + ':ProcessingUSDPerLb')}
+                        data-tcb-field={'Recipe:' + group.Path + ':ProcessingUSDPerLb'}
                         type="number"
                         min="0"
                         step="0.000001"

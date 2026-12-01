@@ -224,7 +224,7 @@ test('request Review controls are first and selected-row backgrounds remain opaq
   await documents.scrollIntoViewIfNeeded();
   await assertPinned(items, documents);
   const cell = header.locator('tbody tr.selected td').first();
-  expect(await cell.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(237, 245, 238)');
-  await page.getByRole('button', {name: 'Dark mode', exact: true}).click();
-  expect(await cell.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(44, 68, 55)');
+  expect(await cell.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(250, 243, 248)');
+  await page.getByLabel('Colour theme', {exact: true}).selectOption('dark');
+  expect(await cell.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(46, 29, 41)');
 });

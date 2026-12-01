@@ -214,8 +214,8 @@ test('responses group primary, secondary and palletization fields; PIC stays bes
   await expect(header.getByLabel('PIC for item 1', {exact: true})).toHaveCount(1);
   await expect(header.getByText('PIC: Admin', {exact: true})).toBeVisible();
   await expect(header.getByText('Assigned', {exact: true})).toBeVisible();
-  const primary = item.getByRole('region', {name: 'Primary packaging response', exact: true});
-  const secondary = item.getByRole('region', {name: 'Secondary packaging response', exact: true});
+  const primary = item.getByRole('row', {name: 'Primary packaging response', exact: true});
+  const secondary = item.getByRole('row', {name: 'Secondary packaging response', exact: true});
   const pallet = item.getByRole('region', {name: 'Palletization response', exact: true});
   const packing = item.getByRole('region', {name: 'Packing Way response', exact: true});
   await expect(packing.getByLabel('No of Primary Unit', {exact: true})).toBeVisible();
@@ -295,14 +295,15 @@ test('requested type labels and all recent requirements display; empty responses
   const editor = page.getByRole('dialog', {name: 'Edit Packaging request'}),
     item = editor.getByRole('region', {name: 'Request item 1', exact: true});
   await item.getByText('Packaging request', {exact: true}).click();
-  const primary = item.getByRole('region', {name: 'Primary packaging requirements', exact: true}),
-    secondary = item.getByRole('region', {name: 'Secondary packaging requirements', exact: true});
-  await expect(primary.getByText('Requested Primary Type', {exact: true})).toBeVisible();
-  await expect(secondary.getByText('Requested Secondary Type', {exact: true})).toBeVisible();
+  const primary = item.getByRole('row', {name: 'Primary packaging requirements', exact: true}),
+    secondary = item.getByRole('row', {name: 'Secondary packaging requirements', exact: true});
+  // The read-only request table names its Type column "Requested type" once, in the header.
+  const requested = item.getByRole('table', {name: 'Packing Way layers', exact: true});
+  await expect(requested.getByRole('columnheader', {name: 'Requested type', exact: true})).toBeVisible();
+  await expect(requested.getByRole('columnheader', {name: 'Transparent / opaque', exact: true})).toBeVisible();
   await expect(primary.getByText('Film', {exact: true})).toBeVisible();
   await expect(secondary.getByText('Carton', {exact: true})).toBeVisible();
   await expect(primary.getByText('Transparent', {exact: true})).toBeVisible();
-  await expect(secondary.getByText('Secondary Transparent / opaque', {exact: true})).toBeVisible();
   await expect(secondary.getByText('Opaque', {exact: true})).toBeVisible();
   await expect(primary.getByText('24', {exact: true})).toBeVisible();
   expect(itemReads[0].searchParams.get('sort')).toBe('[]');
@@ -647,7 +648,7 @@ test('density restores, calculates volume live from snapshot weight and saves on
   );
   await page.getByRole('button', {name: 'Edit request PCR-1'}).click();
   const editor = page.getByRole('dialog', {name: 'Edit Packaging request'});
-  const primary = editor.getByRole('region', {name: 'Primary packaging response', exact: true});
+  const primary = editor.getByRole('row', {name: 'Primary packaging response', exact: true});
   const product = editor.getByRole('region', {name: 'Product Info response', exact: true});
   const density = product.getByLabel('Nut Density (g/ml)', {exact: true}),
     volume = product.getByLabel('Used volume (ml)', {exact: true});

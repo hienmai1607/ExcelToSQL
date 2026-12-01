@@ -17,31 +17,31 @@
 .grade-version-bar button{height:38px}
 .grade-version-bar label:last-child{min-width:90px}
 .grade-version-bar label:last-child .badge{height:38px;display:inline-flex;align-items:center}
-.grade-summary{display:flex;gap:24px;margin:0;padding:0 0 0 20px;border-left:1px solid var(--border,#d7e0d9)}
-.grade-summary dt{font-size:11px;text-transform:none;letter-spacing:0;margin-bottom:6px}
+.grade-summary{display:flex;gap:24px;margin:0;padding:0 0 0 20px;border-left:1px solid var(--border,var(--border))}
+.grade-summary dt{font-size:12px;text-transform:none;letter-spacing:0;margin-bottom:6px}
 .grade-summary dd{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
-.grade-readonly-note{font-size:12px;margin:0 0 10px}
+.grade-readonly-note{font-size:13px;margin:0 0 10px}
 .grade-view-switch{margin:12px 0}
 .grade-group-heading{padding:12px 14px;gap:12px}
 .grade-dialog td,.grade-dialog th{padding:10px 14px}
 .grade-dialog td input:not([type=checkbox]){height:36px;min-width:0;width:100%}
 .grade-dialog td:nth-child(3){min-width:0}
-.grade-total{padding:10px 14px;font-size:12px}
+.grade-total{padding:10px 14px;font-size:13px}
 .grade-dialog .actions{margin-top:14px}
-@media(max-width:650px){.grade-summary{width:100%;border-left:0;border-top:1px solid var(--border,#d7e0d9);padding:12px 0 0;justify-content:space-between;gap:12px}.grade-version-bar{width:100%;gap:8px}.grade-version-bar select{width:150px}.grade-dialog{padding:18px}}
+@media(max-width:650px){.grade-summary{width:100%;border-left:0;border-top:1px solid var(--border,var(--border));padding:12px 0 0;justify-content:space-between;gap:12px}.grade-version-bar{width:100%;gap:8px}.grade-version-bar select{width:150px}.grade-dialog{padding:18px}}
 
-.mix-table{table-layout:fixed;min-width:680px}.mix-table th:first-child{width:40%}.mix-table th:last-child{width:64px}.grade-dialog .mix-table td:nth-child(3){min-width:0}.mix-table td:nth-child(2),.mix-table td:nth-child(4){font-variant-numeric:tabular-nums}.mix-help{font-size:12px}.master-fields input[type=checkbox]{width:18px;height:18px}
+.mix-table{table-layout:fixed;min-width:680px}.mix-table th:first-child{width:40%}.mix-table th:last-child{width:64px}.grade-dialog .mix-table td:nth-child(3){min-width:0}.mix-table td:nth-child(2),.mix-table td:nth-child(4){font-variant-numeric:tabular-nums}.mix-help{font-size:13px}.master-fields input[type=checkbox]{width:18px;height:18px}
 
 /* Horizontal hierarchy. Scroll locally instead of widening the dialog. */
 .grade-view-switch{flex-wrap:wrap}
 .grade-tree-scroll{overflow:auto;max-height:58vh;padding:8px 8px 18px;overscroll-behavior:contain}
-.grade-tree-canvas{display:flex;align-items:flex-start;gap:28px;width:max-content;min-width:100%;--grade-card-width:300px;--grade-tree-gap:28px;--grade-line:#91aaa0}
+.grade-tree-canvas{display:flex;align-items:flex-start;gap:28px;width:max-content;min-width:100%;--grade-card-width:300px;--grade-tree-gap:28px;--grade-line:var(--border-strong)}
 .grade-tree-hierarchy{flex:none}
 .grade-tree-levels{display:flex;gap:var(--grade-tree-gap);margin-bottom:8px}
 .grade-tree-levels h3{width:var(--grade-card-width);flex:none;padding:8px 12px;border-bottom:2px solid var(--grade-line)}
 .grade-tree-branches{list-style:none;margin:0;padding:0}
 .grade-tree-branches li{display:flex;align-items:center;position:relative;padding:4px 0}
-.grade-tree-node{width:var(--grade-card-width);flex:none;padding:8px;border:1px solid var(--border,#d7e0d9);border-radius:8px;background:var(--surface,#fff);position:relative;overflow-wrap:anywhere}
+.grade-tree-node{width:var(--grade-card-width);flex:none;padding:8px;border:1px solid var(--border,var(--border));border-radius:8px;background:var(--surface,var(--surface));position:relative;overflow-wrap:anywhere}
 .grade-tree-node strong{display:block;white-space:normal}
 .grade-tree-ratio{display:flex;align-items:baseline;gap:6px;margin-top:8px;font-weight:600;font-variant-numeric:tabular-nums}
 .grade-tree-ratio small{font-weight:400}
@@ -52,58 +52,56 @@
 .grade-tree-branches .grade-tree-branches>li:first-child::after{top:50%}
 .grade-tree-branches .grade-tree-branches>li:last-child::after{bottom:50%}
 .grade-tree-branches .grade-tree-branches>li:only-child::after{display:none}
-[data-theme=dark] .grade-tree-canvas{--grade-line:#6d9989}
 
 .grade-tree-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .grade-tree-node fieldset{display:grid;grid-template-columns:minmax(0,1fr) 60px;gap:6px;border:0;padding:0;margin:4px 0 0;min-width:0}
-.grade-tree-node label{min-width:0;gap:3px;font-size:11px;margin-bottom:0}.grade-tree-node label+label{margin-top:0}
-.grade-tree-node input{min-width:0;width:100%;height:32px;padding:5px 6px;font-size:12px}
+.grade-tree-node label{min-width:0;gap:3px;font-size:12px;margin-bottom:0}.grade-tree-node label+label{margin-top:0}
+.grade-tree-node input{min-width:0;width:100%;height:32px;padding:5px 6px;font-size:13px}
 .grade-tree-actions{display:flex;gap:4px;flex-shrink:0}.grade-tree-actions .icon-button{min-width:28px;min-height:28px;padding:4px}
 .grade-tree-total{font-variant-numeric:tabular-nums}
-.grade-tree-unbalanced{color:#a64c25;font-weight:600}
-[data-theme=dark] .grade-tree-unbalanced{color:#ffb28b}
+.grade-tree-unbalanced{color:var(--danger);font-weight:600}
 
 .grade-tree-node-heading{display:flex;align-items:center;justify-content:flex-start;gap:6px;flex-wrap:wrap}
-.grade-tree-node-heading>small{flex:0 0 40px;min-width:0;margin:0;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grade-tree-node-heading>small{flex:0 0 40px;min-width:0;margin:0;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .grade-tree-node-heading>.grade-tree-actions{margin-left:auto}
-.grade-tree-node>small{font-size:11px;margin-top:3px}
+.grade-tree-node>small{font-size:12px;margin-top:3px}
 .grade-tree-readonly-fields{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:baseline;margin:6px 0}
 .grade-tree-readonly-fields .grade-tree-ratio{margin:0;white-space:nowrap}
 @media(pointer:coarse){.grade-tree-actions .icon-button{min-width:36px;min-height:36px}}
 
-.grade-tree-node select{width:100%;min-width:0;height:32px;padding:4px 6px;font-size:12px;}
+.grade-tree-node select{width:100%;min-width:0;height:32px;padding:4px 6px;font-size:13px;}
 .grade-tree-node .grade-tree-material{grid-column:1/-1}
 .grade-tree-node small.grade-tree-material{display:block;margin-top:4px;line-height:1.35}
 
-.raw-pricing-scroll{max-width:100%;overflow:auto;margin:12px 0}.raw-pricing-scroll table{min-width:1900px;width:100%;border-collapse:collapse}.raw-pricing-scroll th,.raw-pricing-scroll td{padding:10px;text-align:left;border-bottom:1px solid var(--border,#d7e0d9);white-space:nowrap}.raw-pricing-scroll th{white-space:normal;min-width:100px}
+.raw-pricing-scroll{max-width:100%;overflow:auto;margin:12px 0}.raw-pricing-scroll table{min-width:1900px;width:100%;border-collapse:collapse}.raw-pricing-scroll th,.raw-pricing-scroll td{padding:10px;text-align:left;border-bottom:1px solid var(--border,var(--border));white-space:nowrap}.raw-pricing-scroll th{white-space:normal;min-width:100px}
 
-.grade-view-tabs{display:flex;justify-content:flex-start;align-items:center;gap:8px;margin:12px 0;flex-wrap:wrap}.grade-view-tabs button[aria-pressed="true"]{font-weight:600;border-color:var(--accent,#35765d)}
+.grade-view-tabs{display:flex;justify-content:flex-start;align-items:center;gap:8px;margin:12px 0;flex-wrap:wrap}.grade-view-tabs button[aria-pressed="true"]{font-weight:600;border-color:var(--accent,var(--primary))}
 .grade-tree-canvas:has(.add-master-button){--grade-card-width:300px}
-.grade-tree-node .add-master-button{min-height:32px;padding:4px 6px;font-size:10px}
+.grade-tree-node .add-master-button{min-height:32px;padding:4px 6px;font-size:11px}
 
 /* Material choices live outside the grade boxes, with explicit source paths. */
 .grade-material-section{width:330px;flex:none}
 .grade-material-section>h3{margin:0 0 8px;padding:8px 12px;border-bottom:2px solid var(--grade-line)}
 .grade-material-list{display:grid;gap:8px;padding-top:4px}
-.grade-material-card{padding:8px;border:1px solid var(--border,#d7e0d9);border-radius:8px;background:var(--surface,#fff)}
+.grade-material-card{padding:8px;border:1px solid var(--border,var(--border));border-radius:8px;background:var(--surface,var(--surface))}
 .grade-material-heading{display:flex;align-items:baseline;gap:8px;margin-bottom:5px;min-width:0}
-.grade-material-heading small{font-size:10px;flex:none}
-.grade-material-heading strong{font-size:12px;overflow-wrap:anywhere}
+.grade-material-heading small{font-size:11px;flex:none}
+.grade-material-heading strong{font-size:13px;overflow-wrap:anywhere}
 .grade-material-card fieldset{border:0;padding:0;margin:0;min-width:0}
-.grade-material-card label{margin:0;gap:4px;font-size:11px}
+.grade-material-card label{margin:0;gap:4px;font-size:12px}
 .grade-material-label{display:flex;align-items:baseline;gap:6px;min-width:0}
-.grade-material-label>small{font-size:10px;font-weight:400;white-space:nowrap;color:var(--muted)}
-.grade-material-card label>small{font-size:11px;line-height:1.3}
-.grade-material-card select{width:100%;min-width:0;height:32px;padding:4px 6px;font-size:12px}
+.grade-material-label>small{font-size:11px;font-weight:400;white-space:nowrap;color:var(--muted)}
+.grade-material-card label>small{font-size:12px;line-height:1.3}
+.grade-material-card select{width:100%;min-width:0;height:32px;padding:4px 6px;font-size:13px}
 .grade-material-card .add-master-button{min-height:32px;padding:4px 6px}
-.grade-material-card p,.grade-material-empty{margin:0;font-size:12px;overflow-wrap:anywhere}
+.grade-material-card p,.grade-material-empty{margin:0;font-size:13px;overflow-wrap:anywhere}
 .grade-material-empty{padding:8px}
 @media(max-width:700px){
  dialog.grade-dialog:not(.record-dialog){--editor-inset:18px}
  .grade-dialog .customer-editor-heading{gap:10px}
  .grade-heading-title{min-width:0;flex-basis:calc(100% - 50px)}
  .grade-dialog .customer-editor-heading>.icon-button{order:1;align-self:flex-start}
- .grade-dialog .customer-editor-heading .grade-summary{order:2;margin-left:0;flex-basis:100%;padding:8px 0 0;border-left:0;border-top:1px solid var(--border,#d7e0d9);gap:12px;justify-content:space-between}
+ .grade-dialog .customer-editor-heading .grade-summary{order:2;margin-left:0;flex-basis:100%;padding:8px 0 0;border-left:0;border-top:1px solid var(--border,var(--border));gap:12px;justify-content:space-between}
  .grade-summary dt{margin-bottom:2px}
  .grade-summary dd{font-size:18px}
 }
@@ -112,8 +110,8 @@
 .grade-dialog .grade-heading-title{flex:1 1 280px;min-width:0}
 .grade-header-controls{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-left:auto}
 .grade-header-controls .grade-version-bar{display:flex;align-items:flex-end;gap:6px;margin:0}
-.grade-header-controls label{font-size:11px;gap:3px}
-.grade-header-controls select{height:32px;padding:4px 7px;font-size:12px;max-width:190px}
+.grade-header-controls label{font-size:12px;gap:3px}
+.grade-header-controls select{height:32px;padding:4px 7px;font-size:13px;max-width:190px}
 .grade-header-controls .grade-view-tabs{display:flex;gap:4px;margin:0}
 .grade-header-controls .icon-button{width:32px;height:32px;min-height:32px;padding:6px}
 @media(max-width:850px){.grade-header-controls{order:3;margin:0;flex-basis:100%}.grade-header-controls .grade-version-bar{flex-wrap:wrap}.grade-header-controls select{max-width:170px}}
@@ -129,32 +127,32 @@
 .grade-dialog .customer-editor-heading{padding-bottom:12px;margin-bottom:8px}
 .grade-tree-level-heading{width:var(--grade-card-width);flex:none;display:flex;align-items:center;gap:8px;height:44px;padding:6px 8px;border-bottom:2px solid var(--grade-line);box-sizing:border-box}
 .grade-tree-level-heading h3{width:auto;flex:none;margin:0;padding:0;border:0;font-size:16px}
-.grade-tree-level-heading>.grade-tree-total{margin-left:auto;font-size:11px;white-space:nowrap}
+.grade-tree-level-heading>.grade-tree-total{margin-left:auto;font-size:12px;white-space:nowrap}
 .grade-tree-level-heading>.icon-button{width:28px;height:28px;min-height:28px;padding:4px}
 .grade-material-section>h3{height:44px;box-sizing:border-box;display:flex;align-items:center;margin:0 0 8px;font-size:16px}
 .grade-tree-node-summary{display:flex;flex-direction:column;gap:1px;margin-left:auto;min-width:0;align-items:flex-end}
-.grade-tree-node-summary small{font-size:10px;line-height:1.25;white-space:nowrap}
+.grade-tree-node-summary small{font-size:11px;line-height:1.25;white-space:nowrap}
 .grade-tree-node-heading{min-height:28px}
 @media(max-width:850px){
  .grade-dialog .grade-heading-title{flex:1 1 200px}
  .grade-header-controls{margin:0;flex-basis:100%}
 }
 /* Processing belongs to one grade node, not each raw-price line. */
-.grade-tree-node-heading>.grade-process-toggle{display:inline-flex;flex-direction:row;align-items:center;align-self:flex-start;min-height:28px;gap:4px;white-space:nowrap;font-size:11px;margin:0}
+.grade-tree-node-heading>.grade-process-toggle{display:inline-flex;flex-direction:row;align-items:center;align-self:flex-start;min-height:28px;gap:4px;white-space:nowrap;font-size:12px;margin:0}
 .grade-process-toggle input{width:14px;height:14px;min-height:0;margin:0}
-.tcb-process-group{background:var(--surface-muted,#edf5f3)}
-.tcb-process-group td:first-child small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.tcb-process-group{background:var(--surface-muted,var(--surface-sunken))}
+.tcb-process-group td:first-child small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
 .tcb-process-child td:first-child{padding-left:32px}
 /* Opportunity-only pricing column: Product master trees do not render this pane. */
 .grade-pricing-section{width:390px;flex:1 0 390px;min-width:0}
 .grade-pricing-section>h3{border-bottom:2px solid var(--grade-line);height:44px;box-sizing:border-box;display:flex;align-items:center;margin:0 0 8px;font-size:16px}
 .grade-pricing-list{position:relative;min-height:1px}
-.grade-pricing-card{position:absolute;left:0;width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--border,#d7e0d9);border-radius:8px;background:var(--surface,#fff)}
+.grade-pricing-card{position:absolute;left:0;width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--border,var(--border));border-radius:8px;background:var(--surface,var(--surface))}
 .tcb-grade-price{display:flex;flex-direction:column;gap:8px;min-width:0}
 .tcb-grade-price>label{display:flex;flex-direction:column;gap:5px;min-width:0;margin:0}
 .tcb-grade-price select{width:100%;min-width:0;font-variant-numeric:tabular-nums}
 .grade-pricing-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-.grade-pricing-heading small{min-width:0;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grade-pricing-heading small{min-width:0;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .grade-pricing-heading output{margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
 .grade-direct-price{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-height:26px;min-width:0;width:100%;box-sizing:border-box}
 .grade-direct-price>label{display:flex;flex-direction:row;align-items:center;gap:6px;white-space:nowrap;margin:0}
@@ -164,7 +162,7 @@
 .grade-direct-price input[type=number]{width:110px;min-width:0;font-variant-numeric:tabular-nums}
 .tcb-process-info>h3{margin:14px 0 8px}
 .commercial-price-table.tcb-process-info-table{table-layout:fixed;width:100%;min-width:0;border-collapse:collapse}
-.commercial-price-table.tcb-process-info-table thead th{box-sizing:border-box;width:auto;font-size:11px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+.commercial-price-table.tcb-process-info-table thead th{box-sizing:border-box;width:auto;font-size:12px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
 .tcb-process-info-table th,.tcb-process-info-table td{padding:7px 6px}
 .commercial-price-table .tcb-process-row input[type=number]{width:100%;min-width:0;max-width:100%;height:32px;padding:5px 6px;box-sizing:border-box}
 .tcb-process-row .tcb-field-error{white-space:normal}
@@ -178,7 +176,7 @@
  .tcb-process-info-table tbody{display:grid;gap:10px}
  .tcb-process-info-table .tcb-process-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:10px;border:1px solid var(--border);border-radius:8px}
  .tcb-process-info-table .tcb-process-row>td{display:flex;flex-direction:column;gap:5px;align-items:stretch;text-align:left;min-width:0;padding:0;border:0;white-space:normal}
- .tcb-process-row>td::before{content:attr(data-label);font-size:11px;color:var(--muted);font-weight:600}
+ .tcb-process-row>td::before{content:attr(data-label);font-size:12px;color:var(--muted);font-weight:600}
  .tcb-process-row>td:first-child{grid-column:1/-1}
 }
 @media(max-width:550px){.tcb-process-info-table .tcb-process-row{grid-template-columns:repeat(2,minmax(0,1fr))}}

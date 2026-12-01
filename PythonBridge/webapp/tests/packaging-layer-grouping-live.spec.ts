@@ -13,7 +13,7 @@ test('saved four-layer response keeps quantities and pricing within each layer s
   for (const width of [1920, 1366]) {
     await page.setViewportSize({width, height: 1080});
     for (const layer of ['Primary', 'Secondary', 'Tertiary', 'Quaternary']) {
-      const section = packing.getByRole('region', {name: layer + ' packaging response', exact: true});
+      const section = packing.getByRole('row', {name: layer + ' packaging response', exact: true});
       const quantity = await section.locator('.packing-way-layer').boundingBox();
       const pricing = await section.locator('.response-layer-pricing').boundingBox();
       expect(pricing!.y).toBeGreaterThanOrEqual(quantity!.y + quantity!.height);

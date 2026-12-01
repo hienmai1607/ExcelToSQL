@@ -433,7 +433,7 @@ test('Stage palette follows the numbered strip and TCB branch inherits and blend
   await expect(root.locator('linearGradient stop').nth(2)).toHaveAttribute('stop-color', '#d4ff00');
   const rejected = page.getByRole('article', {name: 'Stage for Item 1.1', exact: true});
   expect(await rejected.locator('path[data-to="TCB Review"]').evaluate(el => getComputedStyle(el).stroke)).toBe(
-    'rgb(197, 206, 204)'
+    'rgb(212, 205, 210)'
   );
   expect(await root.locator('linearGradient').getAttribute('id')).not.toBe(
     await rejected.locator('linearGradient').getAttribute('id')
@@ -482,7 +482,7 @@ test('Completed TCB Entries advance independently and full Analysis completes TC
       .locator('.stage-flow>li')
       .nth(6)
       .evaluate(el => getComputedStyle(el, '::after').backgroundColor)
-  ).not.toBe('rgb(197, 206, 204)');
+  ).not.toBe('rgb(212, 205, 210)');
 });
 
 for (const stage of ['Returned', 'Canceled', 'Pending Review', 'Approved'])
@@ -518,11 +518,11 @@ for (const stage of ['Returned', 'Canceled', 'Pending Review', 'Approved'])
     await expect(card.getByRole('heading', {name: /TCB Entries/})).toBeVisible();
     await expect(card.locator('path[data-to="TCB Review"]')).toHaveClass('pending');
     expect(await card.locator('path[data-to="TCB Review"]').evaluate(el => getComputedStyle(el).stroke)).toBe(
-      'rgb(197, 206, 204)'
+      'rgb(212, 205, 210)'
     );
     const outgoing = stage === 'Returned' ? 5 : stage === 'Pending Review' ? 4 : stage === 'Approved' ? 6 : 1;
     expect(await nodes.nth(outgoing).evaluate(el => getComputedStyle(el, '::after').backgroundColor)).toBe(
-      'rgb(197, 206, 204)'
+      'rgb(212, 205, 210)'
     );
     if (stage === 'Returned' || stage === 'Canceled') {
       await expect(nodes.nth(5).locator('.stage-dot')).toHaveText('\u00d7');
@@ -531,7 +531,7 @@ for (const stage of ['Returned', 'Canceled', 'Pending Review', 'Approved'])
           .nth(5)
           .locator('.stage-dot')
           .evaluate(el => getComputedStyle(el).color)
-      ).toBe('rgb(186, 48, 40)');
+      ).toBe('rgb(180, 35, 24)');
     } else await expect(card.locator('.stage-node.blocked')).toHaveCount(0);
     if (stage === 'Approved') await expect(card.locator('[aria-current="step"]')).toContainText('TCB Review');
   });
@@ -758,8 +758,12 @@ test('mix counts explain composition and Grades opens the saved Product structur
   await root.getByText('Packaging requirements', {exact: true}).click();
   await root.getByText('Shipment, Logistics, Co-Man & Others info', {exact: true}).click();
   await expect(root.getByLabel('No of Tertiary Unit', {exact: true})).toBeVisible();
-  await expect(root.getByText('No of Quaternary Unit', {exact: true})).toBeVisible();
-  await expect(root.getByRole('note', {name: 'Mix Product = 1.25 × Almonds', exact: true})).toHaveCount(2);
+  // The final (Quaternary) layer's count is fixed at × 1 in its row of the Packing Way table.
+  const quaternary = root.locator('td[data-label="No of Quaternary Unit"]');
+  await expect(quaternary).toBeVisible();
+  await expect(quaternary).toHaveText('×1');
+  // The mix composition help sits once on the Units column header of the Packing Way table.
+  await expect(root.getByRole('note', {name: 'Mix Product = 1.25 × Almonds', exact: true})).toHaveCount(1);
   await root.getByRole('button', {name: 'View grade snapshot', exact: true}).click();
   const structure = page.getByRole('dialog', {name: 'Product structure', exact: true});
   await expect(structure.getByRole('cell', {name: 'PRD-ALM · Almonds', exact: true})).toBeVisible();

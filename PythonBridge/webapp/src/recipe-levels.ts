@@ -224,3 +224,98 @@ export function flattenDetails(details: RecipeDetails, pricing: RecipeLine[]): R
   }
   return rows;
 }
+
+/** A Final Process row: either a Full view line shown with its final-level share, or a nut's
+ * previous-level output (display-only, priced at the rolled-up cost of its earlier levels). */
+export type FinalProcessRow =
+  | {kind: 'line'; index: number; ratio: number; loss: number; buffer: number}
+  | {
+      kind: 'output';
+      gradePath: string;
+      name: string;
+      fromLevel: number;
+      ratio: number;
+      loss: number;
+      buffer: number;
+      usdPerKg: number | null;
+    };
+
+/** What enters the last level of every nut, as % of the finished recipe (blend-weighted, so the table
+ * totals 100% like Full view). Each nut contributes its raw grade (single-level nut) or its previous
+ * output, plus the last level's ingredients; the same ingredient is combined across nuts. An output's
+ * cost per kg rolls up its earlier levels: each input is divided by its yield, as in Full view buffers.
+ * usdPerKg(i) is the USD/kg price of Full view line i (null when unknown). */
+export function finalProcessRows(
+  details: RecipeDetails,
+  lines: RecipeLine[],
+  usdPerKg: (index: number) => number | null,
+  gradeName: (path: string) => string
+): FinalProcessRow[] {
+  const pct = (value: unknown) => Number(value || 0);
+  const yieldOf = (level: RecipeLevel, value?: string | null) => 1 - Number(lineLoss(level, value)) / 100;
+  const rawIndex = (path: string) => lines.findIndex(line => line.Kind === 'Raw' && line.GradePath === path);
+  const ingredientIndex = (id: number) =>
+    lines.findIndex(line => line.Kind === 'Seasoning' && line.IngredientID === id);
+  const nuts: FinalProcessRow[] = [],
+    ingredients = new Map<number, {ratio: number; buffer: number}>();
+  for (const nut of details.Nuts) {
+    const blend = pct(nut.BlendRatioPct) / 100,
+      levels = nut.Levels,
+      last = levels[levels.length - 1];
+    if (!last) continue;
+    const ratio = blend * pct(last.BaseRatioPct),
+      baseYield = yieldOf(last, last.BaseLossPct),
+      share = {ratio, loss: (1 - baseYield) * 100, buffer: baseYield > 0 ? ratio / baseYield : ratio};
+    if (levels.length === 1) {
+      const index = rawIndex(nut.GradePath);
+      if (index >= 0) nuts.push({kind: 'line', index, ...share});
+    } else {
+      const previous = levels[levels.length - 2];
+      let cost = usdPerKg(rawIndex(nut.GradePath));
+      for (const level of levels.slice(0, -1)) {
+        if (cost == null) break;
+        let next = (pct(level.BaseRatioPct) / 100 / yieldOf(level, level.BaseLossPct)) * cost;
+        for (const ingredient of level.Ingredients) {
+          const price = ingredient.IngredientID ? usdPerKg(ingredientIndex(ingredient.IngredientID)) : null;
+          if (price == null) {
+            next = NaN;
+            break;
+          }
+          next += (pct(ingredient.RatioPct) / 100 / yieldOf(level, ingredient.LossPct)) * price;
+        }
+        cost = Number.isFinite(next) ? next : null;
+      }
+      nuts.push({
+        kind: 'output',
+        gradePath: nut.GradePath,
+        name: previous.OutputName || (previous.ProcessName + ' ' + gradeName(nut.GradePath)).trim(),
+        fromLevel: levels.length - 1,
+        usdPerKg: cost,
+        ...share
+      });
+    }
+    for (const ingredient of last.Ingredients) {
+      if (!ingredient.IngredientID) continue;
+      const ratio = blend * pct(ingredient.RatioPct),
+        y = yieldOf(last, ingredient.LossPct),
+        total = ingredients.get(ingredient.IngredientID) ?? {ratio: 0, buffer: 0};
+      ingredients.set(ingredient.IngredientID, {
+        ratio: total.ratio + ratio,
+        buffer: total.buffer + (y > 0 ? ratio / y : ratio)
+      });
+    }
+  }
+  const combined: FinalProcessRow[] = [];
+  for (const [id, total] of ingredients) {
+    const index = ingredientIndex(id);
+    if (index < 0) continue;
+    combined.push({
+      kind: 'line',
+      index,
+      ratio: total.ratio,
+      buffer: total.buffer,
+      loss: total.buffer ? (1 - total.ratio / total.buffer) * 100 : 0
+    });
+  }
+  return [...nuts, ...combined];
+}

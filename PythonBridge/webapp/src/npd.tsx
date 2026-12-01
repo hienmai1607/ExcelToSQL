@@ -10,8 +10,8 @@ import {useSession} from './session';
 import {SharedMasterView} from './shared-master-view';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {call, date, text, type Session} from './api';
-import {IconButton} from './icons';
-import {Badge, Modal, Notification, Pager, InfoTip} from './ui';
+import {Icon, IconButton} from './icons';
+import {Badge, Modal, Notification, Pager, InfoTip, SaveHint} from './ui';
 import {AddMasterButton, canCreateMaster} from './add-master-button';
 import {InlineMasterCreate} from './inline-master-create';
 import {pageAccess, workspacePages} from './workspace-access';
@@ -102,6 +102,15 @@ function MasterButton({
   );
 }
 
+/** One sentence telling the viewer why a Recipe Sheet cannot be edited. */
+function readOnlyReason(row: NPDRow, viewOnly: boolean) {
+  const approval = String(row.ApprovalStatus ?? '');
+  if (approval === 'Approved')
+    return 'Approved — values are read-only. To change them, add a new Recipe Sheet version from its Recipe Request.';
+  if (approval === 'Pending') return 'Submitted for approval — read-only until the manager returns it.';
+  if (viewOnly) return 'View only — open the sheet from Recipe Sheets to edit it.';
+  return 'Read-only — only the sheet PIC can edit Draft or Returned sheets.';
+}
 export function NPDWorkspace({page, session}: {page: string; session: Session}) {
   const resource = page === 'recipe-requests' ? 'requests' : page === 'recipe-sheets' ? 'sheets' : page;
   const headerView = useRecipeView('header'),
@@ -1169,7 +1178,7 @@ function SheetEditor({
     [vendorIndex, setVendorIndex] = useState<number | null>(null),
     [master, setMaster] = useState<{kind: string; index: number; row?: NPDRow} | null>(null);
   const [details, setDetails] = useState<RecipeDetails | null>(null),
-    [recipeView, setRecipeView] = useState<'details' | 'full'>('full'),
+    [recipeView, setRecipeView] = useState<'details' | 'full' | 'final'>('full'),
     [detailMaster, setDetailMaster] = useState<{nut: number; level: number; ingredient: number; row?: NPDRow} | null>(
       null
     );
@@ -1365,7 +1374,12 @@ function SheetEditor({
   }
 
   return (
-    <Modal label={String(row?.SheetNumber || 'Recipe Sheet')} className="dialog npd-dialog npd-sheet" onClose={onClose}>
+    <Modal
+      label={String(row?.SheetNumber || 'Recipe Sheet')}
+      className={'dialog npd-dialog npd-sheet' + (row && !canWrite ? ' npd-sheet-readonly' : '')}
+      dirty={dirty}
+      onClose={onClose}
+    >
       <header>
         <h2>{text(row?.SheetNumber) || 'Recipe Sheet'}</h2>
         {row && (
@@ -1385,6 +1399,12 @@ function SheetEditor({
       </header>
       <div className="npd-body">
         <Notification value={error} error />
+        {row && !canWrite && (
+          <p className="npd-readonly-note" role="note">
+            <Icon name="lock" />
+            {readOnlyReason(row, readOnly)}
+          </p>
+        )}
         {row && (
           <>
             <div className="npd-metadata npd-sheet-metadata">
@@ -1458,6 +1478,11 @@ function SheetEditor({
               <button role="tab" aria-selected={recipeView === 'full'} onClick={() => setRecipeView('full')}>
                 Full view
               </button>
+              {details && (
+                <button role="tab" aria-selected={recipeView === 'final'} onClick={() => setRecipeView('final')}>
+                  Final Process
+                </button>
+              )}
             </div>
             {recipeView === 'details' ? (
               details ? (
@@ -1488,6 +1513,7 @@ function SheetEditor({
             ) : (
               <RecipeIngredientTable
                 derived={!!details}
+                finalProcess={recipeView === 'final' ? details : null}
                 exchangeRate={exchangeRate}
                 estimatedMT={recipeMT(row, lines)}
                 lines={lines}
@@ -1611,6 +1637,7 @@ function SheetEditor({
                 </span>
               )}
               {/* Save stores edits only: enabled once something changed (a manager's Save changes keeps the sheet Pending). */}
+              <SaveHint reason={busy || dirty ? '' : 'No changes yet.'} />
               <button
                 className="primary"
                 disabled={busy || !dirty}

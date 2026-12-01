@@ -54,3 +54,7 @@ public or otherwise untrusted network.
   therefore remains a release-owner step.
 - Distribute read-only versioned workbook templates from one controlled
   location; users should save working copies, not modify the published master.
+
+## Request hardening
+
+Access caching, the cross-site write guard, security headers and the local-only rule for `local_windows`/`development_header` are described in [Security hardening](security-hardening.md).

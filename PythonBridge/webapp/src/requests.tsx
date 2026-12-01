@@ -13,7 +13,7 @@ import {itemTabs, itemTabColumns, type ItemTab} from './opportunity-view';
 import {timestamp} from './datetime';
 import {useEffect, useRef, useState} from 'react';
 import {api, date, text, type Page, type Row} from './api';
-import {Badge, ErrorNote, Pager, Notification, InfoTip} from './ui';
+import {Badge, ErrorNote, Pager, Notification, InfoTip, EmptyState} from './ui';
 import {IconButton} from './icons';
 import {useOpportunityView, OpportunityViewTools, ViewHeading, activeFilters, requestFilters} from './opportunity-view';
 const empty: Page = {rows: [], page: 1, total: 0};
@@ -169,6 +169,12 @@ export function Requests({canAssign, user}: {canAssign: boolean; user: string}) 
     });
     setEditing(selected);
   }
+  const filtered = Object.values(filters).some(v => String(v ?? '').trim() !== '');
+  const clearFilters = () => {
+    headerView.setView(v => ({...v, values: {}}));
+    setFilters({search: '', status: '', created_by: '', assigned_to: ''});
+    setPage(1);
+  };
   return (
     <div className="customers-page opportunity-page">
       <div className="customer-heading">
@@ -241,20 +247,12 @@ export function Requests({canAssign, user}: {canAssign: boolean; user: string}) 
           <button className="primary" disabled={loading}>
             Search
           </button>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => {
-              headerView.setView(v => ({...v, values: {}}));
-              setFilters({search: '', status: '', created_by: '', assigned_to: ''});
-              setPage(1);
-            }}
-          >
+          <button type="button" disabled={loading} onClick={clearFilters}>
             Clear
           </button>
         </form>
       )}
-      <section className="panel">
+      <section className="panel" aria-busy={loading}>
         <div className="table-wrap">
           <ResizableTable
             pinFirstColumn
@@ -337,10 +335,17 @@ export function Requests({canAssign, user}: {canAssign: boolean; user: string}) 
             </tbody>
           </ResizableTable>
         </div>
-        {loading ? (
+        {loading && !data.rows.length ? (
           <div className="empty">Loading requests…</div>
         ) : (
-          !data.rows.length && <div className="empty">No packaging requests match these filters.</div>
+          !loading &&
+          !data.rows.length && (
+            <EmptyState
+              title="No packaging requests match these filters."
+              hint={filtered ? 'Change or clear the filters to see more.' : undefined}
+              onClear={filtered ? clearFilters : undefined}
+            />
+          )
         )}
         <Pager
           page={page}
