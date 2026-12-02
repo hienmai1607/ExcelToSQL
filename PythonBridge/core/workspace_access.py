@@ -3,7 +3,7 @@ from fastapi import HTTPException
 LEVELS = {"none": 0, "display": 1, "edit": 2}
 PAGES = {
  "grade-densities":"Grade Density Master","opportunities":"Opportunities","customers":"Customers","products":"Products",
- "requests":"Packaging Requests","materials":"Packaging Material","prices":"Packaging Pricing",
+ "requests":"Packaging Requests","packaging-configs":"Packaging Configs","materials":"Packaging Material","prices":"Packaging Pricing",
  "packaging-types":"Packaging Types","packaging-dimensions":"Packaging Dimensions","pallets":"Pallet Master","containers":"Container Type Master",
  "raw-materials":"Raw Material","raw-prices":"Raw Pricing","raw-grades":"Raw Grade Master",
  "categories":"Category Master","loss-processes":"Process Types","loss-defaults":"Loss Process Master","ports":"Ports of Entry",
@@ -14,11 +14,11 @@ SCOPES = {"Admin","Customer","Product","Opportunity","Packaging","PackagingManag
 DEFAULTS = {
  "Customer":{"customers":"edit","ports":"display"},
  "Product":{"products":"edit","categories":"display","loss-processes":"display","loss-defaults":"display"},
- "Opportunity":{"opportunities":"edit","requests":"display","recipe-requests":"display","recipe-sheets":"display","ports":"display","loss-processes":"display","loss-defaults":"display"},
+ "Opportunity":{"opportunities":"edit","requests":"display","packaging-configs":"display","recipe-requests":"display","recipe-sheets":"display","ports":"display","loss-processes":"display","loss-defaults":"display"},
  "NPD":{**{k:"edit" for k in ("ingredients","ingredient-prices","recipe-sheets")},"recipe-requests":"display","vendors":"display","uoms":"display"},
  "NPDManager":{**{k:"edit" for k in ("ingredients","ingredient-prices","recipe-sheets","recipe-requests")},"vendors":"display","uoms":"display"},
- "Packaging":{k:"edit" for k in ("grade-densities","requests","materials","prices","packaging-types","packaging-dimensions","pallets","containers","vendors","conversions")},
- "PackagingManager":{**{k:"display" for k in ("grade-densities","materials","prices","packaging-types","packaging-dimensions","pallets","containers","vendors","conversions")},"requests":"edit"},
+ "Packaging":{**{k:"edit" for k in ("grade-densities","requests","materials","prices","packaging-types","packaging-dimensions","pallets","containers","vendors","conversions")},"packaging-configs":"display"},
+ "PackagingManager":{**{k:"display" for k in ("packaging-configs","grade-densities","materials","prices","packaging-types","packaging-dimensions","pallets","containers","vendors","conversions")},"requests":"edit"},
  "RawMaterial":{k:"edit" for k in ("raw-materials","raw-prices","raw-grades","conversions")}}
 def merge_permissions(direct_scopes, role_permissions):
  result={key:"none" for key in PAGES}
@@ -31,6 +31,7 @@ def permission_scopes(permissions):
  result=set()
  for page,level in permissions.items():
   if level=="none":continue
+  if page=="packaging-configs":continue # read-only records; grants no workflow scope
   if page=="opportunities":result.add("Opportunity")
   elif page in ("customers","ports"):result.add("Customer")
   elif page in ("products","categories"):result.add("Product")
@@ -89,7 +90,8 @@ def route_pages(path):
  "recipe-components":"loss-processes",
  "raw-materials":"raw-materials","raw-prices":"raw-prices","raw-grades":"raw-grades","unit-conversions":"conversions",
  "pallets":"pallets","packaging-types":"packaging-types","packaging-dimensions":"packaging-dimensions",
- "categories":"categories","loss-defaults":"loss-defaults","loss-processes":"loss-processes","ports":"ports"}
+ "categories":"categories","loss-defaults":"loss-defaults","loss-processes":"loss-processes","ports":"ports",
+ "packaging-configs":"packaging-configs"}
  if resource in simple:return (simple[resource],)
  if resource=="raw" and len(parts)>2:return ({"material":"raw-materials","price":"raw-prices","grade":"raw-grades"}.get(parts[2],""),)
  if resource=="packaging":

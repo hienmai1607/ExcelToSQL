@@ -119,15 +119,15 @@ test('notification wraps a long response warning from a nowrap table cell withou
 test('Submit and Cancel appear only after the PIC assignment is saved', async ({page}) => {
   const state = await setup(page, false),
     table = page.getByRole('table', {name: 'Packaging request items'});
-  for (const name of ['Submit 21', 'Cancel request item 21'])
+  for (const name of ['Submit 21', 'More actions for item 21'])
     await expect(table.getByRole('button', {name, exact: true})).toHaveCount(0);
   await table.getByLabel('PIC for item 21', {exact: true}).selectOption('1');
-  for (const name of ['Submit 21', 'Cancel request item 21'])
+  for (const name of ['Submit 21', 'More actions for item 21'])
     await expect(table.getByRole('button', {name, exact: true})).toHaveCount(0);
   expect(state.writes).toHaveLength(0);
   await table.getByRole('button', {name: 'Assign PIC for item 21', exact: true}).click();
   await expect.poll(() => state.writes.length).toBe(1);
-  for (const name of ['Submit 21', 'Cancel request item 21'])
+  for (const name of ['Submit 21', 'More actions for item 21'])
     await expect(table.getByRole('button', {name, exact: true})).toBeVisible();
 });
 
@@ -169,7 +169,7 @@ test('failed PIC assignment never reveals Submit or Cancel', async ({page}) => {
   await table.getByRole('button', {name: 'Assign PIC for item 21', exact: true}).click();
   const alert = page.getByRole('alert');
   await expect(alert).toContainText('Item changed.');
-  for (const name of ['Submit 21', 'Cancel request item 21'])
+  for (const name of ['Submit 21', 'More actions for item 21'])
     await expect(table.getByRole('button', {name, exact: true})).toHaveCount(0);
   await alert.getByRole('button', {name: 'Dismiss notification'}).click();
   await expect(alert).toHaveCount(0);

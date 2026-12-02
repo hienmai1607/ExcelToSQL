@@ -87,6 +87,17 @@ class Headers(unittest.TestCase):
         with patch.dict(os.environ, {"SECURITY_HSTS": "1"}):
             self.assertIn("strict-transport-security", self.headers("/workbench/", "text/html"))
 
+    def test_built_assets_are_cached_and_the_page_is_rechecked(self):
+        # Hashed build files never change under the same name; the page always checks for a new release.
+        for path, kind in [("/workbench/assets/index-Ab12.js", "text/javascript; charset=utf-8"),
+                           ("/workbench/assets/style-Cd34.css", "text/css; charset=utf-8"),
+                           ("/workbench/assets/ofi-logo-Ef56.png", "image/png")]:
+            self.assertEqual(self.headers(path, kind)["cache-control"], "public, max-age=31536000, immutable")
+        self.assertEqual(self.headers("/workbench/", "text/html; charset=utf-8")["cache-control"], "no-cache")
+        self.assertEqual(self.headers("/workbench/opportunities/OPP-1", "text/html")["cache-control"], "no-cache")
+        # A missing asset answers 404 JSON: never cached for a year.
+        self.assertNotIn("cache-control", self.headers("/workbench/assets/old-Zz99.js", "application/json"))
+
     def test_swagger_docs_are_not_given_the_workbench_policy(self):
         self.assertNotIn("content-security-policy", self.headers("/docs", "text/html"))
 

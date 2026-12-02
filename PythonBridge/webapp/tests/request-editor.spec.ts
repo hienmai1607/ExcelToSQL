@@ -145,7 +145,14 @@ test('header editor saves multiple responses; Item View owns review controls', a
   await page.getByRole('button', {name: 'View request', exact: true}).click();
   const table = page.getByRole('table', {name: 'Packaging request items'});
   await expect(table.getByRole('combobox')).toHaveCount(2);
-  await expect(table.getByRole('button', {name: 'Cancel request item 1', exact: true})).toBeVisible();
+  // Cancel sits in the row's ⋯ menu, never as an icon beside Submit.
+  await expect(table.getByRole('button', {name: 'Cancel request item 1', exact: true})).toHaveCount(0);
+  await table.getByRole('button', {name: 'More actions for item 1', exact: true}).click();
+  await expect(page.getByRole('menuitem', {name: 'Cancel request item 1', exact: true})).toBeVisible();
+  // The menu opens over the table, fully on screen, not clipped by the table's scroll area.
+  await expect(page.getByRole('menu', {name: 'More actions for item 1'})).toBeInViewport({ratio: 1});
+  await page.screenshot({path: test.info().outputPath('list-cancel-menu.png')});
+  await page.keyboard.press('Escape');
   await page.getByRole('button', {name: 'Edit request PCR-1'}).click();
   const editor = page.getByRole('dialog', {name: 'Edit Packaging request'});
   for (const id of [1, 2])

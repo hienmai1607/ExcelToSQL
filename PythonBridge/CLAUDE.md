@@ -73,7 +73,7 @@ Apply SQL with `sqlcmd -S DESKTOP-5BGMJSC -E -C -d test -b -i <file>`. SQL contr
 
 ## Change conventions
 
-- **SQL migrations** are numbered sequentially in `sql/` (latest: `164_*`). They must be rerunnable (guarded `IF COL_LENGTH…`/`OBJECT_ID` checks, `SET XACT_ABORT ON`) and start by checking that their prerequisite migration has been applied.
+- **SQL migrations** are numbered sequentially in `sql/` (latest: `166_*`). They must be rerunnable (guarded `IF COL_LENGTH…`/`OBJECT_ID` checks, `SET XACT_ABORT ON`) and start by checking that their prerequisite migration has been applied.
 - **VM releases** bundle migration ranges into `sql/deploy/upgrade_<from>_to_<to>_vm.sql`, built by `scripts/Build-VMUpgrade*.ps1`, with a matching `docs/vm-upgrade-*.md`. Ship API and `webapp/dist` from the same commit. VM deployment is done by the user, not as part of a change.
 - **Each feature gets a doc in `docs/`** covering behaviour, the migration (or "no SQL migration required"), deployment steps and verification commands. Link it from the related doc or the README.
 - **Restart and refresh.** After API changes, restart uvicorn (the running process doesn't reload). After UI changes, run `npm.cmd run build`; users then hard-refresh.

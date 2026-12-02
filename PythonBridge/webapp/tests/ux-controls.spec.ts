@@ -7,7 +7,7 @@ const products = Array.from({length: 12}, (_, i) => ({
   ProductName: ['Roasted almonds', 'Cashew mix', 'Salted pistachios', 'Macadamia halves'][i % 4] + ' ' + (i + 1),
   CustomerID: 1
 }));
-async function setup(page: Page) {
+async function setup(page: Page, beforeSignIn?: () => Promise<void>) {
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url()),
       path = url.pathname;
@@ -31,6 +31,7 @@ async function setup(page: Page) {
       return route.fulfill({json: {settings: {dark: false, nav_hidden: false}, version: 0}});
     return route.fulfill({json: {rows: [], total: 0, page: 1}});
   });
+  await beforeSignIn?.();
   await page.goto('./');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
 }
@@ -180,4 +181,22 @@ test('the open-views trail uses readable page names', async ({page}) => {
     .getByRole('navigation', {name: 'Open views', exact: true});
   await expect(trail.getByRole('listitem')).toHaveText(['Opportunities List', 'Add new Opportunity']);
   expect(await trail.evaluate(t => getComputedStyle(t).boxShadow)).toBe('none');
+});
+
+test('a filter typed before the saved layout arrives is kept', async ({page}) => {
+  // The saved profile answers late; the list is already usable and the user starts typing.
+  let release: () => void = () => {};
+  const late = new Promise<void>(resolve => (release = resolve));
+  // Registered after the catch-all so it answers the profile request first.
+  await setup(page, () =>
+    page.route('**/api/workbench/preferences', async route => {
+      if (route.request().method() === 'GET') await late;
+      return route.fulfill({json: {settings: {dark: false, nav_hidden: false}, version: 0}});
+    })
+  );
+  const number = page.getByLabel('Opportunity number', {exact: true});
+  await number.fill('OPP-2026');
+  release();
+  await expect(page.getByLabel('Colour theme', {exact: true})).toBeEnabled();
+  await expect(number).toHaveValue('OPP-2026');
 });

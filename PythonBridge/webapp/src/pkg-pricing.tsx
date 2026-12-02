@@ -4,7 +4,8 @@ import {InlineMasterCreate} from './inline-master-create';
 import {useSession} from './session';
 import {useEffect, useState} from 'react';
 import {call, date, type Row} from './api';
-import {Modal, ErrorNote, InfoTip, Notification} from './ui';
+import {Modal, ErrorNote, InfoTip, Notification, Badge} from './ui';
+import {timestamp} from './datetime';
 import {IconButton} from './icons';
 import './pkg-pricing.css';
 import {decimalDisplay} from './number-format';
@@ -949,7 +950,6 @@ function PricingSnapshotContext({header}: {header: Row}) {
         Grade version: {String(context.ProductGradeVersion?.Version ?? header.ProductGradeVersionID ?? 'Not captured')}{' '}
         · Mix version: {String(context.ProductMixVersion?.Version ?? header.ProductMixVersionID ?? 'Not captured')}
       </p>
-      {context.Product?.RowVersion && <p>Product row version: {String(context.Product.RowVersion)}</p>}
       {header.SourcePricingMasterID && <p>Reference pricing #{String(header.SourcePricingMasterID)}</p>}
       {!header.ContextSnapshotJSON && (
         <p className="muted">This older snapshot has no captured product-version context.</p>
@@ -958,47 +958,177 @@ function PricingSnapshotContext({header}: {header: Row}) {
   );
 }
 
-function StoredDimensions({value}: {value: unknown}) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const dimension = value as Row;
-  return (
-    <p>
-      Dimension definition #{String(dimension.ID)}:{' '}
-      {['D1', 'D2', 'D3']
-        .filter(k => dimension[k + 'Name'])
-        .map(k => String(dimension[k + 'Name']) + ' (' + String(dimension[k + 'Unit']) + ')')
-        .join(' / ')}{' '}
-      · Formula:{' '}
-      {String(
-        dimension.ConvertFromParentFormula ??
-          dimension.ConvertFromSupplierFormula ??
-          dimension.SquareMeterFormula ??
-          'None'
-      )}
-    </p>
-  );
+type Dimension = Row & {D1Name?: string; D2Name?: string; D3Name?: string};
+const asObject = (value: unknown): Row | null => {
+  if (!value) return null;
+  if (typeof value === 'string') {
+    try {
+      return JSON.parse(value) as Row;
+    } catch {
+      return null;
+    }
+  }
+  return typeof value === 'object' && !Array.isArray(value) ? (value as Row) : null;
+};
+
+/** "Length 240 mm × Width 150 mm": named measurements of a stored dimension definition. */
+function measurementText(dimension: unknown, measurements: unknown) {
+  const d = asObject(dimension) as Dimension | null,
+    m = asObject(measurements);
+  if (!m) return null;
+  const parts = ['D1', 'D2', 'D3']
+    .filter(k => m[k] != null && m[k] !== '')
+    .map(k => {
+      const name = d?.[k + 'Name'],
+        unit = d?.[k + 'Unit'];
+      return (name ? String(name) + ' ' : '') + fmt(m[k]) + (unit ? ' ' + String(unit) : '');
+    });
+  return parts.length ? parts.join(' × ') : null;
 }
 
-function StoredParentPricing({value}: {value: unknown}) {
-  let snapshot: Record<string, unknown> = {};
-  try {
-    snapshot = typeof value === 'string' ? JSON.parse(value) : (value as Record<string, unknown>) || {};
-  } catch {}
-  const dimension = snapshot.ParentDimension as Row | undefined,
-    measurements = snapshot.ParentMeasurements as Row | undefined;
-  if (!dimension || !measurements) return null;
+function dimensionFormula(dimension: unknown) {
+  const d = asObject(dimension);
+  if (!d) return null;
+  const formula = d.ConvertFromParentFormula ?? d.ConvertFromSupplierFormula ?? d.SquareMeterFormula;
+  return formula ? String(formula) : null;
+}
+
+function exchangeText(c: Row) {
+  if (String(c.CurrencyCode) === 'USD') return 'USD';
+  return c.ExchangeRateToUSD == null
+    ? 'Not needed'
+    : fmt(c.ExchangeRateToUSD) + ' ' + String(c.CurrencyCode) + ' / USD';
+}
+
+function PricingSnapshotCard({snapshot}: {snapshot: {header: Row; components: Row[]}}) {
+  const h = snapshot.header,
+    stored = asObject(h.SnapshotJSON) ?? {},
+    parent = measurementText(stored.ParentDimension, stored.ParentMeasurements),
+    formula = dimensionFormula(stored.ParentDimension);
   return (
-    <section aria-label="Saved parent dimensions">
-      <h4>Saved parent dimensions</h4>
-      <StoredDimensions value={dimension} />
-      <p>
-        {['D1', 'D2', 'D3']
-          .filter(k => dimension[k + 'Name'])
-          .map(
-            k => String(dimension[k + 'Name']) + ': ' + fmt(measurements[k]) + ' ' + String(dimension[k + 'Unit'] ?? '')
-          )
-          .join(' · ')}
-      </p>
+    <section
+      className="panel pricing-snapshot"
+      aria-label={String(h.PackagingOrder) + ' pricing ' + (h.IsCurrent ? 'current' : 'superseded')}
+    >
+      <header className="pricing-snapshot-head">
+        <span className="pricing-snapshot-layer">{String(h.PackagingOrder)}</span>
+        <h3>{String(h.PackagingTypeName ?? '')}</h3>
+        <Badge value={h.IsCurrent ? 'Current' : 'Superseded'} />
+        <span className="pricing-snapshot-saved">
+          Saved by {String(h.CreatedByName ?? '—')} · {timestamp(h.CreatedAt) ?? '—'}
+        </span>
+      </header>
+      <dl className="pricing-snapshot-facts">
+        <div>
+          <dt>Unit price</dt>
+          <dd>
+            {fmt(h.UnitPrice)} {String(h.CurrencyCode ?? '')}
+          </dd>
+        </div>
+        <div>
+          <dt>MOQ</dt>
+          <dd>{fmt(h.FinalMOQ)}</dd>
+        </div>
+        {parent && (
+          <div>
+            <dt>Parent dimensions</dt>
+            <dd>{parent}</dd>
+          </div>
+        )}
+        {formula && (
+          <div>
+            <dt>Area formula</dt>
+            <dd className="mono">{formula}</dd>
+          </div>
+        )}
+      </dl>
+      <table className="pricing-snapshot-table" aria-label={String(h.PackagingOrder) + ' materials'}>
+        <thead>
+          <tr>
+            <th>Material</th>
+            <th>Vendor</th>
+            <th>Quantity / pkg unit</th>
+            <th>Area (m²)</th>
+            <th>Product MOQ</th>
+            <th>Unit price</th>
+          </tr>
+        </thead>
+        <tbody>
+          {snapshot.components.map((c, index) => (
+            <tr key={index}>
+              <td>
+                <span className="pricing-material">
+                  <strong>{String(c.MaterialCode)}</strong>
+                  <span>{String(c.MaterialName ?? '')}</span>
+                </span>
+              </td>
+              <td>{String(c.VendorName ?? 'No vendor')}</td>
+              <td>{fmt(c.Quantity)}</td>
+              <td>{c.CalculationBasis === 'Count' ? '—' : fmt(c.Area)}</td>
+              <td>{fmt(c.ProductMOQ)}</td>
+              <td>
+                {fmt(c.ProductUnitPrice)} {String(c.CurrencyCode ?? '')}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <details className="pricing-snapshot-sources">
+        <summary>Price sources and conversions</summary>
+        <table aria-label={String(h.PackagingOrder) + ' price sources'}>
+          <thead>
+            <tr>
+              <th>Material</th>
+              <th>Vendor price</th>
+              <th>Quantity tier</th>
+              <th>Valid</th>
+              <th>Conversion</th>
+              <th>Exchange rate</th>
+              <th>Measurements</th>
+            </tr>
+          </thead>
+          <tbody>
+            {snapshot.components.map((c, index) => {
+              const conversion = asObject(c.Conversion),
+                measured = measurementText(c.Dimension, c.Measurements),
+                supplier = conversion ? measurementText(conversion.Dimension, conversion.Measurements) : null,
+                componentFormula = dimensionFormula(c.Dimension);
+              return (
+                <tr key={index}>
+                  <td>{String(c.MaterialName ?? c.MaterialCode)}</td>
+                  <td>
+                    {fmt(c.UnitPrice)} {String(c.CurrencyCode ?? '')} / {String(c.PriceUoM ?? '—')}
+                  </td>
+                  <td>
+                    {c.VendorMOQ == null
+                      ? '—'
+                      : 'From ' + fmt(c.VendorMOQ) + (c.QuantityTo == null ? ' and above' : ' to ' + fmt(c.QuantityTo))}
+                  </td>
+                  <td>
+                    {c.EffectiveFrom
+                      ? date(c.EffectiveFrom) + (c.EffectiveTo ? ' – ' + date(c.EffectiveTo) : ' onwards')
+                      : 'Not captured'}
+                  </td>
+                  <td>
+                    Factor {fmt(c.Factor)} · uses {fmt(c.Consumption)} {String(c.PriceUoM ?? '')}
+                  </td>
+                  <td>{exchangeText(c)}</td>
+                  <td>
+                    {measured ?? '—'}
+                    {componentFormula && <small className="mono">{componentFormula}</small>}
+                    {supplier && (
+                      <small>
+                        Supplier (one {String(c.PriceUoM ?? 'unit')}): {supplier}
+                      </small>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </details>
+      <PricingSnapshotContext header={h} />
     </section>
   );
 }
@@ -1019,91 +1149,42 @@ export function PricingHistory({itemID, order, onClose}: {itemID: number; order?
       active = false;
     };
   }, [itemID, order]);
+  const current = (data ?? []).filter(s => s.header.IsCurrent),
+    earlier = (data ?? []).filter(s => !s.header.IsCurrent);
   return (
-    <Modal label="Saved packaging pricing" className="dialog pkg-pricing-dialog" onClose={onClose}>
+    <Modal
+      label="Saved packaging pricing"
+      className="dialog pkg-pricing-dialog pricing-history-dialog"
+      onClose={onClose}
+    >
       <header className="customer-editor-heading">
         <h2>Saved packaging pricing</h2>
         <IconButton icon="close" label="Close saved pricing" onClick={onClose} />
       </header>
+      <p className="pricing-history-intro">
+        Read only. Saved calculations keep the prices and dimensions used at the time; master changes do not rewrite
+        them.
+      </p>
       <ErrorNote value={error} />
       {data === null && !error ? (
-        <p>Loading snapshots…</p>
+        <p role="status">Loading snapshots…</p>
       ) : data?.length === 0 ? (
-        <p>No saved calculations for this request item.</p>
+        <p className="empty">No saved calculations for this request item.</p>
       ) : (
-        data?.map(s => (
-          <section className="panel" key={String(s.header.ID)}>
-            <h3>
-              {String(s.header.PackagingOrder)} — {String(s.header.PackagingTypeName)} ·{' '}
-              {s.header.IsCurrent ? 'Current' : 'Superseded'}
-            </h3>
-            <p>
-              MOQ: {fmt(s.header.FinalMOQ)} · Unit price: {fmt(s.header.UnitPrice)} {String(s.header.CurrencyCode)} ·
-              Saved by {String(s.header.CreatedByName)} on {String(s.header.CreatedAt)}
-            </p>
-            <PricingSnapshotContext header={s.header} />
-            <StoredParentPricing value={s.header.SnapshotJSON} />
-            <div className="pricing-catalog">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Material</th>
-                    <th>Vendor</th>
-                    <th>Quantity / pkg unit</th>
-                    <th>Area (m²)</th>
-                    <th>Product MOQ</th>
-                    <th>Unit price</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {s.components.map((c, index) => (
-                    <tr key={index}>
-                      <td>
-                        {String(c.MaterialCode)} — {String(c.MaterialName)}
-                      </td>
-                      <td>{String(c.VendorName ?? 'No vendor')}</td>
-                      <td>{fmt(c.Quantity)}</td>
-                      <td>{c.CalculationBasis === 'Count' ? '—' : fmt(c.Area)}</td>
-                      <td>{fmt(c.ProductMOQ)}</td>
-                      <td>
-                        {fmt(c.ProductUnitPrice)} {String(c.CurrencyCode)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <details>
-              <summary>Stored dimensions, vendor prices and conversions</summary>
-              {s.components.map((c, index) => (
-                <section key={index}>
-                  <p>
-                    {String(c.MaterialName)}: vendor price {fmt(c.UnitPrice)} {String(c.CurrencyCode)} /{' '}
-                    {String(c.PriceUoM)}, vendor MOQ {fmt(c.VendorMOQ)}, quantity to (exclusive) {fmt(c.QuantityTo)}.
-                    Effective {String(c.EffectiveFrom ?? 'Not captured')} to {String(c.EffectiveTo ?? 'No end date')}.
-                  </p>
-                  <p>
-                    Conversion factor: {fmt(c.Factor)} · Price units consumed: {fmt(c.Consumption)} · Exchange rate:{' '}
-                    {fmt(c.ExchangeRateToUSD)} {String(c.CurrencyCode)} / USD
-                  </p>
-                  <StoredDimensions value={c.Dimension} />
-                  <p>Measurements: {JSON.stringify(c.Measurements)}</p>
-                  {c.Conversion && typeof c.Conversion === 'object' && (
-                    <>
-                      <StoredDimensions value={(c.Conversion as Row).Dimension} />
-                      <p>Supplier measurements (one Price UoM): {JSON.stringify((c.Conversion as Row).Measurements)}</p>
-                    </>
-                  )}
-                </section>
+        <>
+          {current.map(s => (
+            <PricingSnapshotCard key={String(s.header.ID)} snapshot={s} />
+          ))}
+          {earlier.length > 0 && (
+            <details className="pricing-history-earlier" open={!current.length}>
+              <summary>Earlier calculations ({earlier.length})</summary>
+              {earlier.map(s => (
+                <PricingSnapshotCard key={String(s.header.ID)} snapshot={s} />
               ))}
             </details>
-          </section>
-        ))
+          )}
+        </>
       )}
-      <p className="muted">
-        Read only. Up to 20 recent snapshots are shown, including superseded calculations. Master changes do not rewrite
-        stored values.
-      </p>
     </Modal>
   );
 }

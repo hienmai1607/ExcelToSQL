@@ -750,7 +750,7 @@ test('mix parent uses cumulative Tertiary and Quaternary types after a two-layer
   });
 });
 
-test('mix counts explain composition and Grades opens the saved Product structure', async ({page}) => {
+test('mix counts explain composition and Grades opens the saved Product structure', async ({page}, info) => {
   await setup(page, [{...parent, PackagingLayerCount: 2}, child]);
   await page.getByRole('button', {name: 'Edit Opportunity OPP-MIX', exact: true}).click();
   const form = page.getByRole('dialog', {name: 'Edit Opportunity', exact: true}),
@@ -768,8 +768,14 @@ test('mix counts explain composition and Grades opens the saved Product structur
   const structure = page.getByRole('dialog', {name: 'Product structure', exact: true});
   await expect(structure.getByRole('cell', {name: 'PRD-ALM · Almonds', exact: true})).toBeVisible();
   await expect(structure.getByRole('cell', {name: '1.25', exact: true})).toBeVisible();
+  await expect(structure.getByRole('list', {name: 'Mix Product = 1.25 × Almonds'})).toContainText('1.25 × Almonds');
+  await expect(structure.getByRole('rowheader', {name: 'Mix total', exact: true})).toBeVisible();
   await structure.getByRole('button', {name: 'Grade', exact: true}).click();
   await expect(structure.getByRole('region', {name: 'Child grades PRD-ALM'})).toBeVisible();
+  // A vertical wheel over a grade tree scrolls the dialog instead of being trapped by the tree.
+  for (const tree of await structure.locator('.grade-tree-scroll').all())
+    expect(await tree.evaluate(el => getComputedStyle(el).overscrollBehaviorY)).toBe('auto');
+  await page.screenshot({path: info.outputPath('product-structure-grades.png')});
   await expect(structure.getByRole('button', {name: 'Use grades'})).toHaveCount(0);
   await structure.getByRole('button', {name: 'Close product structure', exact: true}).click();
   await expect(form).toBeVisible();
@@ -1078,12 +1084,12 @@ test('copy between mix parent and child respects parent-only logistics and Produ
   await root.getByLabel('Tertiary Type', {exact: true}).selectOption('11');
   await entry.locator('.packaging-copy > button').click();
   await page
-    .getByRole('dialog', {name: 'Choose packaging source'})
-    .getByLabel('Copy packaging from item')
+    .getByRole('dialog', {name: 'Copy item information'})
+    .getByLabel('Copy information from item')
     .selectOption({label: 'Item 1 - PRD-MIX - Mixed nuts'});
   await page
-    .getByRole('dialog', {name: 'Choose packaging source'})
-    .getByRole('button', {name: 'Copy packaging', exact: true})
+    .getByRole('dialog', {name: 'Copy item information'})
+    .getByRole('button', {name: 'Copy Packaging requirements', exact: true})
     .click();
   await expect(entry.getByLabel('Primary Type', {exact: true})).toHaveValue('11');
   await expect(entry.getByLabel('Loading request', {exact: true})).toHaveCount(0);
@@ -1094,12 +1100,12 @@ test('copy between mix parent and child respects parent-only logistics and Produ
   await entry.getByLabel('Primary Type', {exact: true}).selectOption('12');
   await root.locator('.packaging-copy > button').click();
   await page
-    .getByRole('dialog', {name: 'Choose packaging source'})
-    .getByLabel('Copy packaging from item')
+    .getByRole('dialog', {name: 'Copy item information'})
+    .getByLabel('Copy information from item')
     .selectOption({label: 'Item 1.1 - PRD-ALM - Almonds'});
   await page
-    .getByRole('dialog', {name: 'Choose packaging source'})
-    .getByRole('button', {name: 'Copy packaging', exact: true})
+    .getByRole('dialog', {name: 'Copy item information'})
+    .getByRole('button', {name: 'Copy Packaging requirements', exact: true})
     .click();
   await expect(root.getByLabel('Tertiary Type', {exact: true})).toHaveValue('12');
   await expect(root.getByLabel('Container Type', {exact: true})).toHaveValue('20DC');

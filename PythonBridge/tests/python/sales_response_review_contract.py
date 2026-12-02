@@ -163,4 +163,96 @@ class SalesReview(unittest.TestCase):
         self.assertTrue(all(r['Stage']=='Approved' for r in sales.packaging_family(self.cur,root['ID'])))
 
 
+    # Packaging Configs (165-166): one config per product and configuration, reused when Sales accepts an
+    # identical response; each acceptance is a usage with its own prices.
+    def reaccept(self,change=False):
+        """A manager-approved Mix family not yet linked to a config, optionally with its configuration changed."""
+        if self.cur.execute("SELECT OBJECT_ID('dbo.PackagingConfigUsage','U')").fetchval() is None:self.skipTest('Apply migrations 165-166.')
+        root,rows=self.packaging()
+        self.cur.execute('DELETE dbo.PackagingConfigUsage WHERE RequestItemID=?',root['ID'])
+        if change:
+            # A new configuration: its own config row would reuse this request item, so free it.
+            self.cur.execute("""DELETE c FROM dbo.PackagingConfig c WHERE c.RequestItemID=? AND NOT EXISTS(SELECT 1 FROM dbo.PackagingConfigUsage u WHERE u.ConfigID=c.ID)
+                AND NOT EXISTS(SELECT 1 FROM dbo.PackagingConfig d WHERE d.DuplicateOfConfigID=c.ID)""",root['ID'])
+            if self.cur.execute('SELECT COUNT(*) FROM dbo.PackagingConfig WHERE RequestItemID=?',root['ID']).fetchval():self.skipTest('Fixture family owns a canonical config.')
+            self.cur.execute('UPDATE dbo.PackagingConfigurationRequestItem SET CartonsPerLayer=COALESCE(CartonsPerLayer,0)+97 WHERE ID=?',root['ID'])
+            rows=sales.packaging_family(self.cur,root['ID']);root=next(r for r in rows if r['ID']==root['ID'])
+        return root,rows,{r['ID']:r['RowVersion'] for r in rows}
+
+    def canonical(self,root):
+        import packaging_config_api as configs
+        from packaging_config_fingerprint import fingerprint
+        configs.ensure_fingerprints(self.admin.username,[root['ProductID']])
+        value=fingerprint(configs.family_snapshot(self.admin.username,root['ID'])['Items'])
+        return self.cur.execute('SELECT ConfigNumber FROM dbo.PackagingConfig WHERE ProductID=? AND Fingerprint=? AND DuplicateOfConfigID IS NULL',root['ProductID'],value).fetchval()
+
+    def test_unchanged_configuration_reuses_the_existing_config(self):
+        import packaging_config_api as configs
+        root,rows,versions=self.reaccept()
+        existing=self.canonical(root)
+        self.assertIsNotNone(existing,'The accepted family already has a config.')
+        before=self.cur.execute('SELECT COUNT(*) FROM dbo.PackagingConfig').fetchval()
+        result=self.decision('packaging',root,versions=versions)
+        self.assertEqual((result['PackagingConfig'],result['PackagingConfigReused']),(existing,True))
+        self.assertEqual(self.cur.execute('SELECT COUNT(*) FROM dbo.PackagingConfig').fetchval(),before,'No duplicate config.')
+        usage=self.cur.execute("""SELECT c.ConfigNumber,u.AcceptedBy,u.SnapshotJSON FROM dbo.PackagingConfigUsage u
+            JOIN dbo.PackagingConfig c ON c.ID=u.ConfigID WHERE u.RequestItemID=?""",root['ID']).fetchone()
+        self.assertEqual((usage.ConfigNumber,usage.AcceptedBy),(existing,self.admin.user_id))
+        self.assertEqual(sorted(i['ItemID'] for i in npd.obj(usage.SnapshotJSON)['Items']),sorted(versions),'The usage keeps this response, with its prices.')
+        listed=sales.review_list(self.source['OpportunityID'],self.admin)['packaging']
+        for row in listed:
+            if row['ID'] in versions:self.assertEqual(row['PackagingConfigNumber'],existing)
+        detail=configs.config_read(existing,self.admin)
+        self.assertGreaterEqual(detail['config']['UsageCount'],2)
+        self.assertEqual(len(detail['usages']),detail['config']['UsageCount'])
+
+    def test_changed_configuration_creates_a_new_config(self):
+        import packaging_config_api as configs
+        root,rows,versions=self.reaccept(change=True)
+        self.assertIsNone(self.canonical(root),'The changed configuration matches no config.')
+        result=self.decision('packaging',root,versions=versions)
+        number=result['PackagingConfig']
+        self.assertRegex(number,r'^PKC-\d{10}$');self.assertFalse(result['PackagingConfigReused'])
+        config=self.cur.execute('SELECT RequestItemID,ConfigType,ChildCount,SnapshotOrigin,AcceptedBy,SnapshotJSON,Fingerprint FROM dbo.PackagingConfig WHERE ConfigNumber=?',number).fetchone()
+        self.assertEqual((config.RequestItemID,config.ConfigType,config.ChildCount,config.SnapshotOrigin,config.AcceptedBy),(root['ID'],'Mix',len(rows)-1,'Acceptance',self.admin.user_id))
+        self.assertRegex(config.Fingerprint,r'^[0-9a-f]{64}$')
+        snapshot=npd.obj(config.SnapshotJSON)
+        self.assertEqual(snapshot['Items'][0]['ItemID'],root['ID'],'The parent comes first.')
+        self.assertEqual(sorted(i['ItemID'] for i in snapshot['Items']),sorted(r['ID'] for r in rows))
+        self.assertTrue(all(i['ItemStage']=='Approved' for i in snapshot['Items']))
+        self.assertNotIn('Request',snapshot,'A config keeps the configuration, not the request header.')
+        detail=configs.config_read(number,self.admin)
+        self.assertEqual((detail['config']['Status'],detail['config']['UsageCount'],len(detail['items'])),('Active',1,len(rows)))
+        for key in ('OpportunityNumber','CustomerName','RequestNotes','ResponseDue'):self.assertNotIn(key,detail['config'])
+        self.assertTrue(detail['config']['RequestNumber'].startswith('PCR-'),'Only the source request number, for traceability.')
+        match=configs.config_match(root['RequestID'],self.admin)['items']
+        self.assertIn({'ItemID':root['ID'],'Status':'Linked','ConfigNumber':number},match)
+
+    def test_match_reports_reuse_before_sales_accepts(self):
+        import packaging_config_api as configs
+        root,rows,versions=self.reaccept()
+        existing=self.canonical(root)
+        match=next(m for m in configs.config_match(root['RequestID'],self.admin)['items'] if m['ItemID']==root['ID'])
+        self.assertEqual((match['Status'],match['ConfigNumber']),('Matches',existing))
+
+    def test_packaging_return_creates_no_config_usage(self):
+        root,rows,versions=self.reaccept()
+        result=self.decision('packaging',root,'Return',comment='Check outer carton.',versions=versions)
+        self.assertNotIn('PackagingConfig',result)
+        self.assertEqual(self.cur.execute('SELECT COUNT(*) FROM dbo.PackagingConfigUsage WHERE RequestItemID=?',root['ID']).fetchval(),0)
+
+    def test_config_capture_refuses_a_response_that_is_not_accepted(self):
+        root,rows,versions=self.reaccept()
+        with self.assertRaises(Exception) as caught:
+            self.cur.execute('EXEC dbo.usp_PackagingConfig_Capture ?,?,?,?',root['ID'],self.admin.user_id,'{}','a'*64)
+        self.assertIn('Only an accepted packaging response',str(caught.exception))
+        child=next(r for r in rows if r['ID']!=root['ID'])
+        self.cur.execute("UPDATE dbo.PackagingConfigurationRequestItem SET Stage='Approved',IsOpen=0 WHERE ID=?",child['ID'])
+        with self.assertRaises(Exception) as caught:
+            self.cur.execute('EXEC dbo.usp_PackagingConfig_Capture ?,?,?,?',child['ID'],self.admin.user_id,'{}','a'*64)
+        self.assertIn('belongs to the Mix parent',str(caught.exception))
+        with self.assertRaises(Exception) as caught:
+            self.cur.execute('EXEC dbo.usp_PackagingConfig_Capture ?,?,?,?',root['ID'],self.admin.user_id,'{}','not-a-fingerprint')
+        self.assertIn('fingerprint',str(caught.exception))
+
 if __name__=='__main__':unittest.main()

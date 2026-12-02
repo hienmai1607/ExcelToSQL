@@ -50,20 +50,82 @@ def references(item_id:int, search:str=Query("",max_length=200), ctx:AccessConte
     require(ctx,"Packaging","PackagingManager")
     with api_cursor() as cur:
         authorize(cur,ctx.username,item_id)
+        from packaging_config_api import ready as configs_ready, numbers_by_item
+        has_configs=configs_ready(cur,False)
+        # Responses accepted into a Packaging Config (165-166) are found by its PKC number too, and listed first.
+        config_match=""" OR EXISTS(SELECT 1 FROM dbo.PackagingConfigUsage pu JOIN dbo.PackagingConfig pc ON pc.ID=pu.ConfigID JOIN dbo.OpportunityItem co ON co.ID=i.OpportunityItemID
+             WHERE pu.RequestID=i.RequestID AND (pu.RequestItemID=i.ID OR pu.OpportunityItemID=co.ParentItemID) AND pc.ConfigNumber LIKE ?)""" if has_configs else ""
+        config_first="""CASE WHEN EXISTS(SELECT 1 FROM dbo.PackagingConfigUsage pu JOIN dbo.PackagingConfig pc ON pc.ID=pu.ConfigID JOIN dbo.OpportunityItem co ON co.ID=i.OpportunityItemID
+             WHERE pu.RequestID=i.RequestID AND (pu.RequestItemID=i.ID OR pu.OpportunityItemID=co.ParentItemID)) THEN 0 ELSE 1 END,""" if has_configs else ""
         rows=select(cur,"""SELECT TOP(200) i.ID,h.RequestNumber,h.OpportunityNumber,i.ProductCode,i.ProductName,
             COALESCE(i.ResponseLayerCount,i.RequestedLayerCount,1) LayerCount,
             dbo.fn_RequestPackagingLayerStart(i.ID) LayerStart,
             i.ResponsePalletMaterialID,i.ResponsePalletSize
             FROM dbo.PackagingConfigurationRequestItem i JOIN dbo.PackagingConfigurationRequest h ON h.ID=i.RequestID
             WHERE i.ID<>? AND i.Stage<>'Canceled' AND
-             (h.RequestNumber LIKE ? OR h.OpportunityNumber LIKE ? OR i.ProductCode LIKE ? OR i.ProductName LIKE ?)
+             (h.RequestNumber LIKE ? OR h.OpportunityNumber LIKE ? OR i.ProductCode LIKE ? OR i.ProductName LIKE ?"""+config_match+""")
             AND (EXISTS(SELECT 1 FROM dbo.PkgPricingMaster p WHERE p.RequestItemID=i.ID AND p.IsCurrent=1)
              OR i.ReferenceSetupJSON IS NOT NULL OR i.ResponsePalletMaterialID IS NOT NULL)
-            ORDER BY i.ID DESC""",item_id,*["%"+search+"%"]*4)[0]
+            ORDER BY """+config_first+""" i.ID DESC""",item_id,*["%"+search+"%"]*(5 if has_configs else 4))[0]
+        numbers={}
+        if rows and has_configs:
+            numbers=numbers_by_item(cur,"EXISTS(SELECT 1 FROM OPENJSON(?) x WHERE CAST(x.value AS INT)=i.ID)",json.dumps([r["ID"] for r in rows]))
         for row in rows:
+            row["PackagingConfigNumber"]=numbers.get(row["ID"])
             row["sections"]=list(ORDERS[row["LayerStart"]-1:row["LayerStart"]-1+row["LayerCount"]])
             if row["ResponsePalletMaterialID"] is not None: row["sections"].append("Palletization")
         return {"rows":rows}
+
+
+@router.get("/{item_id}/config-suggestions")
+def config_suggestions(item_id:int, search:str=Query("",max_length=200), start:int=Query(1,ge=1,le=4),
+                       layers:int=Query(1,ge=1,le=4), ctx:AccessContext=Depends(get_access_context)):
+    """Packaging Configs this response can start from, best matches first. Each names the request item to
+    copy from for this target: the config's own item, or for a Mix child the config's child of the same
+    product. Duplicates (166) are left out; their canonical config is listed instead."""
+    require(ctx,"Packaging","PackagingManager")
+    from packaging_config_api import ready as configs_ready, ensure_fingerprints
+    with api_cursor() as cur:
+        authorize(cur,ctx.username,item_id)
+        if not configs_ready(cur,False):return {"rows":[]}
+        target=select(cur,"""SELECT i.ProductID,COALESCE(i.ApplicableNetWeightGrams,i.WeightGrams) WeightGrams,
+            CAST(CASE WHEN EXISTS(SELECT 1 FROM dbo.PackagingConfigurationRequestItem p WHERE p.RequestID=i.RequestID AND p.OpportunityItemID=oi.ParentItemID) THEN 1 ELSE 0 END AS BIT) IsChild
+            FROM dbo.PackagingConfigurationRequestItem i JOIN dbo.OpportunityItem oi ON oi.ID=i.OpportunityItemID WHERE i.ID=?""",item_id)[0]
+        if not target:raise HTTPException(404,"The packaging response was not found.")
+        target=target[0]
+    ensure_fingerprints(ctx.username,[target["ProductID"]])
+    like="%"+search.strip()+"%"
+    with api_cursor() as cur:
+        rows=select(cur,"""SELECT TOP(100) c.ID,c.ConfigNumber,c.ConfigType,c.ChildCount,c.ProductID ConfigProductID,c.ProductCode,c.ProductName,
+            source.ID SourceItemID,source.ProductID SourceProductID,source.ProductCode SourceProductCode,
+            COALESCE(source.ResponseLayerCount,source.RequestedLayerCount,1) LayerCount,dbo.fn_RequestPackagingLayerStart(source.ID) LayerStart,
+            source.FirstPMType,source.SecondPMType,source.ThirdPMType,source.FourthPMType,
+            source.UnitsPerCarton,source.UnitsPerTertiary,source.UnitsPerQuaternary,
+            source.LengthMM,source.WidthMM,source.HeightMM,source.ResponsePalletMaterialID,source.ResponsePalletSize PalletSize,
+            source.ResponsePalletStacking PalletStacking,source.CartonsPerLayer,source.LayersPerPallet,
+            COALESCE(source.ApplicableNetWeightGrams,source.WeightGrams) NetWeightGrams,usage.UsageCount,usage.LastUsedAt
+            FROM dbo.PackagingConfig c
+            OUTER APPLY(SELECT TOP(1) child.ID FROM dbo.PackagingConfigurationRequestItem child JOIN dbo.OpportunityItem co ON co.ID=child.OpportunityItemID
+              WHERE child.RequestID=c.RequestID AND co.ParentItemID=c.OpportunityItemID AND child.ProductID=? ORDER BY child.ID) mix_child
+            JOIN dbo.PackagingConfigurationRequestItem source ON source.ID=CASE WHEN ?=1 AND mix_child.ID IS NOT NULL THEN mix_child.ID ELSE c.RequestItemID END
+            OUTER APPLY(SELECT COUNT(*) UsageCount,MAX(u.AcceptedAt) LastUsedAt FROM dbo.PackagingConfigUsage u WHERE u.ConfigID=c.ID) usage
+            WHERE c.DuplicateOfConfigID IS NULL AND source.ID<>?
+              AND NOT (?=1 AND c.ConfigType='Mix' AND mix_child.ID IS NULL)
+              AND (c.ConfigNumber LIKE ? OR c.ProductCode LIKE ? OR c.ProductName LIKE ? OR source.ProductCode LIKE ? OR source.ProductName LIKE ?)
+            ORDER BY CASE WHEN source.ProductID=? THEN 0 ELSE 1 END,usage.LastUsedAt DESC,c.ID DESC""",
+            target["ProductID"],int(target["IsChild"]),item_id,int(target["IsChild"]),*[like]*5,target["ProductID"])[0]
+    weight=Decimal(str(target["WeightGrams"])) if target["WeightGrams"] is not None else None
+    for row in rows:
+        reasons=[]
+        if row["SourceProductID"]==target["ProductID"]:reasons.append("Same product")
+        if weight is not None and row["NetWeightGrams"] is not None and abs(Decimal(str(row["NetWeightGrams"]))-weight)<Decimal("0.5"):
+            reasons.append("Same net weight")
+        if row["LayerStart"]==start and row["LayerCount"]==layers:reasons.append("Same layers")
+        row["Reasons"]=reasons
+        row["sections"]=list(ORDERS[row["LayerStart"]-1:row["LayerStart"]-1+row["LayerCount"]])
+        if row["ResponsePalletMaterialID"] is not None and not target["IsChild"]:row["sections"].append("Palletization")
+    rows.sort(key=lambda r:-len(r["Reasons"]))
+    return {"rows":rows,"target":{"ProductID":target["ProductID"],"IsChild":bool(target["IsChild"])}}
 
 
 def copy_layer(cur,ctx,target,source,global_section,local_index,count):

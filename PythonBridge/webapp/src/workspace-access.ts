@@ -9,6 +9,7 @@ export const workspacePages: Record<string, string> = {
   customers: 'Customers',
   products: 'Products',
   requests: 'Packaging Requests',
+  'packaging-configs': 'Packaging Configs',
   materials: 'Packaging Material',
   prices: 'Packaging Pricing',
   'packaging-types': 'Packaging Types',

@@ -4,6 +4,7 @@ import {ErrorNote, InfoTip} from './ui';
 import {FloorLoadScene} from './floor-load-scene';
 import {parseContainerProfiles} from './container-loading';
 import {decimalDisplay} from './number-format';
+import {LoadKpis} from './load-kpis';
 import './pkg-pricing.css';
 
 type Dimensions = {length: number; width: number; height: number};
@@ -226,14 +227,16 @@ export function FloorLoadProposals({
               Net weight (kg)
               <input
                 readOnly
-                value={netKG == null ? '' : (decimalDisplay((manualValid ? number : maximum) * netKG, 3) ?? '')}
+                value={netKG == null ? '' : (decimalDisplay((manualValid ? number : maximum) * netKG, 1, true) ?? '')}
               />
             </label>
             <label>
               Gross weight (kg)
               <input
                 readOnly
-                value={decimalDisplay((manualValid ? number : maximum) * Number(proposal.Inputs.carton_kg), 3) ?? ''}
+                value={
+                  decimalDisplay((manualValid ? number : maximum) * Number(proposal.Inputs.carton_kg), 1, true) ?? ''
+                }
               />
             </label>
             {!manualValid && <p role="alert">Enter a whole count from 1 to {maximum}.</p>}
@@ -245,6 +248,17 @@ export function FloorLoadProposals({
       <div className="load-planner-preview">
         {proposal && !proposal.error ? (
           <>
+            <LoadKpis
+              cartons={manualValid ? number : maximum}
+              netKG={netKG == null ? null : (manualValid ? number : maximum) * netKG}
+              grossKG={(manualValid ? number : maximum) * Number(proposal.Inputs.carton_kg)}
+              payloadKG={proposal.Inputs.payload_kg == null ? null : Number(proposal.Inputs.payload_kg)}
+              volumePercent={
+                proposal.Result.cartons
+                  ? ((proposal.Result.volume_percent ?? 0) * (manualValid ? number : maximum)) / proposal.Result.cartons
+                  : null
+              }
+            />
             <FloorLoadScene
               positions={proposal.Result.container_layer}
               count={manualValid ? number : maximum}
@@ -257,7 +271,6 @@ export function FloorLoadProposals({
               }
               label={'3D floor arrangement ' + proposal.Code}
             />
-            <small>Best feasible upright arrangement found; overall 3D maximum is not guaranteed.</small>
           </>
         ) : (
           <p>
@@ -279,7 +292,10 @@ export function FloorLoadProposals({
               <th>
                 Dimensions (mm)<small>L × W × H</small>
               </th>
-              <th>Proposal</th>
+              <th>
+                Proposal
+                <InfoTip text="Tick each container to propose to the Opportunity. Viewing a container does not propose it." />
+              </th>
               <th>Cartons</th>
               <th>Net (kg)</th>
               <th>Gross (kg)</th>
@@ -337,10 +353,10 @@ export function FloorLoadProposals({
                   ) : (
                     <>
                       <td>{decimalDisplay(quantity, 0)}</td>
-                      <td>{netKG == null ? 'Unknown' : decimalDisplay(quantity * netKG, 3)}</td>
-                      <td>{decimalDisplay(quantity * Number(row.Inputs.carton_kg), 3)}</td>
-                      <td>{decimalDisplay(row.Inputs.payload_kg, 3) ?? '—'}</td>
-                      <td>{decimalDisplay((row.Result.volume_percent ?? 0) * factor, 1)}%</td>
+                      <td>{netKG == null ? 'Unknown' : decimalDisplay(quantity * netKG, 1, true)}</td>
+                      <td>{decimalDisplay(quantity * Number(row.Inputs.carton_kg), 1, true)}</td>
+                      <td>{decimalDisplay(row.Inputs.payload_kg, 0) ?? '—'}</td>
+                      <td>{decimalDisplay((row.Result.volume_percent ?? 0) * factor, 1, true)}%</td>
                     </>
                   )}
                 </tr>

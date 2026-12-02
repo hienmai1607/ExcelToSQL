@@ -193,18 +193,27 @@ test('notifications float above a scrolled native dialog and do not occupy form 
   await body.evaluate(el => {
     el.scrollTop = el.scrollHeight;
   });
-  await editor.getByRole('button', {name: 'Save item page size'}).click();
-  const toast = editor.getByRole('status');
+  // A failed profile save of items per page raises a notification while the dialog is scrolled.
+  await page.route('**/preferences', route =>
+    route.request().method() === 'POST'
+      ? route.fulfill({status: 409, json: {detail: 'Profile changed elsewhere.'}})
+      : route.fallback()
+  );
+  const size = editor.getByLabel('Rows per page', {exact: true});
+  await size.fill('7');
+  await size.press('Enter');
+  const toast = editor.getByRole('alert');
   await expect(toast).toBeInViewport();
-  await expect(toast).toContainText('page size saved');
+  await expect(toast).toContainText('could not be saved to your profile');
   expect(
     await toast.evaluate(el => ({fixed: getComputedStyle(el).position, open: el.matches(':popover-open')}))
   ).toEqual({fixed: 'fixed', open: true});
   expect((await toast.boundingBox())!.y).toBeLessThan(30);
   await toast.getByRole('button', {name: 'Dismiss notification'}).click();
   await expect(toast).toHaveCount(0);
-  await editor.getByRole('button', {name: 'Save item page size'}).click();
-  await expect(editor.getByRole('status')).toBeInViewport();
+  await size.fill('8');
+  await size.press('Enter');
+  await expect(editor.getByRole('alert')).toBeInViewport();
 });
 
 test('request layers share a row and packaging regions use lines rather than boxes', async ({page}, info) => {

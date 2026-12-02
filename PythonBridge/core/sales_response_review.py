@@ -7,6 +7,7 @@ from db import get_raw_cursor
 from npd_api import query, one, transaction, audit, sheet_row, publish
 from npd_recipes import obj
 from packaging_api import rv
+import packaging_config_api as configs
 
 router = APIRouter(prefix='/api/opportunity/response-reviews', tags=['Sales response review'])
 Kind = Literal['packaging', 'recipe']
@@ -63,6 +64,8 @@ def review_list(opportunity_id:int=Query(...,ge=1),ctx:AccessContext=Depends(get
             JOIN dbo.NPDRecipeSheet s ON s.RequestItemID=i.ID
             LEFT JOIN dbo.Users pic ON pic.ID=i.PICUserID LEFT JOIN dbo.Users reviewer ON reviewer.ID=s.ApprovedBy
             WHERE h.OpportunityID=? AND i.IsLinked=1 AND NOT EXISTS(SELECT 1 FROM dbo.NPDRecipeSheet newer WHERE newer.RequestItemID=i.ID AND newer.Revision>s.Revision)''',opportunity_id)
+        config_numbers=configs.numbers_by_item(cur,'h.OpportunityID=?',opportunity_id)
+        for row in packaging:row['PackagingConfigNumber']=config_numbers.get(row['ID'])
         for kind, rows in [('packaging',packaging),('recipe',recipe)]:
             for row in rows:
                 row['Kind']=kind
@@ -103,6 +106,19 @@ class Decision(BaseModel):
 def decide(kind:Kind,identity:int,body:Decision,ctx:AccessContext=Depends(get_access_context)):
     access(ctx,True)
     if body.Action=='Return' and not body.Comment:raise HTTPException(422,'Enter a reason for returning the response.')
+    config_root=snapshot=config_number=None;config_reused=False
+    if kind=='packaging' and body.Action=='Accept':
+        # Read before locking (the reader uses its own connection); the transaction checks it is still current.
+        with get_raw_cursor() as cur:
+            if configs.ready(cur,False):
+                found=query(cur,'''SELECT root.ID FROM dbo.PackagingConfigurationRequestItem i JOIN dbo.OpportunityItem o ON o.ID=i.OpportunityItemID
+                    JOIN dbo.PackagingConfigurationRequestItem root ON root.RequestID=i.RequestID AND root.OpportunityItemID=COALESCE(o.ParentItemID,o.ID)
+                    WHERE i.ID=?''',identity)
+                config_root=found[0]['ID'] if found else None
+        if config_root:
+            snapshot=configs.family_snapshot(ctx.username,config_root)
+            # Older configs of this product need a fingerprint before they can be matched (166).
+            configs.ensure_fingerprints(ctx.username,[snapshot['Items'][0]['ProductID']])
     with transaction(ctx) as cur:
         ready(cur)
         if kind=='packaging':
@@ -123,7 +139,10 @@ def decide(kind:Kind,identity:int,body:Decision,ctx:AccessContext=Depends(get_ac
                         SalesReviewedBy=?,SalesReviewedAt=SYSUTCDATETIME(),SalesReviewComment=?,UpdatedBy=?,UpdatedAt=SYSUTCDATETIME()
                         WHERE ID=? AND RowVersion=?''','Approved' if body.Action=='Accept' else 'Returned',0 if body.Action=='Accept' else 1,ctx.user_id,body.Comment,ctx.user_id,row['ID'],rv(row['RowVersion'],True))
                     while cur.nextset():pass
-                audit(cur,'Packaging Sales',identity,body.Action,{'Items':[r['ID'] for r in rows],'Comment':body.Comment},ctx)
+                if snapshot is not None:
+                    # One Packaging Config per accepted Single product or Mix family (migration 165).
+                    config_number,config_reused=configs.capture(cur,ctx,config_root,snapshot,{r['ID']:r['RowVersion'] for r in rows})
+                audit(cur,'Packaging Sales',identity,body.Action,{'Items':[r['ID'] for r in rows],'Comment':body.Comment,'PackagingConfig':config_number,'PackagingConfigReused':config_reused},ctx)
             finally:
                 cur.execute("EXEC sys.sp_set_session_context N'PackagingChangeUser',NULL; EXEC sys.sp_set_session_context N'PackagingChangeSource',NULL; EXEC sys.sp_set_session_context N'PackagingChangeReason',NULL;")
                 while cur.nextset():pass
@@ -144,4 +163,4 @@ def decide(kind:Kind,identity:int,body:Decision,ctx:AccessContext=Depends(get_ac
             cur.execute('''UPDATE dbo.NPDRecipeSheet SET SalesReviewStatus=?,SalesReviewedBy=?,SalesReviewedAt=SYSUTCDATETIME(),
                 SalesReviewComment=?,UpdatedBy=?,UpdatedAt=SYSUTCDATETIME() WHERE ID=?''','Accepted' if body.Action=='Accept' else 'Returned',ctx.user_id,body.Comment,ctx.user_id,identity)
             audit(cur,'Sheet',identity,'Sales '+body.Action,{'Comment':body.Comment},ctx)
-        return {'status':'Accepted' if body.Action=='Accept' else 'Returned'}
+        return {'status':'Accepted' if body.Action=='Accept' else 'Returned',**({'PackagingConfig':config_number,'PackagingConfigReused':config_reused} if config_number else {})}

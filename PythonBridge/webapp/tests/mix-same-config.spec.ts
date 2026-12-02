@@ -226,11 +226,11 @@ test('Same config immediately updates copied child and parent gross without savi
       }
     })
   );
-  await item(2).getByRole('button', {name: 'Copy reference for item 2', exact: true}).click();
-  const copy = page.getByRole('dialog', {name: 'Copy reference', exact: true});
-  await copy.getByRole('combobox').selectOption('10');
-  await copy.getByRole('button', {name: 'Preview copy', exact: true}).click();
-  await copy.getByRole('button', {name: 'Copy to response', exact: true}).click();
+  await item(2).getByRole('button', {name: 'Start from for item 2', exact: true}).click();
+  const copy = page.getByRole('dialog', {name: 'Start from', exact: true});
+  await copy.getByRole('button', {name: 'Any saved response', exact: true}).click();
+  await copy.getByRole('radio', {name: 'Use PCR-SOURCE · PRD-SOURCE', exact: true}).click();
+  await copy.getByRole('button', {name: 'Copy 1 section', exact: true}).click();
   await expect(item(2).getByLabel('Primary gross weight (g)', {exact: true})).toHaveValue('190');
   await expect(item(3).getByLabel('Primary gross weight (g)', {exact: true})).toHaveValue('490');
   await expect(item(1).getByLabel('Primary gross weight (g)', {exact: true})).toHaveValue('900');

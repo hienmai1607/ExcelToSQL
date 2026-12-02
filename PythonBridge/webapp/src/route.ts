@@ -43,6 +43,13 @@ export function useRoute() {
   return route;
 }
 
+/** Packaging Config numbers are 'PKC-' plus the zero-padded ID. */
+export const configNumber = (id: number) => 'PKC-' + String(id).padStart(10, '0');
+export const configIdFrom = (record: string | null) => {
+  const id = record ? Number(record.replace(/^PKC-/i, '')) : NaN;
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+};
+
 /** Recipe sheet numbers are 'RCP-' plus the zero-padded ID. */
 export const sheetNumber = (id: number) => 'RCP-' + String(id).padStart(10, '0');
 export const sheetIdFrom = (record: string | null) => {

@@ -1,10 +1,11 @@
 import {groupVersions} from './request-families';
 import {PackagingPeople} from './packaging-people';
 import {canRespondPackaging} from './packaging-access';
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {call, ApiError, text, type Row} from './api';
 import {useSession} from './session';
-import {Badge, ErrorNote, InfoTip, Modal} from './ui';
+import {Badge, ErrorNote, InfoTip, Modal, MenuButton, type MenuItem} from './ui';
+import {Icon} from './icons';
 import {IconButton} from './icons';
 
 const editableStages = new Set(['Assigned', 'Working', 'Returned']);
@@ -15,8 +16,17 @@ export function ItemReviewActions({
   pics,
   onSaved,
   refreshing = false,
-  group
+  group,
+  layout = 'compact',
+  extra,
+  moreItems = []
 }: {
+  /** compact: icon buttons for list rows. header: labelled actions for the request dialog, with Cancel in a More menu. */
+  layout?: 'compact' | 'header';
+  /** Header layout: controls shown before the More menu (e.g. Start from…). */
+  extra?: ReactNode;
+  /** Header layout: occasional actions listed in the More menu above Cancel. */
+  moreItems?: MenuItem[];
   item: Row;
   group?: Row[];
   canAssign: boolean;
@@ -116,41 +126,119 @@ export function ItemReviewActions({
               </option>
             ))}
           </select>
-          <IconButton
-            icon="save"
-            label={'Assign PIC for item ' + item.ItemID}
-            disabled={busy || uncertain || refreshing || samePic || !pics.some(p => String(p.ID) === pic)}
-            onClick={() => perform(true)}
-          />
+          {layout === 'header' ? (
+            // Shown only once a different PIC is chosen.
+            !samePic && (
+              <button
+                type="button"
+                className="item-review-assign"
+                aria-label={'Assign PIC for item ' + item.ItemID}
+                disabled={busy || uncertain || refreshing || !pics.some(p => String(p.ID) === pic)}
+                onClick={() => perform(true)}
+              >
+                Assign
+              </button>
+            )
+          ) : (
+            <IconButton
+              icon="save"
+              label={'Assign PIC for item ' + item.ItemID}
+              disabled={busy || uncertain || refreshing || samePic || !pics.some(p => String(p.ID) === pic)}
+              onClick={() => perform(true)}
+            />
+          )}
         </div>
       ) : null}
       <PackagingPeople item={item} showPIC={!canSetPic} />
-      <div className="item-review-buttons">
-        {actions.map(stage => (
-          <IconButton
-            key={stage}
-            icon={
-              stage === 'Returned' ? 'left' : stage === 'Canceled' ? 'close' : stage === 'Approved' ? 'check' : 'right'
-            }
-            label={
-              (stage === 'Pending Review'
-                ? 'Submit'
-                : stage === 'Approved'
-                  ? 'Approve'
-                  : stage === 'Returned'
-                    ? 'Return'
-                    : 'Cancel request item') +
-              ' ' +
-              item.ItemID
-            }
-            disabled={busy || uncertain || refreshing || pic !== String(item.PICUserID ?? '')}
-            onClick={() => {
-              setTarget(stage);
-              setReason('');
-            }}
+      {layout === 'header' && (
+        <div className="item-review-buttons labelled">
+          {actions
+            .filter(stage => stage !== 'Canceled')
+            .map(stage => (
+              <button
+                type="button"
+                key={stage}
+                className={stage === 'Approved' ? 'primary' : undefined}
+                aria-label={
+                  (stage === 'Pending Review' ? 'Submit' : stage === 'Approved' ? 'Approve' : 'Return') +
+                  ' ' +
+                  item.ItemID
+                }
+                disabled={busy || uncertain || refreshing || pic !== String(item.PICUserID ?? '')}
+                onClick={() => {
+                  setTarget(stage);
+                  setReason('');
+                }}
+              >
+                <Icon name={stage === 'Returned' ? 'left' : stage === 'Approved' ? 'check' : 'right'} />
+                {stage === 'Pending Review' ? 'Submit' : stage === 'Approved' ? 'Approve' : 'Return'}
+              </button>
+            ))}
+          {extra}
+          <MenuButton
+            icon="more"
+            ariaLabel={'More actions for item ' + item.ItemID}
+            items={[
+              ...moreItems,
+              ...(actions.includes('Canceled')
+                ? [
+                    {
+                      label: 'Cancel request item…',
+                      ariaLabel: 'Cancel request item ' + item.ItemID,
+                      danger: true,
+                      disabled: busy || uncertain || refreshing || pic !== String(item.PICUserID ?? ''),
+                      onClick: () => {
+                        setTarget('Canceled');
+                        setReason('');
+                      }
+                    }
+                  ]
+                : [])
+            ]}
           />
-        ))}
-      </div>
+        </div>
+      )}
+      {layout === 'compact' && (
+        <div className="item-review-buttons">
+          {actions
+            .filter(stage => stage !== 'Canceled')
+            .map(stage => (
+              <IconButton
+                key={stage}
+                icon={stage === 'Returned' ? 'left' : stage === 'Approved' ? 'check' : 'right'}
+                label={
+                  (stage === 'Pending Review' ? 'Submit' : stage === 'Approved' ? 'Approve' : 'Return') +
+                  ' ' +
+                  item.ItemID
+                }
+                disabled={busy || uncertain || refreshing || pic !== String(item.PICUserID ?? '')}
+                onClick={() => {
+                  setTarget(stage);
+                  setReason('');
+                }}
+              />
+            ))}
+          {/* Cancel is destructive: one step away in a menu, never an icon beside Submit. */}
+          {actions.includes('Canceled') && (
+            <MenuButton
+              icon="more"
+              ariaLabel={'More actions for item ' + item.ItemID}
+              items={[
+                {
+                  label: 'Cancel request item…',
+                  ariaLabel: 'Cancel request item ' + item.ItemID,
+                  danger: true,
+                  disabled: busy || uncertain || refreshing || pic !== String(item.PICUserID ?? ''),
+                  onClick: () => {
+                    setTarget('Canceled');
+                    setReason('');
+                  }
+                }
+              ]}
+            />
+          )}
+        </div>
+      )}
       {!target && <ErrorNote value={error} />}
       {uncertain && <InfoTip text="Outcome uncertain. Refresh items before making another change." />}
       {target && (

@@ -375,11 +375,20 @@ def request_read(page: int = Query(1,ge=1), page_size: int = Query(200,ge=1,le=5
                  stage: str | None = None, opportunity_number: str | None = None,
                  request_id: int | None = Query(None, ge=1),
                  ctx: AccessContext = Depends(get_access_context),
-                 sort: str | None = Query(None,max_length=2000)):
+                 sort: str | None = Query(None,max_length=2000),
+                 config_match: bool = Query(False)):
     require(ctx,'Packaging','PackagingManager','Opportunity','Admin')
     if isinstance(sort,str):
         from request_views import item_read
-        return item_read(ctx.username,request_id,page,page_size,stage,opportunity_number,sort)
+        result = item_read(ctx.username,request_id,page,page_size,stage,opportunity_number,sort)
+        if config_match is True:
+            # The request editor's Packaging Config chips, from the rows already read (no second read).
+            from packaging_config_api import match_rows, can_read_drafts
+            matches = match_rows(ctx.username, result['rows'], can_read_drafts(ctx))
+            for row in result['rows']:
+                if row['ItemID'] in matches:
+                    row['PackagingConfigMatch'] = matches[row['ItemID']]
+        return result
     return paged('EXEC dbo.usp_PackagingRequest_Grid_Read @Username=?,@Stage=?,@PageSize=?,@PageNumber=?,@OpportunityNumber=?,@RequestID=?',
                  [ctx.username,stage,page_size,page,opportunity_number,request_id],page,page_size)
 

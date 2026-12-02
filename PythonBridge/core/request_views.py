@@ -205,6 +205,12 @@ def item_read(username,request_id,page,size,stage,opportunity_number,sort,reques
     """,[username,*params,(page-1)*size,size,*params])
     from grade_density import attach_density_defaults
     attach_density_defaults(sets[0],username)
+    if sets[0]:
+        from db import get_raw_cursor
+        from packaging_config_api import numbers_by_item
+        with get_raw_cursor() as cur:
+            configs=numbers_by_item(cur,"h.ID IN (SELECT value FROM OPENJSON(?))",json.dumps(sorted({r['RequestID'] for r in sets[0]})))
+        for row in sets[0]:row["PackagingConfigNumber"]=configs.get(row["ItemID"])
     for row in sets[0]:
         row.pop("NutDensityDefaultsVisible",None)
         values = packing_way(row)

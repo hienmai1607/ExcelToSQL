@@ -426,41 +426,100 @@ export function PalletCalculator(props: Parameters<typeof EditablePalletCalculat
           <p>Read only. Saved pallet pricing; current master changes do not alter this snapshot.</p>
           {p ? (
             <>
-              <p>
-                Pallet size: {p.PalletSize} · Dimensions: {Object.values(p.Dimensions).join(' × ')} mm
-              </p>
+              <dl className="pallet-snapshot-facts">
+                <div>
+                  <dt>Pallet size</dt>
+                  <dd>{p.PalletSize}</dd>
+                </div>
+                <div>
+                  <dt>Dimensions (L × W × H)</dt>
+                  <dd>
+                    {(['length', 'width', 'height'] as const)
+                      .map(key => decimalDisplay(p.Dimensions?.[key], 3) ?? '—')
+                      .join(' × ')}{' '}
+                    mm
+                  </dd>
+                </div>
+                {p.MaxPayloadKG != null && (
+                  <div>
+                    <dt>Max payload</dt>
+                    <dd>{decimalDisplay(p.MaxPayloadKG, 3)} kg</dd>
+                  </div>
+                )}
+              </dl>
 
-              <div className="table-scroll">
-                <table aria-label="Saved pallet components">
-                  <thead>
-                    <tr>
-                      <th>Material / vendor</th>
-                      <th>Quantity / pallet</th>
-                      <th>Price / EA</th>
-                      <th>Tare (kg)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {p.components.map((c, i) => (
-                      <tr key={i}>
-                        <td>
-                          {String(c.MaterialCode ?? '')} — {String(c.MaterialName ?? '')} ·{' '}
-                          {String(c.VendorName ?? 'No vendor')}
-                        </td>
-                        <td>{decimalDisplay(c.Quantity, 6)}</td>
-                        <td>
-                          {decimalDisplay(c.UnitPrice, 6)} {String(c.CurrencyCode ?? p.CurrencyCode)}
-                        </td>
-                        <td>{decimalDisplay(c.TareKG ?? c.TareWeightKG, 6) ?? 'Unknown'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <details>
-                <summary>Stored pallet component details</summary>
-                <pre>{JSON.stringify(p.components, null, 2)}</pre>
-              </details>
+              {!p.components.length && <p className="empty">No pallet materials were stored with this snapshot.</p>}
+              {p.components.length > 0 && (
+                <>
+                  <div className="table-scroll">
+                    <table aria-label="Saved pallet components">
+                      <thead>
+                        <tr>
+                          <th>Material / vendor</th>
+                          <th>Quantity / pallet</th>
+                          <th>Price / EA</th>
+                          <th>Tare (kg)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {p.components.map((c, i) => (
+                          <tr key={i}>
+                            <td>
+                              {String(c.MaterialCode ?? '')} — {String(c.MaterialName ?? '')} ·{' '}
+                              {String(c.VendorName ?? 'No vendor')}
+                            </td>
+                            <td>{decimalDisplay(c.Quantity, 6)}</td>
+                            <td>
+                              {decimalDisplay(c.UnitPrice, 6)} {String(c.CurrencyCode ?? p.CurrencyCode)}
+                            </td>
+                            <td>{decimalDisplay(c.TareKG ?? c.TareWeightKG, 6) ?? 'Unknown'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <details>
+                    <summary>Price source details</summary>
+                    <table aria-label="Saved pallet price sources">
+                      <thead>
+                        <tr>
+                          <th>Material</th>
+                          <th>Vendor</th>
+                          <th>Price basis</th>
+                          <th>Quantity tier</th>
+                          <th>Valid</th>
+                          <th>Area (m²)</th>
+                          <th>Cost</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {p.components.map((c, i) => (
+                          <tr key={i}>
+                            <td>{String(c.MaterialCode ?? '—')}</td>
+                            <td>{String(c.VendorName ?? 'No vendor')}</td>
+                            <td>{String(c.PriceBasis ?? c.UnitOfMeasure ?? '—')}</td>
+                            <td>
+                              {c.QuantityFrom == null
+                                ? '—'
+                                : 'From ' +
+                                  decimalDisplay(c.QuantityFrom, 4) +
+                                  (c.QuantityTo == null ? '' : ' to ' + decimalDisplay(c.QuantityTo, 4))}
+                            </td>
+                            <td>
+                              {String(c.EffectiveFrom ?? '—')}
+                              {c.EffectiveTo ? ' – ' + String(c.EffectiveTo) : ' onwards'}
+                            </td>
+                            <td>{decimalDisplay(c.AreaM2, 4) ?? '—'}</td>
+                            <td>
+                              {decimalDisplay(c.Cost, 4) ?? '—'} {String(c.CurrencyCode ?? p.CurrencyCode)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </details>
+                </>
+              )}
             </>
           ) : (
             <p>No saved pallet pricing is available for this response.</p>

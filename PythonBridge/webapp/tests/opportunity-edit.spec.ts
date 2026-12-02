@@ -282,18 +282,18 @@ test('processing item cannot receive copied packaging but can be used as a sourc
   const locked = form.getByRole('region', {name: 'Item 3', exact: true}),
     target = form.getByRole('region', {name: 'Item 2', exact: true});
   await locked.getByText('Packaging requirements', {exact: true}).click();
-  await expect(locked.getByLabel('Copy packaging from item')).toHaveCount(0);
+  await expect(locked.getByLabel('Copy information from item')).toHaveCount(0);
   await expect(locked.getByRole('button', {name: 'Copy packaging', exact: true})).toBeDisabled();
   await target.getByText('Packaging requirements', {exact: true}).click();
   await target.locator('.packaging-copy > button').click();
   await page
-    .getByRole('dialog', {name: 'Choose packaging source'})
-    .getByLabel('Copy packaging from item')
+    .getByRole('dialog', {name: 'Copy item information'})
+    .getByLabel('Copy information from item')
     .selectOption({label: 'Item 3 - Walnuts - Walnut pack'});
   await expect(
     page
-      .getByRole('dialog', {name: 'Choose packaging source'})
-      .getByRole('button', {name: 'Copy packaging', exact: true})
+      .getByRole('dialog', {name: 'Copy item information'})
+      .getByRole('button', {name: 'Copy Packaging requirements', exact: true})
   ).toBeEnabled();
 });
 test('item edit sends changed line version and new items, preserves blanks and locks other stages', async ({page}) => {

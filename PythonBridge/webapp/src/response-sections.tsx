@@ -268,6 +268,7 @@ export function ResponseSections({
   sameConfigControl,
   configHelp,
   configReadOnly = false,
+  configurationOnly = false,
   editable = true,
   onChange,
   types: providedTypes,
@@ -287,6 +288,8 @@ export function ResponseSections({
   sameConfigControl?: React.ReactNode;
   configHelp?: string;
   configReadOnly?: boolean;
+  /** Packaging Config view: leave out what came from the request (requested layers, annual units). */
+  configurationOnly?: boolean;
   editable?: boolean;
   onChange: (key: string, value: string) => void;
   types: Row[];
@@ -683,8 +686,8 @@ export function ResponseSections({
                 {text(product?.ProductCode)} · {text(product?.ProductName)}
               </strong>
               <span>
-                Net weight: {numberDisplay('WeightGrams', netWeight) ?? '—'} g · Annual units:{' '}
-                {numberDisplay('AnnualUnit', product?.AnnualUnit) ?? '—'}
+                Net weight: {numberDisplay('WeightGrams', netWeight) ?? '—'} g
+                {!configurationOnly && <> · Annual units: {numberDisplay('AnnualUnit', product?.AnnualUnit) ?? '—'}</>}
               </span>
             </div>
             <label>
@@ -792,7 +795,11 @@ export function ResponseSections({
                 <h4>
                   Packing Way
                   <InfoTip text="Primary units per Secondary · Secondary units per Tertiary · Final layer = 1" />
-                  <small className="response-requested-layers">Requested layers: {layerCount(requestedLayers)}.</small>
+                  {!configurationOnly && (
+                    <small className="response-requested-layers">
+                      Requested layers: {layerCount(requestedLayers)}.
+                    </small>
+                  )}
                 </h4>
                 <label>
                   <FieldLabel help={configHelp}>{layerField.label}</FieldLabel>

@@ -84,6 +84,14 @@ export function GradeTree({
       </small>
     );
   }
+  function balanced(parent: string) {
+    const siblings = children.get(parent) || [];
+    return (
+      siblings.every(
+        i => /^\d{1,3}(\.\d{1,2})?$/.test(i.RatioPct) && Number(i.RatioPct) > 0 && Number(i.RatioPct) <= 100
+      ) && siblings.reduce((n, i) => n + Math.round(Number(i.RatioPct) * 100), 0) === 10000
+    );
+  }
   function branch(parent: string, depth: number) {
     if (depth > 12) return null;
     return (
@@ -91,6 +99,7 @@ export function GradeTree({
         {(children.get(parent) || []).map(item => {
           const id = parent + '/' + item.ID,
             hasChildren = children.has(id),
+            processOn = !!processItems.find(g => g.ParentID + '/' + g.ID === id)?.Process,
             finalGrade = rawGrades.some(g => g.ID === item.RawGradeID && g.FinalGrade === true);
           const parentGrade = items.find(p => p.ParentID + '/' + p.ID === parent)?.RawGradeID;
           const options =
@@ -103,17 +112,18 @@ export function GradeTree({
               <div className="grade-tree-node" data-grade-path={id} style={{minHeight: aligned.rows[id]?.minHeight}}>
                 <div className="grade-tree-node-heading">
                   <small>{id}</small>
-                  <label className="grade-process-toggle">
+                  {/* Read-only: a "Process" chip when on, nothing when off (the checkbox stays for assistive tech). */}
+                  <label className={'grade-process-toggle' + (readonly ? ' readonly' + (processOn ? ' on' : '') : '')}>
                     <input
                       type="checkbox"
                       aria-label={'Process ' + id}
-                      checked={!!processItems.find(g => g.ParentID + '/' + g.ID === id)?.Process}
+                      checked={processOn}
                       disabled={readonly || disabled}
                       onChange={e => onChange(item, {Process: e.target.checked})}
                     />
                     Process
                   </label>
-                  {hasChildren && (
+                  {hasChildren && (!readonly || !balanced(id)) && (
                     <span className="grade-tree-node-summary">
                       {total(id)}
                       <small>
@@ -317,18 +327,18 @@ export function GradeTree({
                           <strong>{item.Grade || 'Choose a grade'}</strong>
                         </div>
                         {readonly ? (
-                          <>
-                            <div className="grade-material-label">
-                              Raw Material{selectedMaterial && <small>{selectedMaterial.MaterialCode}</small>}
-                            </div>
-                            <p>
+                          <div className="grade-material-readonly">
+                            <span className={'grade-material-name' + (selectedMaterial ? '' : ' missing')}>
                               {selectedMaterial
                                 ? selectedMaterial.MaterialName
                                 : item.RawMaterialID
                                   ? 'Raw Material #' + item.RawMaterialID + ' (unavailable)'
                                   : 'No material selected'}
-                            </p>
-                          </>
+                            </span>
+                            {selectedMaterial && (
+                              <small className="grade-material-code">{selectedMaterial.MaterialCode}</small>
+                            )}
+                          </div>
                         ) : (
                           <fieldset disabled={disabled}>
                             <label className="grade-tree-material">

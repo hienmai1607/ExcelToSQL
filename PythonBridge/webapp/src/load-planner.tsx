@@ -2,7 +2,8 @@ import type {ReactNode} from 'react';
 import type {PalletPricing} from './pallet-calculator';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {call} from './api';
-import {Modal, ErrorNote} from './ui';
+import {Modal, ErrorNote, InfoTip} from './ui';
+import {LoadKpis} from './load-kpis';
 import {NumericInput} from './numeric-input';
 import {decimalDisplay} from './number-format';
 import {IconButton} from './icons';
@@ -482,6 +483,16 @@ export function LoadPlanner({
           <div className="load-planner-preview">
             {result ? (
               <>
+                <LoadKpis
+                  cartons={result.cartons}
+                  pallets={inputs.mode === 'pallet' ? result.loaded_units : null}
+                  netKG={result.net_kg == null ? null : Number(result.net_kg)}
+                  grossKG={result.gross_kg == null ? null : Number(result.gross_kg)}
+                  payloadKG={
+                    container?.Specifications.payload_kg == null ? null : Number(container.Specifications.payload_kg)
+                  }
+                  volumePercent={result.volume_percent == null ? null : Number(result.volume_percent)}
+                />
                 {inputs.mode === 'floor' ? (
                   <FloorLoadScene
                     positions={result.container_layer}
@@ -543,7 +554,10 @@ export function LoadPlanner({
                   <th>
                     Dimensions (mm)<small>L × W × H</small>
                   </th>
-                  <th>Proposal</th>
+                  <th>
+                    Proposal
+                    <InfoTip text="Tick each container to propose to the Opportunity. Viewing a container does not propose it." />
+                  </th>
                   {mode === 'pallet' && <th>Pallets</th>}
                   <th>Cartons</th>
                   <th>Net (kg)</th>
@@ -610,10 +624,10 @@ export function LoadPlanner({
                         <>
                           {mode === 'pallet' && <td>{decimalDisplay(r.loaded_units, 0)}</td>}
                           <td>{decimalDisplay(r.cartons, 0)}</td>
-                          <td>{decimalDisplay(r.net_kg, 3) ?? 'Unknown'}</td>
-                          <td>{decimalDisplay(r.gross_kg, 3) ?? 'Unknown'}</td>
-                          <td>{decimalDisplay(c.Specifications.payload_kg, 3) ?? '—'}</td>
-                          <td>{decimalDisplay(r.volume_percent, 1)}%</td>
+                          <td>{decimalDisplay(r.net_kg, 1, true) ?? 'Unknown'}</td>
+                          <td>{decimalDisplay(r.gross_kg, 1, true) ?? 'Unknown'}</td>
+                          <td>{decimalDisplay(c.Specifications.payload_kg, 0) ?? '—'}</td>
+                          <td>{decimalDisplay(r.volume_percent, 1, true)}%</td>
                         </>
                       ) : (
                         <td colSpan={mode === 'pallet' ? 6 : 5}>

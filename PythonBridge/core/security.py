@@ -78,6 +78,9 @@ def cross_site_reason(method: str, headers) -> str | None:
     return "origin " + origin + " is not this site"
 
 
+STATIC_TYPES = ("application/javascript", "text/javascript", "text/css", "image/", "font/", "application/font")
+
+
 def add_security_headers(path: str, headers, forwarded_https: bool) -> None:
     """Set protective headers unless an endpoint already chose its own value."""
     headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -91,6 +94,11 @@ def add_security_headers(path: str, headers, forwarded_https: bool) -> None:
             headers.setdefault("Content-Security-Policy", API_CSP)
     elif (path == "/" or path.startswith("/workbench")) and content_type.startswith("text/html"):
         headers.setdefault("Content-Security-Policy", WORKBENCH_CSP)
+        # The page itself is always re-checked, so a new release is picked up on the next load.
+        headers.setdefault("Cache-Control", "no-cache")
+    elif path.startswith("/workbench/assets/") and content_type.startswith(STATIC_TYPES):
+        # Built files carry a content hash in their name: a new build gets new names, so keep these for a year.
+        headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
     # Browsers ignore HSTS over plain HTTP; send it when the proxy says the user is on HTTPS.
     if forwarded_https or os.environ.get("SECURITY_HSTS", "").strip() == "1":
         headers.setdefault("Strict-Transport-Security", "max-age=31536000")

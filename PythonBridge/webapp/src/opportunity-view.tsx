@@ -1,6 +1,6 @@
 import {tcbColumnLabels} from './tcb-columns';
 import {ColumnResizer} from './column-widths';
-import {useEffect, useState, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {type Row} from './api';
 import {
   itemFieldGroups,
@@ -218,12 +218,22 @@ export function useOpportunityView(kind: 'header' | 'items', domain: Domain = 'o
     [message, setMessage] = useState(''),
     [error, setError] = useState('');
   const [savedFilters, setSavedFilters] = useState('{}');
-  const saved = JSON.stringify(profile.settings[domain]?.[kind] || null);
+  const saved = JSON.stringify(profile.settings[domain]?.[kind] || null),
+    restoredOnce = useRef(false);
   useEffect(() => {
     if (ready) {
       const restored = restoreView(profile.settings[domain]?.[kind] || defaultView(kind, domain), kind, domain);
-      setView(restored);
       setSavedFilters(JSON.stringify(activeFilters(restored)));
+      if (restoredOnce.current) {
+        setView(restored);
+        return;
+      }
+      restoredOnce.current = true;
+      // The saved layout can arrive after the user has started typing a filter: keep what was typed.
+      setView(current => {
+        const typed = Object.entries(current.values ?? {}).filter(([, v]) => String(v ?? '').trim() !== '');
+        return typed.length ? {...restored, values: {...restored.values, ...Object.fromEntries(typed)}} : restored;
+      });
     }
   }, [ready, saved, kind, domain]);
   async function persist() {

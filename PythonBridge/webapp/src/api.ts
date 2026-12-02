@@ -90,8 +90,12 @@ export const api = {
       '/api/workbench/requests?' + query({page, page_size: size, search, status, sort, created_by, assigned_to})
     ),
   // Explicit empty sorting selects the snapshot-aware read for editor callers too.
-  requestItems: (id: number, page: number, size = 200, sort = '[]') =>
-    call<Page>('/api/packaging/requests?' + query({request_id: id, page, page_size: size, sort})),
+  /** configMatch: also say, per item, what Sales acceptance does with its Packaging Config (one read). */
+  requestItems: (id: number, page: number, size = 200, sort = '[]', configMatch = false) =>
+    call<Page>(
+      '/api/packaging/requests?' +
+        query({request_id: id, page, page_size: size, sort, config_match: configMatch ? 'true' : undefined})
+    ),
   pics: () => call<{rows: Row[]}>('/api/workbench/pics'),
   create: (payload: RequestPayload) =>
     call<{header: Row; items: Row[]; replayed: boolean}>('/api/packaging/manual', payload),

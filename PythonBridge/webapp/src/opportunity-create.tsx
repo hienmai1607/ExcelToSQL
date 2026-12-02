@@ -18,7 +18,7 @@ import {
   copyWebRequirements
 } from './requirement-sections';
 import {IconButton} from './icons';
-import {ItemInfoCopy, OpportunityItemsCopy} from './opportunity-copy';
+import {ItemInfoCopy, OpportunityItemsCopy, copySectionTitle, type CopySection} from './opportunity-copy';
 import {InlineMasterEdit} from './inline-master-edit';
 import {mixAnnualUnits, mixNetWeight} from './opportunity-mix';
 import {parseMixStructure, withMixPacking} from './mix-structure';
@@ -79,67 +79,6 @@ const blank = (key: number): Line => ({
   percent: '',
   price: ''
 });
-function PackagingCopy({sources, onCopy}: {sources: {key: number; label: string}[]; onCopy: (key: number) => void}) {
-  const [source, setSource] = useState(''),
-    [notice, setNotice] = useState(''),
-    [open, setOpen] = useState(false);
-  const selected = sources.find(x => String(x.key) === source);
-  return (
-    <div className="packaging-copy">
-      <IconButton
-        icon="copy"
-        label="Copy packaging"
-        disabled={!sources.length}
-        onClick={() => {
-          setSource('');
-          setOpen(true);
-        }}
-      />
-      {open && (
-        <Modal className="dialog packaging-copy-dialog" label="Choose packaging source" onClose={() => setOpen(false)}>
-          <header className="copy-dialog-heading">
-            <h2>Copy packaging</h2>
-            <IconButton icon="close" label="Close copy popup" onClick={() => setOpen(false)} />
-          </header>
-          <label>
-            <FieldLabel help="Replaces applicable packaging fields, including blanks. Product details and shelf life stay unchanged.">
-              Copy from item
-            </FieldLabel>
-            <select
-              aria-label="Copy packaging from item"
-              value={selected ? source : ''}
-              onChange={e => setSource(e.target.value)}
-            >
-              <option value="">Choose another item</option>
-              {sources.map(x => (
-                <option key={x.key} value={x.key}>
-                  {x.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="actions">
-            <button
-              type="button"
-              className="primary"
-              disabled={!selected}
-              onClick={() => {
-                if (selected) {
-                  onCopy(selected.key);
-                  setOpen(false);
-                  setNotice('Packaging copied from ' + selected.label + '. Review before saving.');
-                }
-              }}
-            >
-              Copy packaging
-            </button>
-          </div>
-        </Modal>
-      )}
-      <Notification value={notice} onDismiss={() => setNotice('')} />
-    </div>
-  );
-}
 export function OpportunityCreate({
   onClose,
   onSaved,
@@ -320,14 +259,19 @@ export function OpportunityCreate({
   }, [lines, focusedItem]);
   const activePage = Math.min(page, Math.max(1, Math.ceil(roots.length / size)));
   const pageRoots = new Set(roots.slice((activePage - 1) * size, activePage * size).map(x => x.key));
-  async function savePageSize() {
+  // The items-per-page choice is remembered in the profile as soon as it changes.
+  async function rememberPageSize(next: number) {
+    if (!ready || next === (profile.settings.opportunity?.editor_page_size ?? 25)) return;
     try {
-      await saveProfile({...profile.settings, opportunity: {...profile.settings.opportunity, editor_page_size: size}});
-      setMessage('Edit view item page size saved to your profile.');
+      await saveProfile({...profile.settings, opportunity: {...profile.settings.opportunity, editor_page_size: next}});
     } catch (e) {
-      setError((e as Error).message);
+      setError('Items per page changed for now, but could not be saved to your profile: ' + (e as Error).message);
     }
   }
+  // The last copy into an item, so it can be undone until the next copy or save.
+  const [copied, setCopied] = useState<{target: number; before: Line; after: string; text: string} | null>(null);
+  // The last items added from another Opportunity, so they can be removed again with Undo.
+  const [itemsCopied, setItemsCopied] = useState<{keys: number[]; after: string; text: string} | null>(null);
   function itemNumber(x: Line) {
     return x.parent
       ? roots.findIndex(r => r.key === x.parent) +
@@ -336,46 +280,72 @@ export function OpportunityCreate({
           (lines.filter(c => c.parent === x.parent).findIndex(c => c.key === x.key) + 1)
       : String(roots.findIndex(r => r.key === x.key) + 1);
   }
-  function copyPackaging(targetKey: number, sourceKey: number) {
-    setLines(xs => {
-      const source = xs.find(x => x.key === sourceKey);
-      return source
-        ? xs.map(x =>
-            x.key === targetKey && !x.locked
-              ? {
-                  ...x,
-                  requirements: copyWebRequirements(x.requirements, source.requirements, !!x.parent, !!source.parent)
-                }
-              : x
-          )
-        : xs;
-    });
-  }
   const shipmentOnly = (x: Line) => !!x.locked && !x.shipmentLocked;
-  // Line copy: the target keeps its Product and grades; locked sections are never overwritten.
-  function copyItemInfo(targetKey: number, sourceKey: number) {
-    setLines(xs => {
-      const source = xs.find(x => x.key === sourceKey);
-      if (!source) return xs;
-      // Copy only fields each side owns, so a Mix child's blank shared logistics never clear a parent's.
-      const shipment = scopedShipment(source.shipment, shipmentScope(source));
-      return xs.map(x => {
-        if (x.key !== targetKey) return x;
-        const next = {...x};
-        if (!x.locked) {
-          if (!x.parent && !source.parent) {
-            next.units = source.units;
-            next.percent = source.percent;
-          }
-          next.price = source.price;
-          next.requirements = copyWebRequirements(x.requirements, source.requirements, !!x.parent, !!source.parent);
-        }
-        if (!x.shipmentLocked) next.shipment = {...x.shipment, ...scopedShipment(shipment, shipmentScope(x))};
-        return next;
-      });
+  // Line copy: the target keeps its Product and grades; locked parts are never overwritten.
+  function copyItemInfo(targetKey: number, sourceKey: number, sections: CopySection[]) {
+    const target = lines.find(x => x.key === targetKey),
+      source = lines.find(x => x.key === sourceKey);
+    if (!target || !source) return;
+    // Copy only fields each side owns, so a Mix child's blank shared logistics never clear a parent's.
+    const shipment = scopedShipment(source.shipment, shipmentScope(source));
+    const next = {...target};
+    if (!target.locked && sections.includes('product')) {
+      if (!target.parent && !source.parent) {
+        next.units = source.units;
+        next.percent = source.percent;
+      }
+      next.price = source.price;
+    }
+    if (!target.locked && sections.includes('packaging'))
+      next.requirements = copyWebRequirements(
+        target.requirements,
+        source.requirements,
+        !!target.parent,
+        !!source.parent
+      );
+    if (!target.shipmentLocked && sections.includes('shipment'))
+      next.shipment = {...target.shipment, ...scopedShipment(shipment, shipmentScope(target))};
+    setLines(xs => xs.map(x => (x.key === targetKey ? next : x)));
+    setCopied({
+      target: targetKey,
+      before: target,
+      after: JSON.stringify(next),
+      text: sections.map(copySectionTitle).join(', ') + ' copied from Item ' + itemNumber(source) + '.'
     });
-    setMessage('Information copied into this item. Review and save the Opportunity to keep it.');
   }
+  // What each other item offers as a copy source, with a short summary of its values.
+  function copySources(target: Line) {
+    return lines
+      .filter(y => y.key !== target.key && !!y.product)
+      .map(y => {
+        const product =
+          lookups.products.find(p => String(p.ID) === y.product) ??
+          lookups.mix_children?.find(p => String(p.ProductID) === y.product);
+        return {
+          key: y.key,
+          label:
+            'Item ' +
+            itemNumber(y) +
+            ' - ' +
+            (y.code || product?.ProductCode || '') +
+            ' - ' +
+            (y.name || product?.ProductName || y.description),
+          summary: [
+            y.units && Number(y.units).toLocaleString() + ' annual units',
+            y.percent && y.percent + '% award',
+            y.price && 'shelf price ' + y.price
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        };
+      });
+  }
+  const copyUnavailable = (x: Line): Partial<Record<CopySection, string>> => ({
+    ...(x.locked ? {product: 'Locked by a linked request', packaging: 'Locked by a linked request'} : {}),
+    ...(x.shipmentLocked ? {shipment: 'Locked by a linked request'} : {})
+  });
+  const copyNotes = (x: Line): Partial<Record<CopySection, string>> =>
+    x.parent ? {product: 'Shelf price only; annual units and award % stay with the Mix parent'} : {};
   // Header copy: add every item of another Opportunity of this Customer; existing Products are skipped.
   function copyOpportunity(sourceRows: Row[], label: string) {
     const items = sourceRows.filter(r => r.ItemID != null),
@@ -443,18 +413,45 @@ export function OpportunityCreate({
       setLines(xs => [...(xs.length === 1 && !xs[0].id && !xs[0].product ? [] : xs), ...added]);
       setExpanded(xs => new Set([...xs, ...added.filter(x => !x.parent).map(x => x.key)]));
     }
-    setMessage(
-      copied
-        ? 'Copied ' +
-            copied +
-            ' item' +
-            (copied === 1 ? '' : 's') +
-            ' from ' +
-            label +
-            '. Review and save the Opportunity to keep them.' +
-            (skipped.length ? ' Skipped: ' + skipped.join('; ') + '.' : '')
-        : 'No items copied from ' + label + '.' + (skipped.length ? ' Skipped: ' + skipped.join('; ') + '.' : '')
-    );
+    const skippedText = skipped.length ? ' Skipped: ' + skipped.join('; ') + '.' : '';
+    if (copied)
+      setItemsCopied({
+        keys: added.map(x => x.key),
+        after: JSON.stringify(added),
+        text:
+          'Copied ' +
+          copied +
+          ' item' +
+          (copied === 1 ? '' : 's') +
+          ' from ' +
+          label +
+          '.' +
+          skippedText +
+          ' Review and save the Opportunity to keep them.'
+      });
+    else setMessage('No items copied from ' + label + '.' + skippedText);
+  }
+  // Why an item of another Opportunity cannot be added here (shown, but not selectable, in the copy dialog).
+  function copyBlockedReason(row: Row) {
+    const product = String(row.ProductID);
+    if (lines.some(x => !x.parent && x.product === product)) return 'Already in this Opportunity';
+    if (!products.some(p => String(p.ID) === product)) return 'Product not available';
+    return null;
+  }
+  function undoItemsCopy() {
+    if (!itemsCopied) return;
+    const removed = new Set(itemsCopied.keys);
+    const now = JSON.stringify(lines.filter(x => removed.has(x.key)));
+    if (
+      now !== itemsCopied.after &&
+      !window.confirm('Undo copy also discards the changes you made to the copied items. Undo anyway?')
+    )
+      return;
+    setLines(xs => {
+      const kept = xs.filter(x => !removed.has(x.key));
+      return kept.length ? kept : [blank(++sequence.current)];
+    });
+    setItemsCopied(null);
   }
   // Saved Mix items capture a mix version; the Product's Active version may move on (see Product structure).
   const capturedMixVersion = (x: Line) => (x.id ? rows?.find(r => Number(r.ItemID) === x.id)?.MixVersionID : undefined);
@@ -1067,15 +1064,6 @@ export function OpportunityCreate({
               <section className="customer-entry" aria-label="Header Info">
                 <header>
                   <h3>Header Info</h3>
-                  <OpportunityItemsCopy
-                    customerID={customer}
-                    customerName={String(
-                      lookups.customers.find(c => String(c.ID) === customer)?.CustomerName ?? header?.CustomerName ?? ''
-                    )}
-                    currentID={header?.OpportunityID}
-                    disabled={busy || uncertain || loading}
-                    onCopy={copyOpportunity}
-                  />
                   {testingLayout && (
                     <button
                       type="button"
@@ -1210,8 +1198,28 @@ export function OpportunityCreate({
                 <h3>
                   {testingLayout && focusedItem !== null ? 'Item details' : 'Item Details (' + roots.length + ')'}
                 </h3>
-                <IconButton icon="plus" label="Add item" disabled={roots.length >= 500} onClick={addItem} />
+                <div className="opportunity-items-actions">
+                  <OpportunityItemsCopy
+                    customerID={customer}
+                    customerName={String(
+                      lookups.customers.find(c => String(c.ID) === customer)?.CustomerName ?? header?.CustomerName ?? ''
+                    )}
+                    currentID={header?.OpportunityID}
+                    disabled={busy || uncertain || loading}
+                    blockedReason={copyBlockedReason}
+                    onCopy={copyOpportunity}
+                  />
+                  <IconButton icon="plus" label="Add item" disabled={roots.length >= 500} onClick={addItem} />
+                </div>
               </div>
+              {itemsCopied && (
+                <p className="config-copied" role="status">
+                  {itemsCopied.text}
+                  <button type="button" onClick={undoItemsCopy}>
+                    Undo copy
+                  </button>
+                </p>
+              )}
               {testingLayout && (
                 <>
                   <OpportunityEntryTabs tab={entryTab} onChange={changeEntryTab} />
@@ -1340,25 +1348,10 @@ export function OpportunityCreate({
                             <h3>Item {number}</h3>
                             <ItemInfoCopy
                               number={number}
-                              disabled={x.locked && x.shipmentLocked}
-                              sources={lines
-                                .filter(y => y.key !== x.key && !!y.product)
-                                .map(y => {
-                                  const product =
-                                    lookups.products.find(p => String(p.ID) === y.product) ??
-                                    lookups.mix_children?.find(p => String(p.ProductID) === y.product);
-                                  return {
-                                    key: y.key,
-                                    label:
-                                      'Item ' +
-                                      itemNumber(y) +
-                                      ' - ' +
-                                      (y.code || product?.ProductCode || '') +
-                                      ' - ' +
-                                      (y.name || product?.ProductName || y.description)
-                                  };
-                                })}
-                              onCopy={source => copyItemInfo(x.key, source)}
+                              sources={copySources(x)}
+                              unavailable={copyUnavailable(x)}
+                              notes={copyNotes(x)}
+                              onCopy={(source, sections) => copyItemInfo(x.key, source, sections)}
                             />
                             {x.locked && <Badge value={shipmentOnly(x) ? 'Packaging locked' : 'Read only'} />}
                             {!x.parent && (
@@ -1370,6 +1363,27 @@ export function OpportunityCreate({
                               />
                             )}
                           </header>
+                          {copied?.target === x.key && (
+                            <p className="config-copied" role="status">
+                              {copied.text} Review, then save the Opportunity to keep it.
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (
+                                    JSON.stringify(x) !== copied.after &&
+                                    !window.confirm(
+                                      'Undo copy also discards the changes you made after copying. Undo anyway?'
+                                    )
+                                  )
+                                    return;
+                                  setLines(xs => xs.map(y => (y.key === copied.target ? copied.before : y)));
+                                  setCopied(null);
+                                }}
+                              >
+                                Undo copy
+                              </button>
+                            </p>
+                          )}
                           <div className="opportunity-entry-fields">
                             <fieldset
                               className={'opportunity-protected-fields' + (x.locked ? ' display-only-fields' : '')}
@@ -1637,25 +1651,15 @@ export function OpportunityCreate({
                                   onToggle={scrollExpandedSection}
                                 >
                                   <summary>Packaging requirements</summary>
-                                  <PackagingCopy
-                                    sources={lines
-                                      .filter(y => y.key !== x.key && !!y.product)
-                                      .map(y => {
-                                        const product =
-                                          lookups.products.find(p => String(p.ID) === y.product) ??
-                                          lookups.mix_children?.find(p => String(p.ProductID) === y.product);
-                                        return {
-                                          key: y.key,
-                                          label:
-                                            'Item ' +
-                                            itemNumber(y) +
-                                            ' - ' +
-                                            (y.code || product?.ProductCode || '') +
-                                            ' - ' +
-                                            (y.name || product?.ProductName || y.description)
-                                        };
-                                      })}
-                                    onCopy={source => copyPackaging(x.key, source)}
+                                  <ItemInfoCopy
+                                    number={number}
+                                    trigger="packaging"
+                                    initial={['packaging']}
+                                    disabled={x.locked}
+                                    sources={copySources(x)}
+                                    unavailable={copyUnavailable(x)}
+                                    notes={copyNotes(x)}
+                                    onCopy={(source, sections) => copyItemInfo(x.key, source, sections)}
                                   />
                                   <RequirementSections
                                     compact={testingLayout}
@@ -1869,6 +1873,7 @@ export function OpportunityCreate({
               onSize={n => {
                 setSize(n);
                 setPage(1);
+                void rememberPageSize(n);
               }}
               unit="items"
             />
@@ -1885,14 +1890,6 @@ export function OpportunityCreate({
               >
                 Apply to item list
               </button>
-            )}
-            {(!testingLayout || focusedItem === null) && (
-              <IconButton
-                icon="save"
-                label="Save item page size to profile"
-                disabled={!ready || profileSaving || busy}
-                onClick={savePageSize}
-              />
             )}
             {(() => {
               const reason = blockedReason([

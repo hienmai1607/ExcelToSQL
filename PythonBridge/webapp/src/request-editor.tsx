@@ -1,15 +1,30 @@
 import {capturedMixQuantity, mixPackingError} from './mix-packing';
 import {PackagingPeople} from './packaging-people';
-import {CopyReference, applyReference, clearCopiedSection} from './packaging-copy-reference';
+import {applyReference, clearCopiedSection} from './packaging-copy-reference';
 import {layerTares, packagingGross} from './packaging-weight';
 import {layerCount, responseOrderFields, packagingStart, globalOrder} from './packaging-orders';
 import {requestFamilies} from './request-families';
 import {ItemReviewActions} from './item-review-actions';
 import {canRespondPackaging} from './packaging-access';
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useRef, useState, type ReactNode} from 'react';
+import {goTo} from './route';
+import {PackagingConfigPicker} from './packaging-config-picker';
+import {pageAccess} from './workspace-access';
 import {api, call, ApiError, text, date, type Row} from './api';
-import {Modal, ErrorNote, Badge, Pager, Notification, FieldLabel, blockedReason, SaveHint, UNKNOWN_SAVE} from './ui';
-import {IconButton} from './icons';
+import {
+  Modal,
+  ErrorNote,
+  Badge,
+  Pager,
+  Notification,
+  FieldLabel,
+  blockedReason,
+  SaveHint,
+  UNKNOWN_SAVE,
+  MenuButton,
+  type MenuItem
+} from './ui';
+import {Icon, IconButton} from './icons';
 import {useSession} from './session';
 import {webResponseFields as responseFields, fieldValues, fieldPayload, responseFieldActive} from './packaging-fields';
 import {RequirementSections, webRequirementValues} from './requirement-sections';
@@ -21,7 +36,7 @@ import {prepareResponsePricing, activeResponsePricing} from './response-pricing'
 import {pricingResponseValues, type PricingCalculation} from './pkg-pricing';
 import {PricingHistory} from './pkg-pricing';
 import {containerProfileError} from './container-loading';
-import {isMixParent} from './packaging-orders';
+import {isMixParent, packagingOrders} from './packaging-orders';
 import {
   sameConfig,
   mixChildren,
@@ -98,9 +113,24 @@ export function RequestEditor({
   initialPage = 1,
   focusItemID,
   sort = '[]',
-  readOnly = false
+  readOnly = false,
+  loadItems = api.requestItems,
+  title,
+  dialogLabel,
+  banner,
+  configLinks = true,
+  configurationOnly = false
 }: {
   readOnly?: boolean;
+  /** Item source; a Packaging Config passes its accepted snapshot instead of the live request. */
+  loadItems?: typeof api.requestItems;
+  title?: string;
+  dialogLabel?: string;
+  banner?: ReactNode;
+  /** Link accepted items to their Packaging Config (off inside the config itself). */
+  configLinks?: boolean;
+  /** A Packaging Config shows only the configuration: no request header, requirements or workflow. */
+  configurationOnly?: boolean;
   request: Row;
   canAssign: boolean;
   user: string;
@@ -147,7 +177,34 @@ export function RequestEditor({
     [saveSeverity, setSaveSeverity] = useState<'success' | 'warning' | 'error'>('success');
   const [confirm, setConfirm] = useState(false);
   const [pricingHistory, setPricingHistory] = useState<number | null>(null);
-  const [copyItem, setCopyItem] = useState<number | null>(null);
+  // Start from…: the item being filled from a config or another response, and per item what was copied
+  // (sources and sections, accumulated over several copies) with the draft before the first copy, for Undo.
+  const [configItem, setConfigItem] = useState<number | null>(null),
+    [copiedConfig, setCopiedConfig] = useState<
+      Record<
+        number,
+        {
+          sources: string[];
+          sections: string[];
+          before: Pick<Entry, 'values' | 'pricing' | 'pricingResults'>;
+          /** The draft values right after the last copy; a difference means the user edited since. */
+          after: string;
+        }
+      >
+    >({});
+  const showMatches = configLinks && !configurationOnly && pageAccess(session, 'packaging-configs');
+  // The live request is read with each item's Packaging Config status (migration 166) in the same call.
+  const readItems: typeof api.requestItems = (id, p, s, so) =>
+    loadItems === api.requestItems ? api.requestItems(id, p, s, so, showMatches) : loadItems(id, p, s, so);
+  // What Sales acceptance will do with each saved response: reuse a config, or create one.
+  const configMatches = Object.fromEntries(
+    entries
+      .filter(e => e.row.PackagingConfigMatch)
+      .map(e => [
+        Number(e.row.ItemID),
+        e.row.PackagingConfigMatch as unknown as {Status: string; ConfigNumber: string | null}
+      ])
+  ) as Record<number, {Status: string; ConfigNumber: string | null}>;
   const canResponse = (r: Row) => !readOnly && canRespondPackaging(session, r);
   const dirty = entries.some(changed);
   function leave() {
@@ -179,13 +236,12 @@ export function RequestEditor({
     if (mixFull && loadedMix.current === key) return;
     setLoading(true);
     setError('');
-    api
-      .requestItems(Number(request.RequestID), page, size, sort)
+    readItems(Number(request.RequestID), page, size, sort)
       .then(async d => {
         const full =
           d.total > d.rows.length ||
           d.rows.some(r => isMixParent(r) || !!r.ParentItemID || sameConfig(r.MixSameConfig));
-        const data = full ? await loadMixRequest(Number(request.RequestID), sort, api.requestItems) : d;
+        const data = full ? await loadMixRequest(Number(request.RequestID), sort, readItems) : d;
         if (active) {
           setEntries(data.rows.map(r => entry(r, canResponse(r))));
           setTotal(data.total);
@@ -207,6 +263,9 @@ export function RequestEditor({
     };
   }, [request.RequestID, page, size, tick, sort]);
   useEffect(() => {
+    setCopiedConfig({});
+  }, [tick]);
+  useEffect(() => {
     if (!loading && focusItemID && !focused.current) {
       const target = content.current?.querySelector<HTMLElement>('[data-item-id="' + focusItemID + '"]');
       if (target) {
@@ -215,14 +274,14 @@ export function RequestEditor({
       }
     }
   }, [loading, entries, focusItemID]);
-  async function savePageSize() {
-    setError('');
-    setSaveSeverity('success');
+  // The items-per-page choice is remembered in the profile as soon as it changes.
+  async function rememberPageSize(next: number) {
+    if (!ready || next === (profile.settings.requests?.editor_page_size ?? 25)) return;
     try {
-      await saveProfile({...profile.settings, requests: {...profile.settings.requests, editor_page_size: size}});
-      setMessage('Edit view item page size saved to your profile.');
+      await saveProfile({...profile.settings, requests: {...profile.settings.requests, editor_page_size: next}});
     } catch (e) {
-      setError((e as Error).message);
+      setSaveSeverity('warning');
+      setMessage('Items per page changed for now, but could not be saved to your profile: ' + (e as Error).message);
     }
   }
   function update(id: unknown, patch: Partial<Entry> | ((previous: Entry) => Partial<Entry>)) {
@@ -448,28 +507,31 @@ export function RequestEditor({
   }
   return (
     <Modal
-      label={readOnly ? 'Packaging request view' : 'Edit Packaging request'}
+      label={dialogLabel ?? (readOnly ? 'Packaging request view' : 'Edit Packaging request')}
       className="dialog opportunity-editor record-dialog"
       dirty={dirty}
       onClose={leave}
     >
       <div className="customer-editor-heading">
-        <h2>{text(request.RequestNumber)}</h2>
+        <h2>{title ?? text(request.RequestNumber)}</h2>
         <IconButton icon="close" label="Close request editor" disabled={busy} onClick={leave} />
       </div>
       <div className="record-dialog-content" ref={content}>
-        <section className="panel request-editor-header">
-          <strong>
-            {text(request.OpportunityNumber)} · {text(request.CustomerName)}
-          </strong>
-          <span>Response due: {date(request.ResponseDue)}</span>
-          <span>Requested by: {text(request.RequestedByName)}</span>
-          <Badge value={request.RequestStatus} />
-          <div className="request-header-note">
-            <span>Request note</span>
-            <p>{text(request.RequestNotes ?? entries[0]?.row.RequestNotes)}</p>
-          </div>
-        </section>
+        {banner}
+        {!configurationOnly && (
+          <section className="panel request-editor-header">
+            <strong>
+              {text(request.OpportunityNumber)} · {text(request.CustomerName)}
+            </strong>
+            <span>Response due: {date(request.ResponseDue)}</span>
+            <span>Requested by: {text(request.RequestedByName)}</span>
+            <Badge value={request.RequestStatus} />
+            <div className="request-header-note">
+              <span>Request note</span>
+              <p>{text(request.RequestNotes ?? entries[0]?.row.RequestNotes)}</p>
+            </div>
+          </section>
+        )}
         <ErrorNote value={error || responseTypes.error} />
         <Notification value={message} severity={saveSeverity} onDismiss={() => setMessage('')} />
         {uncertain && <ErrorNote value="Save outcome uncertain. Close and refresh before making further changes." />}
@@ -495,6 +557,32 @@ export function RequestEditor({
                     first = root ? mixChildren(root, entries)[0] : undefined,
                     linked = !!root && !!r.ParentItemID && first?.row.ItemID !== id,
                     blocked = !!root && !!mixConfigError(root, entries, canResponse);
+                  // Start from…: one dialog for accepted Packaging Configs (recommended) and any saved response.
+                  const startMenu =
+                    canResponse(r) && !linked && !blocked ? (
+                      <button
+                        type="button"
+                        className="start-from-button"
+                        aria-label={'Start from for item ' + id}
+                        title="Fill this response from a Packaging Config or another saved response"
+                        disabled={busy || uncertain || e.done}
+                        onClick={() => setConfigItem(id)}
+                      >
+                        <Icon name="copy" />
+                        Start from…
+                      </button>
+                    ) : null;
+                  const moreItems: MenuItem[] =
+                    session.is_admin || session.scopes.some(s => ['Packaging', 'PackagingManager'].includes(s))
+                      ? [
+                          {
+                            label: 'Saved pricing history',
+                            ariaLabel: 'View saved pricing for item ' + id,
+                            disabled: busy,
+                            onClick: () => setPricingHistory(id)
+                          }
+                        ]
+                      : [];
                   return (
                     <section
                       className={'panel request-editor-item' + (r.ParentItemID ? ' request-editor-child' : '')}
@@ -512,8 +600,44 @@ export function RequestEditor({
                           {text(r.ProductCode)} · {text(r.ItemDescription)}
                         </strong>
                         <div className="request-item-assignment">
-                          {readOnly && <Badge value={r.ItemStage} />}
-                          {!readOnly && !r.ParentItemID && (
+                          {showMatches &&
+                            !r.ParentItemID &&
+                            !r.PackagingConfigNumber &&
+                            ['Matches', 'Changed'].includes(configMatches[id]?.Status) && (
+                              <button
+                                type="button"
+                                className={'config-match-chip ' + configMatches[id].Status.toLowerCase()}
+                                title={
+                                  configMatches[id].Status === 'Matches'
+                                    ? 'The saved response is identical to this config. Sales acceptance links it instead of creating a new one.'
+                                    : 'The saved response was copied from this config and then changed. Sales acceptance creates a new config.'
+                                }
+                                onClick={() =>
+                                  move(() =>
+                                    goTo({page: 'packaging-configs', record: String(configMatches[id].ConfigNumber)})
+                                  )
+                                }
+                              >
+                                {configMatches[id].Status === 'Matches'
+                                  ? 'Matches ' + configMatches[id].ConfigNumber + ' · reused on acceptance'
+                                  : 'Changed from ' + configMatches[id].ConfigNumber + ' · new config on acceptance'}
+                              </button>
+                            )}
+                          {configLinks && !r.ParentItemID && !!r.PackagingConfigNumber && (
+                            <button
+                              type="button"
+                              className="record-link packaging-config-link"
+                              aria-label={'Open Packaging Config ' + String(r.PackagingConfigNumber)}
+                              title="Accepted packaging saved as a reusable Packaging Config"
+                              onClick={() =>
+                                move(() => goTo({page: 'packaging-configs', record: String(r.PackagingConfigNumber)}))
+                              }
+                            >
+                              {String(r.PackagingConfigNumber)}
+                            </button>
+                          )}
+                          {readOnly && !configurationOnly && <Badge value={r.ItemStage} />}
+                          {!readOnly && !r.ParentItemID ? (
                             <ItemReviewActions
                               item={r}
                               group={group.map(e => e.row)}
@@ -521,6 +645,9 @@ export function RequestEditor({
                               user={user}
                               pics={pics}
                               refreshing={busy || loading || uncertain || dirty}
+                              layout="header"
+                              extra={startMenu}
+                              moreItems={moreItems}
                               onSaved={() => {
                                 setTick(n => n + 1);
                                 setSaveSeverity('success');
@@ -528,38 +655,51 @@ export function RequestEditor({
                                 onSaved();
                               }}
                             />
-                          )}
-                          {canResponse(r) && !linked && !blocked && (
-                            <IconButton
-                              icon="copy"
-                              label={'Copy reference for item ' + id}
-                              disabled={busy || uncertain || e.done}
-                              onClick={() => setCopyItem(id)}
-                            />
-                          )}
-                          {(readOnly || !!r.ParentItemID) && <PackagingPeople item={r} />}
-                          {!!r.ParentItemID && <Badge value={r.ItemStage} />}
-                          {(session.is_admin ||
-                            session.scopes.some(s => ['Packaging', 'PackagingManager'].includes(s))) && (
-                            <IconButton
-                              icon="history"
-                              label={'View saved pricing for item ' + id}
-                              disabled={busy}
-                              onClick={() => setPricingHistory(id)}
-                            />
+                          ) : (
+                            <>
+                              {!configurationOnly && (readOnly || !!r.ParentItemID) && <PackagingPeople item={r} />}
+                              {!configurationOnly && !!r.ParentItemID && <Badge value={r.ItemStage} />}
+                              {startMenu}
+                              <MenuButton icon="more" ariaLabel={'More actions for item ' + id} items={moreItems} />
+                            </>
                           )}
                         </div>
                       </header>
 
-                      <details open={readOnly}>
-                        <summary>Packaging request</summary>
-                        <RequirementSections
-                          row={r}
-                          values={webRequirementValues(r)}
-                          child={!!r.ParentItemID}
-                          shelfLife={r.ShelfLifeDays}
-                        />
-                      </details>
+                      {!configurationOnly && (
+                        <details open={readOnly}>
+                          <summary>Packaging request</summary>
+                          <RequirementSections
+                            row={r}
+                            values={webRequirementValues(r)}
+                            child={!!r.ParentItemID}
+                            shelfLife={r.ShelfLifeDays}
+                          />
+                        </details>
+                      )}
+                      {copiedConfig[id] && (
+                        <p className="config-copied" role="status">
+                          Copied from {copiedConfig[id].sources.join(', ')} ({copiedConfig[id].sections.join(', ')}).
+                          Review, then save the response.
+                          <button
+                            type="button"
+                            disabled={busy || uncertain || e.done}
+                            onClick={() => {
+                              if (
+                                JSON.stringify(e.values) !== copiedConfig[id].after &&
+                                !window.confirm(
+                                  'Undo copy also discards the changes you made after copying. Undo anyway?'
+                                )
+                              )
+                                return;
+                              update(id, copiedConfig[id].before);
+                              setCopiedConfig(({[id]: _, ...rest}) => rest);
+                            }}
+                          >
+                            Undo copy
+                          </button>
+                        </p>
+                      )}
                       <ErrorNote value={e.error} />
                       {e.done && <p>Saved</p>}
                       {!r.ParentItemID && r.ItemStage === 'Pending Review' && canResponse(r) && (
@@ -576,13 +716,14 @@ export function RequestEditor({
                       )}
 
                       <details open>
-                        <summary>Packaging response</summary>
+                        <summary>{configurationOnly ? 'Packaging configuration' : 'Packaging response'}</summary>
                         <fieldset
                           className={!canResponse(r) || e.done ? 'display-only-fields' : undefined}
                           disabled={busy || uncertain}
                         >
                           <ResponseSections
                             editable={canResponse(r) && !e.done && !uncertain && !busy}
+                            configurationOnly={configurationOnly}
                             values={e.values}
                             requestedLayers={r.RequestedLayerCount}
                             netWeight={r.WeightGrams}
@@ -686,6 +827,7 @@ export function RequestEditor({
             move(() => {
               setSize(n);
               setPage(1);
+              void rememberPageSize(n);
             }, true)
           }
           unit="parent / standalone items"
@@ -696,12 +838,6 @@ export function RequestEditor({
             label="Refresh items"
             disabled={busy || loading || uncertain}
             onClick={() => move(() => setTick(n => n + 1))}
-          />
-          <IconButton
-            icon="save"
-            label="Save item page size"
-            disabled={!ready || profileSaving || busy}
-            onClick={savePageSize}
           />
           {!readOnly && (
             <>
@@ -749,22 +885,44 @@ export function RequestEditor({
           </div>
         </Modal>
       )}
-      {copyItem !== null &&
+      {configItem !== null &&
         (() => {
-          const e = entries.find(x => Number(x.row.ItemID) === copyItem);
-          return e ? (
-            <CopyReference
-              itemID={copyItem}
-              start={packagingStart(e.row, mixResponseChildren(e.row, entries))}
+          const e = entries.find(x => Number(x.row.ItemID) === configItem);
+          if (!e) return null;
+          const start = packagingStart(e.row, mixResponseChildren(e.row, entries));
+          return (
+            <PackagingConfigPicker
+              itemID={configItem}
+              start={start}
               layers={layerCount(e.values.ResponseLayerCount)}
               child={!!e.row.ParentItemID}
-              onClose={() => setCopyItem(null)}
-              onApply={reply => {
-                update(copyItem, applyReference(e, reply, packagingStart(e.row, mixResponseChildren(e.row, entries))));
-                setCopyItem(null);
+              values={e.values}
+              configs={pageAccess(session, 'packaging-configs')}
+              onClose={() => setConfigItem(null)}
+              onApply={(reply, source) => {
+                const applied = applyReference(e, reply, start);
+                setCopiedConfig(previous => ({
+                  ...previous,
+                  [configItem]: {
+                    sources: [...new Set([...(previous[configItem]?.sources ?? []), source])],
+                    sections: packagingOrders
+                      .concat(['Palletization'] as never[])
+                      .filter(section =>
+                        [...(previous[configItem]?.sections ?? []), ...Object.keys(reply.sections)].includes(section)
+                      ),
+                    before: previous[configItem]?.before ?? {
+                      values: e.values,
+                      pricing: e.pricing,
+                      pricingResults: e.pricingResults
+                    },
+                    after: JSON.stringify(applied.values)
+                  }
+                }));
+                update(configItem, applied);
+                setConfigItem(null);
               }}
             />
-          ) : null;
+          );
         })()}
       {pricingHistory !== null && <PricingHistory itemID={pricingHistory} onClose={() => setPricingHistory(null)} />}
     </Modal>

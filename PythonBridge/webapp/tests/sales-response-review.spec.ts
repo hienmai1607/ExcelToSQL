@@ -47,7 +47,9 @@ async function setup(page: Page, canReview = true) {
     CanReview: canReview && state === 'Pending',
     PIC: 'Packaging PIC',
     ApprovedByName: 'Manager',
-    GroupVersions: {20: version, 21: version}
+    GroupVersions: {20: version, 21: version},
+    // Acceptance saves the family as a Packaging Config (migration 165).
+    PackagingConfigNumber: kind === 'packaging' && state === 'Accepted' ? 'PKC-0000000007' : null
   });
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
@@ -108,6 +110,8 @@ async function setup(page: Page, canReview = true) {
           calculation: {Lines: [], Warnings: [], Issues: []}
         }
       });
+    if (path === '/api/packaging-configs/match')
+      return route.fulfill({json: {items: [{ItemID: 20, Status: 'Matches', ConfigNumber: 'PKC-0000000007'}]}});
     if (path === '/api/opportunity/response-reviews')
       return route.fulfill({json: {packaging: [review('packaging')], recipe: [review('recipe')]}});
     if (path.startsWith('/api/opportunity/response-reviews/')) {
@@ -174,6 +178,9 @@ test('Packaging Request combines the response and confirms a whole family accept
   const dialog = page.getByRole('dialog', {name: 'Sales response review'});
   await expect(dialog.getByText('MIX-PARENT · Mix family')).toBeVisible();
   await expect(dialog.getByText('MIX-CHILD · Child packaging')).toBeVisible();
+  await expect(dialog.getByRole('note')).toHaveText(
+    'Packaging Config: identical to PKC-0000000007; acceptance reuses it.'
+  );
   for (const width of [1920, 1440]) {
     await page.setViewportSize({width, height: 1080});
     expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
@@ -184,9 +191,13 @@ test('Packaging Request combines the response and confirms a whole family accept
   await dialog.getByRole('button', {name: 'Confirm accept'}).click();
   await expect(dialog).toHaveCount(0);
   await expect(items.getByText('Accepted', {exact: true})).toBeVisible();
-  await expect(items.locator('.sales-review-cell').getByRole('button')).toHaveCount(0);
+  // Only the link to the new Packaging Config remains; no further Sales decision.
+  const cell = items.locator('.sales-review-cell');
+  await expect(cell.getByRole('button')).toHaveCount(1);
   await expect(items.getByRole('button', {name: 'View Packaging Request PCR-4'})).toBeVisible();
   expect(writes[0]).toMatchObject({Action: 'Accept', RowVersion: version, GroupVersions: {20: version, 21: version}});
+  await cell.getByRole('button', {name: 'Open Packaging Config PKC-0000000007', exact: true}).click();
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/workbench/packaging-configs/PKC-0000000007');
 });
 
 test('Sales return requires a reason and keeps the Opportunity item view open', async ({page}) => {

@@ -29,22 +29,31 @@ export function FloorLoadScene({
         </p>
       ) : (
         <div className="load-section-legend" aria-label="Load section counts">
-          <small>Back wall → doors. Rows run along the length; cartons/row/layer run across the width.</small>
-          <small>
+          <span className="load-legend-row">
             <i className="load-detail-key" />
-            Detailed back section ({((model.cutMM / bounds.length) * 100).toFixed(1)}% of container length, aligned to
-            complete rows): {sectionDescription(model.detailed)}.
-          </small>
-          <small>
+            <span>
+              <b>Detailed back section</b> · {sectionDescription(model.detailed)}
+            </span>
+          </span>
+          <span className="load-legend-row">
             <i className="load-group-key" />
-            Grouped remaining block: {sectionDescription(model.grouped)}.
-          </small>
-          <small>
-            Total represented: {model.total.toLocaleString('en-US')} cartons.{' '}
-            {model.grouped.envelope
-              ? 'The grouped block is an enclosing envelope; gaps and the partial row are not drawn individually.'
-              : ''}
-          </small>
+            <span>
+              <b>Grouped remaining block</b> · {sectionDescription(model.grouped)}
+            </span>
+          </span>
+          <span className="load-legend-total">Total represented: {model.total.toLocaleString('en-US')} cartons</span>
+          <details className="load-legend-notes">
+            <summary>How this view is drawn</summary>
+            <small>Back wall → doors. Rows run along the length; cartons/row/layer run across the width.</small>
+            <small>
+              The detailed back section covers {((model.cutMM / bounds.length) * 100).toFixed(1)}% of the container
+              length, aligned to complete rows.
+              {model.grouped.envelope
+                ? ' The grouped block is an enclosing envelope; gaps and the partial row are not drawn individually.'
+                : ''}
+            </small>
+            <small>Best feasible upright arrangement found; overall 3D maximum is not guaranteed.</small>
+          </details>
         </div>
       )}
     </>

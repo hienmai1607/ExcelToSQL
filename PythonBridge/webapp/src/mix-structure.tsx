@@ -51,25 +51,55 @@ export function mixFormula(mix: MixStructure | null | undefined) {
 }
 export function MixStructureDialog({mix, onClose}: {mix: MixStructure; onClose: () => void}) {
   const [grades, setGrades] = useState(false);
+  const quantity = (c: MixStructure['items'][number]) => c.UnitQuantity ?? c.MixUnitQuantity;
+  const sectionID = (c: MixStructure['items'][number], i: number) => 'mix-child-' + String(c.ProductID ?? i);
+  const totalUnits = mix.items.reduce((n, c) => n + (Number(quantity(c)) || 0), 0),
+    totalGrams = mix.items.every(c => c.WeightGrams != null && quantity(c) != null)
+      ? mix.items.reduce((n, c) => n + Number(quantity(c)) * Number(c.WeightGrams), 0)
+      : null;
   return (
-    <Modal label="Product structure" className="dialog grade-dialog" onClose={onClose}>
+    <Modal label="Product structure" className="dialog grade-dialog mix-structure-dialog" onClose={onClose}>
       <div className="customer-editor-heading">
         <div>
-          <h2>Product structure</h2>
+          <h2>
+            Product structure <Badge value="Read only" />
+          </h2>
           <p>Saved mix composition. Packaging requirements remain separate for each child Product.</p>
         </div>
         <IconButton icon="close" label="Close product structure" onClick={onClose} />
       </div>
-      <div className="grade-view-switch" role="group" aria-label="Product structure view">
-        <button aria-pressed={!grades} onClick={() => setGrades(false)}>
-          Product Mix
-        </button>
-        <button aria-pressed={grades} onClick={() => setGrades(true)}>
-          Grade
-        </button>
+      <div className="mix-structure-toolbar">
+        <div className="grade-view-tabs segmented" role="group" aria-label="Product structure view">
+          <button type="button" aria-pressed={!grades} onClick={() => setGrades(false)}>
+            Product Mix
+          </button>
+          <button type="button" aria-pressed={grades} onClick={() => setGrades(true)}>
+            Grade
+          </button>
+        </div>
+        {/* The composition: one chip per child; in the Grade view a chip jumps to that child's tree. */}
+        <ul className="mix-composition" aria-label={mixFormula(mix)}>
+          {mix.items.map((c, i) => (
+            <li key={String(c.ProductID ?? i)}>
+              {grades ? (
+                <button
+                  type="button"
+                  title={'Go to ' + String(c.ProductCode ?? '')}
+                  onClick={() =>
+                    document.getElementById(sectionID(c, i))?.scrollIntoView({behavior: 'smooth', block: 'start'})
+                  }
+                >
+                  <b>{decimalDisplay(quantity(c), 4) || '?'} ×</b> {String(c.ProductName ?? c.ProductCode ?? 'Product')}
+                </button>
+              ) : (
+                <span>
+                  <b>{decimalDisplay(quantity(c), 4) || '?'} ×</b> {String(c.ProductName ?? c.ProductCode ?? 'Product')}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
       </div>
-      <Badge value="Read only" />
-      <p>{mixFormula(mix)}</p>
       {!mix.items.length ? (
         <p>No Product Mix structure was captured.</p>
       ) : !grades ? (
@@ -97,6 +127,14 @@ export function MixStructureDialog({mix, onClose}: {mix: MixStructure; onClose: 
                 </tr>
               ))}
             </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row">Mix total</th>
+                <td>{decimalDisplay(totalUnits, 4)} units</td>
+                <td>{totalGrams == null ? '—' : decimalDisplay(totalGrams, 2)}</td>
+                <td />
+              </tr>
+            </tfoot>
           </table>
         </div>
       ) : (
@@ -126,13 +164,15 @@ export function MixStructureDialog({mix, onClose}: {mix: MixStructure; onClose: 
               <section
                 className="panel grade-group"
                 key={String(c.ProductID ?? i)}
+                id={sectionID(c, i)}
                 aria-label={'Child grades ' + c.ProductCode}
               >
                 <header className="grade-group-heading">
-                  <h3>
-                    {String(c.ProductCode ?? '')} · {String(c.ProductName ?? '')}
-                  </h3>
-                  <span>Quantity {decimalDisplay(c.UnitQuantity ?? c.MixUnitQuantity, 4)}</span>
+                  <span className="grade-group-quantity" title="Units of this product in one mix">
+                    × {decimalDisplay(quantity(c), 4)}
+                  </span>
+                  <h3>{String(c.ProductName ?? '')}</h3>
+                  <small>{String(c.ProductCode ?? '')}</small>
                 </header>
                 {items.length ? (
                   <GradeTree

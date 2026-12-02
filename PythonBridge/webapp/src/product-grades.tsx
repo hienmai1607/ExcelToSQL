@@ -9,7 +9,7 @@ import {GradeTree} from './grade-tree';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {ApiError, call, type Row} from './api';
 import {Badge, ErrorNote, Modal} from './ui';
-import {IconButton} from './icons';
+import {Icon, IconButton} from './icons';
 import './product-grades.css';
 
 export type RawGradeOption = {ID: number; ParentGradeID?: number | null; GradeName: string; FinalGrade?: boolean};
@@ -334,6 +334,13 @@ export function ProductGrades({
       setConfirm(false);
     }
   }
+  function newVersion() {
+    if (dirty && !window.confirm('Create a new version from these unsaved grades?')) return;
+    setVersion(null);
+    setStatus('Draft');
+    baseline.current = JSON.stringify({items: [], status: 'Draft'});
+    setError('');
+  }
   const headerControls = (
     <div className="grade-header-controls">
       <label className="recipe-confirmation-toggle">
@@ -389,13 +396,7 @@ export function ProductGrades({
                   icon="plus"
                   label="New version"
                   disabled={view === 'pricing' || busy || !data || uncertain}
-                  onClick={() => {
-                    if (dirty && !window.confirm('Create a new version from these unsaved grades?')) return;
-                    setVersion(null);
-                    setStatus('Draft');
-                    baseline.current = JSON.stringify({items: [], status: 'Draft'});
-                    setError('');
-                  }}
+                  onClick={newVersion}
                 />
                 <IconButton
                   icon="refresh"
@@ -429,19 +430,20 @@ export function ProductGrades({
         </div>
       )}
       {!snapshotMode && (
-        <div className="grade-view-tabs" role="group" aria-label="Product Grade view">
-          <IconButton
-            icon="packagingTree"
-            label="Tree"
-            aria-pressed={view === 'tree'}
-            onClick={() => setView('tree')}
-          />
-          <IconButton
-            icon="price"
-            label="Raw Pricing"
+        <div className="grade-view-tabs segmented" role="group" aria-label="Product Grade view">
+          <button type="button" aria-label="Tree" aria-pressed={view === 'tree'} onClick={() => setView('tree')}>
+            <Icon name="packagingTree" />
+            Structure
+          </button>
+          <button
+            type="button"
+            aria-label="Raw Pricing"
             aria-pressed={view === 'pricing'}
             onClick={() => setView('pricing')}
-          />
+          >
+            <Icon name="price" />
+            Raw pricing
+          </button>
         </div>
       )}
     </div>
@@ -510,7 +512,19 @@ export function ProductGrades({
         </>
       )}
 
-      {readonly && <p className="grade-readonly-note">Use New version to revise this structure.</p>}
+      {readonly && (
+        <div className="grade-readonly-note" role="note">
+          <span>
+            Version {String(version?.Version ?? '')} is {String(version?.Status ?? '').toLowerCase()} and read-only.
+            Start a new version to revise this structure.
+          </span>
+          {product && (
+            <button type="button" disabled={view === 'pricing' || busy || !data || uncertain} onClick={newVersion}>
+              Start a new version
+            </button>
+          )}
+        </div>
+      )}
 
       {retryMaster && (
         <button

@@ -36,7 +36,7 @@ from tcb_versions_api import router as tcb_versions_router
 from loss_process_api import router as loss_process_router
 from customer_sort import parse_sort
 from ports_api import router as ports_router, opportunity_shipment_lookups; from category_api import router as category_router
-from opportunity_views import sorted_grid
+from opportunity_views import sorted_grid, slim_web_rows
 from packaging_fields import enriched_batch
 from preferences_api import router as preferences_router
 from attachments_api import router as attachments_router
@@ -91,6 +91,8 @@ app.include_router(packaging_router)
 app.include_router(npd_router)
 from sales_response_review import router as sales_response_review_router
 app.include_router(sales_response_review_router)
+from packaging_config_api import router as packaging_config_router
+app.include_router(packaging_config_router)
 app.include_router(recipe_component_router)
 app.include_router(workbench_router)
 app.include_router(unit_conversion_router)
@@ -197,6 +199,13 @@ async def request_metrics(request: Request, call_next):
         request_id, request.method, request.url.path, response.status_code, duration_ms,
     )
     return response
+
+
+# Compress responses for clients that accept gzip (browsers). Added last, so it is the outermost layer and
+# compresses the final body. JSON lists and the workbench bundle shrink by roughly 85-90%. Excel/WinHTTP
+# clients that do not send Accept-Encoding: gzip receive plain responses as before.
+from starlette.middleware.gzip import GZipMiddleware
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 
 
 def _require_admin(is_admin: bool) -> None:
@@ -706,8 +715,10 @@ def opportunity_grid_read(
     scopes: frozenset[str] = Depends(get_user_scopes),
 ):
     _require_scope(is_admin, scopes, "Opportunity")
-    return sorted_grid(username, page, page_size, sort or "[]", opportunity_number,
+    result = sorted_grid(username, page, page_size, sort or "[]", opportunity_number,
                        customer_name, stage, bid_open_from, bid_open_to, created_by if isinstance(created_by,str) else None, can_read_recipe_drafts=is_admin or bool(scopes & {'NPD','NPDManager'}))
+    slim_web_rows(result["rows"])
+    return result
 
 
 @app.get("/api/opportunity/{opportunity_number}/items")

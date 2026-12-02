@@ -535,7 +535,7 @@ test('copy uses current unsaved packaging only, clears blank source fields and s
   page
 }) => {
   const {form, item, writes} = await setup(page);
-  await expect(item.getByLabel('Copy packaging from item')).toHaveCount(0);
+  await expect(item.getByLabel('Copy information from item')).toHaveCount(0);
   await expect(item.getByRole('button', {name: 'Copy packaging', exact: true})).toBeDisabled();
   await item.getByLabel('Container Type', {exact: true}).selectOption('20RC');
   await item.getByLabel('Loading request', {exact: true}).selectOption('Both');
@@ -565,19 +565,19 @@ test('copy uses current unsaved packaging only, clears blank source fields and s
     .fill('Latest source edit');
   await target.locator('.packaging-copy > button').click();
   await expect(
-    page.getByRole('dialog', {name: 'Choose packaging source'}).getByLabel('Copy packaging from item').locator('option')
-  ).toHaveText(['Choose another item', 'Item 1 - PRD-2 - Almonds']);
+    page.getByRole('dialog', {name: 'Copy item information'}).getByLabel('Copy information from item').locator('option')
+  ).toHaveText(['Choose an item', 'Item 1 - PRD-2 - Almonds']);
   await page
-    .getByRole('dialog', {name: 'Choose packaging source'})
-    .getByLabel('Copy packaging from item')
+    .getByRole('dialog', {name: 'Copy item information'})
+    .getByLabel('Copy information from item')
     .selectOption({label: 'Item 1 - PRD-2 - Almonds'});
   // The popup copies the latest unsaved source values without writing to the server.
   await page
-    .getByRole('dialog', {name: 'Choose packaging source'})
-    .getByRole('button', {name: 'Copy packaging', exact: true})
+    .getByRole('dialog', {name: 'Copy item information'})
+    .getByRole('button', {name: 'Copy Packaging requirements', exact: true})
     .click();
   expect(writes).toHaveLength(0);
-  await expect(target.getByRole('status')).toContainText('Packaging copied from Item 1');
+  await expect(target.getByRole('status')).toContainText('Packaging requirements copied from Item 1');
   await expect(
     target
       .getByRole('row', {name: 'Primary packaging requirements', exact: true})
@@ -640,7 +640,7 @@ test('currency controls use matching compact widths and help aligns with the lab
   }));
   expect(Math.abs(l.y + l.height / 2 - n.y - n.height / 2)).toBeLessThan(2);
   expect(n.x - textBox.x - textBox.width).toBeLessThanOrEqual(6);
-  await expect(item.getByLabel('Copy packaging from item')).toHaveCount(0);
+  await expect(item.getByLabel('Copy information from item')).toHaveCount(0);
   await expect(item.locator('.packaging-copy > button svg')).toBeVisible();
   await form.screenshot({path: info.outputPath('compact-currency-copy-1920.png')});
 });
@@ -661,12 +661,12 @@ test('copying Floor load retains required size but clears target stacking and he
   await target.getByLabel('Max pallet height (mm)', {exact: true}).fill('2');
   await target.locator('.packaging-copy > button').click();
   await page
-    .getByRole('dialog', {name: 'Choose packaging source'})
-    .getByLabel('Copy packaging from item')
+    .getByRole('dialog', {name: 'Copy item information'})
+    .getByLabel('Copy information from item')
     .selectOption({label: 'Item 1 - PRD-2 - Almonds'});
   await page
-    .getByRole('dialog', {name: 'Choose packaging source'})
-    .getByRole('button', {name: 'Copy packaging', exact: true})
+    .getByRole('dialog', {name: 'Copy item information'})
+    .getByRole('button', {name: 'Copy Packaging requirements', exact: true})
     .click();
   await expect(target.getByLabel('Loading request', {exact: true})).toHaveValue('Floor load');
   await expect(target.getByLabel('Pallet size', {exact: true})).toHaveValue('1.1x1.1M');
@@ -675,7 +675,7 @@ test('copying Floor load retains required size but clears target stacking and he
     await expect(target.getByLabel(label, {exact: true})).toHaveValue('');
   await item.getByRole('button', {name: 'Remove item 1', exact: true}).click();
   const remaining = form.getByRole('region', {name: 'Item 1', exact: true}); // Item numbers update when a preceding item is removed.
-  await expect(remaining.getByLabel('Copy packaging from item')).toHaveCount(0);
+  await expect(remaining.getByLabel('Copy information from item')).toHaveCount(0);
   await expect(remaining.getByRole('button', {name: 'Copy packaging', exact: true})).toBeDisabled();
 });
 

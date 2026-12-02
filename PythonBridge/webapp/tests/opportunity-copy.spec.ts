@@ -144,13 +144,18 @@ test('header copy adds same-Customer Opportunity items, skips existing Products 
   const {form, writes, grids} = await setup(page);
   await form.getByRole('button', {name: 'Copy items from another Opportunity', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'Copy items from Opportunity', exact: true});
-  const choice = dialog.getByLabel('Copy items from Opportunity', {exact: true});
-  await expect(choice.locator('option')).toHaveText(['Choose Opportunity', 'OPP-SRC · Last season (3 items)']);
+  const sources = dialog.getByRole('radiogroup', {name: 'Copy items from Opportunity'});
+  await expect(sources.getByRole('radio')).toHaveCount(1);
   expect(new URLSearchParams(grids.at(-1)).get('customer_name')).toBe('Northstar');
-  await choice.selectOption({label: 'OPP-SRC · Last season (3 items)'});
-  await dialog.getByRole('button', {name: 'Copy items', exact: true}).click();
-  await expect(page.getByText('Copied 2 items from OPP-SRC', {exact: false})).toBeVisible();
-  await expect(page.getByText('Skipped: Item 1 PRD-2 (already in this Opportunity)', {exact: false})).toBeVisible();
+  await sources.getByRole('radio', {name: 'OPP-SRC · Last season', exact: true}).click();
+  // An item whose Product is already here is listed but cannot be ticked; the others start ticked.
+  const items = dialog.getByRole('group', {name: 'Items to copy'});
+  await expect(items.getByRole('checkbox', {name: 'Copy item 1 PRD-2', exact: true})).toBeDisabled();
+  await expect(items).toContainText('Already in this Opportunity');
+  await expect(items).toContainText('Mix product (children from its current mix)');
+  await page.screenshot({path: info.outputPath('opportunity-items-copy-dialog.png')});
+  await dialog.getByRole('button', {name: 'Add 2 items', exact: true}).click();
+  await expect(form.getByRole('status').filter({hasText: 'Copied 2 items from OPP-SRC'})).toBeVisible();
   const cashews = form.getByRole('region', {name: 'Item 2', exact: true});
   await expect(cashews.getByLabel('Product *')).toHaveValue('3');
   await expect(cashews.getByLabel('Annual units *')).toHaveValue('500');
@@ -187,9 +192,78 @@ test('line copy fills another item but keeps its own Product', async ({page}) =>
   await second.getByRole('button', {name: 'Copy information into item 2', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'Copy item information', exact: true});
   await dialog.getByLabel('Copy information from item', {exact: true}).selectOption({index: 1});
-  await dialog.getByRole('button', {name: 'Copy information', exact: true}).click();
+  // Every part is ticked by default; the item keeps its own Product.
+  await dialog.getByRole('button', {name: 'Copy 3 parts', exact: true}).click();
   await expect(second.getByLabel('Product *')).toHaveValue('3');
+  await expect(second.getByRole('status')).toContainText('copied from Item 1');
   // Copied units show with a thousand separator when the box is not being edited.
   await expect(second.getByLabel('Annual units *')).toHaveValue('1,000');
   await expect(second.getByLabel('Estimated award %')).toHaveValue('35');
+});
+
+test('copy chooses the parts to copy and can be undone', async ({page}, info) => {
+  const {form, item} = await setup(page);
+  await item.getByLabel('Estimated award %').fill('35');
+  await form.getByRole('button', {name: 'Add item', exact: true}).click();
+  const second = form.getByRole('region', {name: 'Item 2', exact: true});
+  await second.getByLabel('Product *').selectOption('3');
+  await second.getByLabel('Estimated award %').fill('10');
+  await second.getByRole('button', {name: 'Copy information into item 2', exact: true}).click();
+  const dialog = page.getByRole('dialog', {name: 'Copy item information', exact: true});
+  await dialog.getByLabel('Copy information from item', {exact: true}).selectOption({index: 1});
+  // The chosen item is summarised, and each part says what it contains.
+  await expect(dialog.locator('.item-copy-source')).toContainText('% award');
+  await expect(dialog.getByRole('group', {name: 'What to copy'})).toContainText('Annual units, estimated award %');
+  await dialog.getByRole('checkbox', {name: 'Copy Packaging requirements', exact: true}).uncheck();
+  await dialog.getByRole('checkbox', {name: 'Copy Shipment, Logistics & Others', exact: true}).uncheck();
+  await page.screenshot({path: info.outputPath('copy-into-item.png')});
+  await dialog.getByRole('button', {name: 'Copy Product info', exact: true}).click();
+  await expect(second.getByLabel('Estimated award %')).toHaveValue('35');
+  await expect(second.getByRole('status')).toContainText('Product info copied from Item 1.');
+  await second.getByRole('button', {name: 'Undo copy', exact: true}).click();
+  await expect(second.getByLabel('Estimated award %')).toHaveValue('10');
+  await expect(second.getByRole('button', {name: 'Undo copy', exact: true})).toHaveCount(0);
+});
+
+test('items copied from another Opportunity can be undone', async ({page}) => {
+  const {form} = await setup(page);
+  await form.getByRole('button', {name: 'Copy items from another Opportunity', exact: true}).click();
+  const dialog = page.getByRole('dialog', {name: 'Copy items from Opportunity', exact: true});
+  await dialog.getByRole('radio', {name: 'OPP-SRC · Last season', exact: true}).click();
+  // Untick the Mix product: only Cashews is added.
+  await dialog.getByRole('checkbox', {name: 'Copy item 3 PRD-MIX', exact: true}).uncheck();
+  await dialog.getByRole('button', {name: 'Add 1 item', exact: true}).click();
+  await expect(form.getByRole('region', {name: 'Item 2', exact: true})).toBeAttached();
+  await expect(form.getByRole('region', {name: 'Item 3', exact: true})).toHaveCount(0);
+  await form.getByRole('button', {name: 'Undo copy', exact: true}).click();
+  await expect(form.getByRole('region', {name: 'Item 2', exact: true})).toHaveCount(0);
+  await expect(form.getByRole('region', {name: 'Item 1', exact: true})).toBeAttached();
+});
+
+test('Undo copy asks before discarding edits made after the copy', async ({page}) => {
+  const {form, item} = await setup(page);
+  await item.getByLabel('Estimated award %').fill('35');
+  await form.getByRole('button', {name: 'Add item', exact: true}).click();
+  const second = form.getByRole('region', {name: 'Item 2', exact: true});
+  await second.getByLabel('Product *').selectOption('3');
+  await second.getByLabel('Estimated award %').fill('10');
+  await second.getByRole('button', {name: 'Copy information into item 2', exact: true}).click();
+  const dialog = page.getByRole('dialog', {name: 'Copy item information', exact: true});
+  await dialog.getByLabel('Copy information from item', {exact: true}).selectOption({index: 1});
+  await dialog.getByRole('button', {name: 'Copy 3 parts', exact: true}).click();
+  await expect(second.getByLabel('Estimated award %')).toHaveValue('35');
+  await second.getByLabel('Shelf price', {exact: true}).fill('7');
+  const prompts: string[] = [];
+  page.once('dialog', d => {
+    prompts.push(d.message());
+    void d.dismiss();
+  });
+  await second.getByRole('button', {name: 'Undo copy', exact: true}).click();
+  expect(prompts[0]).toContain('also discards the changes you made after copying');
+  // Declined: the copy and the later edit stay.
+  await expect(second.getByLabel('Estimated award %')).toHaveValue('35');
+  await expect(second.getByLabel('Shelf price', {exact: true})).toHaveValue('7');
+  page.once('dialog', d => void d.accept());
+  await second.getByRole('button', {name: 'Undo copy', exact: true}).click();
+  await expect(second.getByLabel('Estimated award %')).toHaveValue('10');
 });

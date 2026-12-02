@@ -22,6 +22,7 @@ const listNames: Record<string, string> = {
   pallets: 'Pallet Master',
   containers: 'Container Type Master',
   requests: 'Packaging Requests',
+  'packaging-configs': 'Packaging Configs',
   conversions: 'Unit Conversions',
   ingredients: 'Ingredients Master',
   'ingredient-prices': 'Ingredient Pricing',

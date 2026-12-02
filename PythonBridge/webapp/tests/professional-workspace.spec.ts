@@ -347,8 +347,7 @@ test('independent header, Item View and Edit View page sizes persist and restore
   page.on('dialog', dialog => dialog.accept());
   await editor.getByLabel('Rows per page', {exact: true}).fill('15');
   await editor.getByLabel('Rows per page', {exact: true}).press('Enter');
-  await editor.getByRole('button', {name: 'Save item page size', exact: true}).click();
-  await expect(editor.getByRole('status')).toContainText('page size saved');
+  // Items per page is remembered as soon as it changes; there is no separate save.
   expect(state.profile().settings.requests.header.page_size).toBe(40);
   expect(state.profile().settings.requests.items.page_size).toBe(10);
   await expect.poll(() => state.profile().settings.requests.editor_page_size).toBe(15);
@@ -462,10 +461,9 @@ for (const mode of ['new', 'edit'])
     await expect(editor.getByLabel('Rows per page', {exact: true})).toHaveValue('2');
     await editor.getByLabel('Rows per page', {exact: true}).fill('3');
     await editor.getByLabel('Rows per page', {exact: true}).press('Enter');
-    await editor.getByRole('button', {name: 'Save item page size to profile', exact: true}).click();
-    await expect(editor.getByRole('status')).toContainText('page size saved');
+    // Items per page is remembered as soon as it changes; there is no separate save.
+    await expect.poll(() => state.profile().settings.opportunity.editor_page_size).toBe(3);
     expect(state.profile().settings.opportunity.items.page_size).toBe(10);
-    expect(state.profile().settings.opportunity.editor_page_size).toBe(3);
     await page.reload();
     await page.getByRole('button', {name: 'Sign in', exact: true}).click();
     await page.getByRole('button', {name: mode === 'new' ? label : label + ' OPP-1', exact: true}).click();

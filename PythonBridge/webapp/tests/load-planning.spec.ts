@@ -444,9 +444,9 @@ test('automatic previews compare all containers with bounded calls and reuse res
     '6',
     '150',
     'Unknown',
-    '370.368',
+    '370.4',
     '28,000',
-    '15%'
+    '15.0%'
   ]);
   expect(calls.sort()).toEqual([1, 2, 3, 4, 5]);
   expect(maxActive).toBeLessThanOrEqual(2);
@@ -811,7 +811,7 @@ test('packing preview distinguishes proven layer maximum from overall 3D optimal
   await expect(dialog.getByText(/Container floor: verified maximum 11 positions/)).toBeVisible();
 });
 
-test('Packaging Manager can open completed response details without editing or saving', async ({page}) => {
+test('Packaging Manager can open completed response details without editing or saving', async ({page}, info) => {
   const writes = await setup(
     page,
     undefined,
@@ -855,12 +855,16 @@ test('Packaging Manager can open completed response details without editing or s
   await expect(editor.getByLabel('Applicable Net weight (g)', {exact: true})).toHaveAttribute('readonly', '');
   await editor.getByRole('button', {name: 'Primary Pricing Calculator', exact: true}).click();
   const pricing = page.getByRole('dialog', {name: 'Saved packaging pricing', exact: true});
-  await expect(pricing.getByText('PKG-SAVED — Saved liner', {exact: true})).toBeVisible();
+  await expect(pricing.getByText('PKG-SAVED', {exact: true})).toBeVisible();
+  await expect(pricing.getByText('Saved liner', {exact: true}).first()).toBeVisible();
   await expect(pricing.getByRole('button', {name: /Apply|Save/})).toHaveCount(0);
   await pricing.getByRole('button', {name: 'Close saved pricing', exact: true}).click();
   await editor.getByRole('button', {name: 'Pallet Pricing Calculator', exact: true}).click();
   const pallet = page.getByRole('dialog', {name: 'Pallet Pricing Calculator', exact: true});
   await expect(pallet.getByText(/Saved pallet pricing/)).toBeVisible();
+  await expect(pallet.locator('pre')).toHaveCount(0);
+  await expect(pallet.getByText('No pallet materials were stored with this snapshot.')).toBeVisible();
+  await page.screenshot({path: info.outputPath('saved-pallet-pricing.png')});
   await expect(pallet.getByRole('button', {name: 'Apply pallet pricing', exact: true})).toHaveCount(0);
   await pallet
     .getByRole('button', {name: /^Close /})
@@ -888,7 +892,7 @@ test('container summary displays net kg separately from gross kg', async ({page}
   await page.getByRole('button', {name: '3D container load', exact: true}).click();
   const table = page.getByRole('table', {name: 'Container load summary'});
   await expect(table.getByRole('columnheader', {name: 'Net (kg)', exact: true})).toBeVisible();
-  await expect(table.getByRole('cell', {name: '4,800', exact: true})).toBeVisible();
+  await expect(table.getByRole('cell', {name: '4,800.0', exact: true})).toBeVisible();
 });
 
 test('review container selection uses saved profiles without dirtying the response', async ({page}) => {

@@ -1,4 +1,14 @@
-import {useContext, Children, useEffect, useRef, useState, useId, type ReactNode, type HTMLAttributes} from 'react';
+import {
+  useContext,
+  Children,
+  useEffect,
+  useRef,
+  useState,
+  useId,
+  type ReactNode,
+  type HTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent
+} from 'react';
 import {ViewTrailContext, ViewTrail, viewLabel} from './view-trail';
 import {createPortal} from 'react-dom';
 import {text} from './api';
@@ -388,6 +398,153 @@ export function EmptyState({title, hint, onClear}: {title: string; hint?: string
           Clear filters
         </button>
       )}
+    </div>
+  );
+}
+
+export type MenuItem = {
+  label: string;
+  /** Accessible name when it should say more than the visible label (e.g. which item it acts on). */
+  ariaLabel?: string;
+  onClick: () => void;
+  disabled?: boolean;
+  /** Destructive: shown last, apart and in red. */
+  danger?: boolean;
+  hint?: string;
+};
+
+/** A button that opens a short list of actions. Escape or a click outside closes it; arrow keys move between
+ * items. Items are role="menuitem" buttons and keep their own accessible names. */
+export function MenuButton({
+  label,
+  ariaLabel,
+  icon,
+  items,
+  disabled = false,
+  className = ''
+}: {
+  label?: string;
+  ariaLabel: string;
+  icon?: IconName;
+  items: MenuItem[];
+  disabled?: boolean;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false),
+    [place, setPlace] = useState<{top?: number; bottom?: number; left?: number; right?: number}>({});
+  const root = useRef<HTMLDivElement>(null),
+    trigger = useRef<HTMLButtonElement>(null),
+    list = useRef<HTMLDivElement>(null),
+    id = useId();
+  // The open list is rendered outside table cells and scroll areas (sticky columns would paint over it):
+  // into the surrounding <dialog> when there is one (the top layer), otherwise into the page body.
+  const host = open ? (trigger.current?.closest('dialog') ?? document.body) : null;
+  const inside = (target: EventTarget | null) =>
+    !!root.current?.contains(target as Node) || !!list.current?.contains(target as Node);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: MouseEvent) => {
+      if (!inside(e.target)) setOpen(false);
+    };
+    // The list is fixed to the viewport (so table and dialog scroll areas never clip it); scrolling or
+    // resizing would leave it behind its button, so it closes instead.
+    const close = (e: Event) => {
+      if (!inside(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', outside);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    list.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus();
+    return () => {
+      document.removeEventListener('mousedown', outside);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [open]);
+  function toggle() {
+    if (!open && trigger.current) {
+      const r = trigger.current.getBoundingClientRect();
+      // Open towards the middle of the window: from the button's left edge in the left half, from its
+      // right edge otherwise; downwards, or upwards when the button is near the bottom.
+      const side =
+        r.left + r.width / 2 < window.innerWidth / 2
+          ? {left: r.left}
+          : {right: Math.max(8, window.innerWidth - r.right)};
+      setPlace(
+        r.bottom + 40 * items.length + 24 > window.innerHeight && r.top > window.innerHeight / 2
+          ? {bottom: window.innerHeight - r.top + 4, ...side}
+          : {top: r.bottom + 4, ...side}
+      );
+    }
+    setOpen(o => !o);
+  }
+  if (!items.length) return null;
+  const ordered = [...items.filter(i => !i.danger), ...items.filter(i => i.danger)];
+  function keys(e: ReactKeyboardEvent) {
+    if (e.key === 'Escape') {
+      if (!open) return;
+      // Close only the menu: without preventDefault the browser also closes the surrounding <dialog>.
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      trigger.current?.focus();
+      return;
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const enabled = [...(list.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+    const at = enabled.indexOf(document.activeElement as HTMLButtonElement);
+    enabled[(at + (e.key === 'ArrowDown' ? 1 : enabled.length - 1)) % enabled.length]?.focus();
+  }
+  return (
+    <div className={'menu-button ' + className} ref={root} onKeyDown={keys}>
+      <button
+        type="button"
+        ref={trigger}
+        className={label ? 'menu-button-trigger' : 'menu-button-trigger icon-only'}
+        aria-label={ariaLabel}
+        title={label ? undefined : ariaLabel}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        disabled={disabled}
+        onClick={toggle}
+      >
+        {icon && <Icon name={icon} />}
+        {label && <span>{label}</span>}
+        {label && <Icon name="down" />}
+      </button>
+      {open &&
+        host &&
+        createPortal(
+          <div
+            ref={list}
+            className="menu-button-list"
+            role="menu"
+            id={id}
+            aria-label={ariaLabel}
+            style={{position: 'fixed', ...place}}
+          >
+            {ordered.map((item, index) => (
+              <button
+                type="button"
+                role="menuitem"
+                key={index}
+                aria-label={item.ariaLabel ?? item.label}
+                disabled={item.disabled}
+                className={(item.danger ? 'danger' : '') + (item.danger && index > 0 ? ' separated' : '')}
+                onClick={() => {
+                  setOpen(false);
+                  item.onClick();
+                }}
+              >
+                <span>{item.label}</span>
+                {item.hint && <small>{item.hint}</small>}
+              </button>
+            ))}
+          </div>,
+          host
+        )}
     </div>
   );
 }

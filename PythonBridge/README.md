@@ -29,6 +29,7 @@ Technical design references:
 - [ofi theme, dark mode, tables and navigation](docs/ofi-theme.md)
 - [Transaction model](docs/transaction-model.md)
 - [Packaging model](docs/packaging-model.md)
+- [Packaging Configs: accepted packaging per Single/Mix product, reuse and Use Packaging Config (165-166)](docs/packaging-configs.md)
 - [Packaging Final components and migration 99](docs/packaging-final-component.md)
 - [Shared conversion output UoM and migration 100](docs/packaging-conversion-output-uom.md)
 - [Response weight, Container Load and density defaults: migration 101](docs/response-weight-loading-density.md)

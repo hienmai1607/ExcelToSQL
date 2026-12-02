@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Icon, type IconName} from './icons';
-import {goTo, sheetIdFrom, sheetNumber} from './route';
+import {configIdFrom, configNumber, goTo, sheetIdFrom, sheetNumber} from './route';
 
 /** Ctrl K / ⌘K: jump to any page the user can open, or straight to a record by its number
  * (OPP-2026-10373, RCP-0000028373 or RCP 28373). Empty search shows favourites and recent pages. */
@@ -106,6 +106,16 @@ export function CommandPalette({
         icon: 'notes',
         run: () => goTo({page: 'recipe-sheets', record: sheetNumber(sheet)})
       });
+    const pkc = /^pkc[-\s]?(\d{1,10})$/i.exec(q);
+    const config = pkc ? configIdFrom(pkc[1]) : null;
+    if (config && canOpen('packaging-configs'))
+      records.push({
+        id: 'pkc:' + config,
+        label: 'Open ' + configNumber(config),
+        detail: 'Packaging Config',
+        icon: 'layout',
+        run: () => goTo({page: 'packaging-configs', record: configNumber(config)})
+      });
     if (!q) {
       const byKey = new Map(items.map(item => [item.key, item]));
       const pinned = favourites.map(key => byKey.get(key)).filter((item): item is PaletteItem => !!item);
@@ -153,7 +163,7 @@ export function CommandPalette({
           aria-controls="command-palette-results"
           aria-activedescendant={results[active] ? 'command-result-' + active : undefined}
           aria-label="Go to page or record"
-          placeholder="Page name, OPP-2026-10373 or RCP-28373"
+          placeholder="Page name, OPP-2026-10373, RCP-28373 or PKC-12"
           value={query}
           onChange={e => setQuery(e.target.value)}
           onKeyDown={e => {

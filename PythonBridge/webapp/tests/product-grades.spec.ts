@@ -241,11 +241,15 @@ test('Copy grades loads an active Product into a draft without saving or changin
   await expect(grades.getByRole('status')).toContainText('SOURCE - Version 2');
 });
 
-test('Copy grades failure preserves the current draft and active versions stay immutable', async ({page}) => {
+test('Copy grades failure preserves the current draft and active versions stay immutable', async ({page}, info) => {
   const {product} = await setup(page);
   await page.getByRole('button', {name: 'Grades for product 7'}).click();
   const active = page.getByRole('dialog', {name: 'Product grades', exact: true});
   await expect(active.getByRole('button', {name: 'Copy grades', exact: true})).toBeDisabled();
+  // An active version says why it is read-only and offers a new version in place.
+  await expect(active.getByRole('note')).toContainText('read-only');
+  await expect(active.getByRole('button', {name: 'Start a new version', exact: true})).toBeEnabled();
+  await page.screenshot({path: info.outputPath('product-grades-active.png')});
   await active.getByRole('button', {name: 'New version', exact: true}).click();
   await page.route('**/grade-copy/sources', r =>
     r.fulfill({json: {rows: [{ID: 81, ProductCode: 'SOURCE', ProductName: 'Source', Version: 2}]}})

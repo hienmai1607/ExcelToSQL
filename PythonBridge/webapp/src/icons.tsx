@@ -28,6 +28,7 @@ const paths = {
   refresh: 'M20 7v5h-5 M4 17v-5h5 M6 7a7 7 0 0 1 12-2l2 2 M4 17l2 2a7 7 0 0 0 12-2',
   moon: 'M20 15A8 8 0 0 1 9 4a8 8 0 1 0 11 11',
   menu: 'M4 6h16 M4 12h16 M4 18h16',
+  more: 'M5 12h.01 M12 12h.01 M19 12h.01',
   save: 'M4 3h13l3 3v15H4z M8 3v6h8V3 M8 21v-8h8v8',
   opportunity: 'M4 20V10h4v10 M10 20V5h4v15 M16 20V2h4v18',
   package: 'm3 7 9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10 M8 4l9 5',

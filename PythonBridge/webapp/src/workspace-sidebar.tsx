@@ -29,6 +29,12 @@ export function navigationGroups(session: Session) {
           icon: 'package',
           allowed: has('Opportunity', 'Packaging', 'PackagingManager')
         },
+        {
+          key: 'packaging-configs',
+          label: 'Packaging Configs',
+          icon: 'layout',
+          allowed: has('Opportunity', 'Packaging', 'PackagingManager')
+        },
         {key: 'materials', label: 'Packaging Material', icon: 'package', allowed: has('Packaging', 'PackagingManager')},
         {key: 'prices', label: 'Packaging Pricing', icon: 'price', allowed: has('Packaging', 'PackagingManager')},
         {

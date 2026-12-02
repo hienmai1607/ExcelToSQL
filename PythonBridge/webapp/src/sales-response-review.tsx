@@ -4,6 +4,9 @@ import {Badge, Modal, Notification} from './ui';
 import {IconButton} from './icons';
 import {LinkedPackagingRequestView} from './linked-packaging-request';
 import {lazyComponent} from './lazy-component';
+import {goTo} from './route';
+import {pageAccess} from './workspace-access';
+import {useSession} from './session';
 // The NPD workspace loads only when a linked recipe is opened.
 const LinkedRecipeRecord = lazyComponent(() => import('./npd').then(m => m.LinkedRecipeRecord));
 
@@ -24,6 +27,8 @@ export type SalesReview = {
   ApprovedByName?: string;
   GroupVersions?: Record<string, string>;
   ParentItemID?: number;
+  /** The Packaging Config captured when Sales accepted this family (migration 165). */
+  PackagingConfigNumber?: string | null;
 };
 export function useSalesReviews(opportunityID: number | undefined) {
   const [data, setData] = useState<{packaging: SalesReview[]; recipe: SalesReview[]}>({packaging: [], recipe: []}),
@@ -61,13 +66,15 @@ function parsed(value: unknown) {
 }
 
 export function SalesReviewCell({review, onSaved}: {review?: SalesReview; onSaved: () => void}) {
+  const session = useSession();
   const [linked, setLinked] = useState<'request' | 'sheet' | null>(null);
   const [open, setOpen] = useState(false),
     [data, setData] = useState<{rows: ResponseRow[]; calculation?: Row} | null>(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [note, setNote] = useState(''),
-    [action, setAction] = useState<'Accept' | 'Return' | null>(null);
+    [action, setAction] = useState<'Accept' | 'Return' | null>(null),
+    [configOutcome, setConfigOutcome] = useState<{Status: string; ConfigNumber: string | null} | null>(null);
   useEffect(() => {
     if (!open || !review) return;
     let active = true;
@@ -75,6 +82,17 @@ export function SalesReviewCell({review, onSaved}: {review?: SalesReview; onSave
     setError('');
     setNote('');
     setAction(null);
+    setConfigOutcome(null);
+    // What acceptance will do with the Packaging Config (166): reuse an identical one, or create one.
+    if (review.Kind === 'packaging' && pageAccess(session, 'packaging-configs'))
+      void call<{items: {ItemID: number; Status: string; ConfigNumber: string | null}[]}>(
+        '/api/packaging-configs/match?request_id=' + review.RequestID
+      )
+        .then(result => {
+          const root = (result.items || []).find(m => m.ItemID === review.ID || m.ItemID === review.ParentItemID);
+          if (active && root) setConfigOutcome(root);
+        })
+        .catch(() => {});
     void call<{rows: ResponseRow[]; calculation?: Row}>(`/api/opportunity/response-reviews/${review.Kind}/${review.ID}`)
       .then(result => {
         if (active) setData(result);
@@ -121,6 +139,20 @@ export function SalesReviewCell({review, onSaved}: {review?: SalesReview; onSave
                 : review.SalesReviewStatus
           }
         />
+        {review.Kind === 'packaging' &&
+          review.SalesReviewStatus === 'Accepted' &&
+          review.PackagingConfigNumber &&
+          pageAccess(session, 'packaging-configs') && (
+            <button
+              type="button"
+              className="record-link packaging-config-link"
+              aria-label={'Open Packaging Config ' + review.PackagingConfigNumber}
+              title="Accepted packaging saved as a reusable Packaging Config"
+              onClick={() => goTo({page: 'packaging-configs', record: String(review.PackagingConfigNumber)})}
+            >
+              {review.PackagingConfigNumber}
+            </button>
+          )}
         {available && (
           <>
             <button
@@ -190,6 +222,16 @@ export function SalesReviewCell({review, onSaved}: {review?: SalesReview; onSave
                 <p className="sales-review-metadata">
                   PIC: {text(review.PIC)} · Manager approval: {text(review.ApprovedByName)} · {review.RequestNumber}
                 </p>
+                {configOutcome && review.CanReview && (
+                  <p className="sales-review-config" role="note">
+                    {configOutcome.Status === 'Matches'
+                      ? 'Packaging Config: identical to ' + configOutcome.ConfigNumber + '; acceptance reuses it.'
+                      : 'Packaging Config: acceptance creates a new config' +
+                        (configOutcome.Status === 'Changed'
+                          ? ' (changed from ' + configOutcome.ConfigNumber + ').'
+                          : '.')}
+                  </p>
+                )}
                 {review.Kind === 'recipe' ? (
                   <>
                     <div className="sales-review-summary">

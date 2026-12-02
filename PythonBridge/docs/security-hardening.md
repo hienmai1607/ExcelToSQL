@@ -40,6 +40,17 @@ With Windows authentication, the browser attaches the user's identity to every r
   - IIS may not send `X-Forwarded-Proto`. On the VM, either set `SECURITY_HSTS=1` or add the header in IIS.
 - `/docs` (Swagger) is left without the workbench policy because it loads its own resources.
 
+### Compression and browser caching (December 2026, `core/main.py`, `core/security.py`)
+- **Compression:** responses over 1 KB are compressed with gzip for clients that ask for it (browsers).
+  - Measured on the desktop: one page of the Opportunity list went from 980 KB to 109 KB (1.3 s to 0.36 s).
+  - The workbench script went from 706 KB to 215 KB, and the stylesheet from 243 KB to 41 KB.
+  - Excel/WinHTTP clients that do not send `Accept-Encoding: gzip` receive plain responses as before.
+- **Caching:**
+  - Built files under `/workbench/assets/` (scripts, styles, images, fonts) are sent with `Cache-Control: public, max-age=31536000, immutable`. Their names contain a content hash, so each build gets new names.
+  - Workbench pages are sent with `Cache-Control: no-cache`, so a new release is picked up on the next load without a hard refresh.
+  - A missing asset (404 JSON) is never cached this way.
+- **IIS on the VM:** dynamic compression in IIS is not needed for these responses. If it is already on, IIS passes the API's gzip through.
+
 ### Local-only authentication modes (`core/auth.py`)
 - `local_windows` and `development_header` now accept callers on the same machine only (`127.0.0.1`/`::1`). Other callers get `403 "This API accepts local connections only…"`.
   - Before this change, starting the API with `--host 0.0.0.0` in those modes let anyone on the network act as the account running the API, or as any user they named.

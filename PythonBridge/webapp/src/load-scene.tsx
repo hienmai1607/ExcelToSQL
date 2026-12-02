@@ -220,8 +220,8 @@ export function LoadScene({
         />
         <IconButton icon="topView" label="Top view" onClick={() => setView({yaw: 0, pitch: 1.56, zoom: 1})} />
         <IconButton icon="refresh" label="Reset view" onClick={() => setView({yaw: -0.65, pitch: 0.65, zoom: 1})} />
+        <small className="load-hint">Drag to rotate</small>
       </div>
-      <small>Drag to rotate.</small>
     </div>
   );
 }

@@ -726,9 +726,9 @@ test('calculator no longer exposes reference or history controls', async ({page}
 test('copy reference is opened from the response header', async ({page}) => {
   const {dialog, editor} = await setup(page);
   await dialog.getByRole('button', {name: 'Close pricing calculator', exact: true}).click();
-  await editor.getByRole('button', {name: 'Copy reference for item 1', exact: true}).click();
-  const popup = page.getByRole('dialog', {name: 'Copy reference', exact: true});
-  await expect(popup.getByLabel('Reference for all sections', {exact: true})).toBeVisible();
+  await editor.getByRole('button', {name: 'Start from for item 1', exact: true}).click();
+  const popup = page.getByRole('dialog', {name: 'Start from', exact: true});
+  await expect(popup.getByRole('button', {name: 'Any saved response', exact: true})).toBeVisible();
   await popup.getByRole('button', {name: 'Cancel', exact: true}).click();
   await expect(popup).toHaveCount(0);
   await expect(editor).toBeVisible();
@@ -1115,7 +1115,7 @@ test('secondary calculated price and MOQ are readonly, saved with calculator and
   await expect(editor.getByLabel('Secondary price per unit', {exact: true})).toHaveValue('');
 });
 
-test('saved pricing remains view-only for an approved item and blocked type', async ({page}) => {
+test('saved pricing remains view-only for an approved item and blocked type', async ({page}, info) => {
   const {editor, dialog, writes} = await setup(page);
   await dialog.getByRole('button', {name: 'Close pricing calculator', exact: true}).click();
   await page.route('**/api/packaging/requests?**', r =>
@@ -1137,17 +1137,23 @@ test('saved pricing remains view-only for an approved item and blocked type', as
     })
   );
   await editor.getByRole('button', {name: 'Refresh items', exact: true}).click();
-  await editor.getByRole('button', {name: 'View saved pricing for item 1', exact: true}).click();
+  await editor.getByRole('button', {name: 'More actions for item 1', exact: true}).click();
+  await editor.getByRole('menuitem', {name: 'View saved pricing for item 1', exact: true}).click();
   const history = page.getByRole('dialog', {name: 'Saved packaging pricing', exact: true});
-  await expect(history.getByText('PKG-Label — Label', {exact: true})).toBeVisible();
+  await expect(history.getByRole('table', {name: /materials$/}).getByText('PKG-Label', {exact: true})).toBeVisible();
   await expect(history.getByText(/23,000 VND/)).toBeVisible();
   await history.getByText('Opportunity item and product versions', {exact: true}).click();
   await expect(history.getByText(/Opportunity item: 7/)).toBeVisible();
   await expect(history.getByText(/Grade version: 2/)).toBeVisible();
   await expect(history.getByText('Reference pricing #8', {exact: true})).toBeVisible();
-  await history.getByText('Stored dimensions, vendor prices and conversions', {exact: true}).click();
-  await expect(history.getByText(/Effective 2026-01-01 to 2026-12-31/)).toBeVisible();
-  await expect(history.getByText(/Formula: D1\*D2\/1000000/)).toBeVisible();
+  await history.getByText('Price sources and conversions', {exact: true}).first().click();
+  const sources = history.getByRole('table', {name: /price sources$/}).first();
+  await expect(sources).toContainText(/2026 – .*2026/);
+  await expect(sources).toContainText('D1*D2/1000000');
+  // Stored values are shown as fields, never as raw JSON, and the dialog does not scroll sideways.
+  await expect(history.getByText(/[{}]"?D1/)).toHaveCount(0);
+  expect(await history.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({path: info.outputPath('saved-packaging-pricing.png')});
   await expect(history.getByRole('button', {name: 'Apply to response'})).toHaveCount(0);
   expect(writes).toHaveLength(0);
 });

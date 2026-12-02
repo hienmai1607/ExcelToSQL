@@ -284,3 +284,31 @@ def sorted_grid(username, page, page_size, sort, opportunity_number=None, custom
         row.pop("EfficiencyPalletAreaMM2",None)
         row.update(values if visible else {key:None for key in values})
     return {"rows": complete_stage_summaries(add_tcb_columns(result[0])), "total": result[1][0]["Total"], "page": page, "page_size": page_size}
+
+
+# The workbench reads only the plan identity, inputs and headline results of saved load plans. The pallet
+# pricing and weight snapshots inside each plan's Result serve server-side costing (already applied above)
+# and the Excel/TCB-version readers, which call sorted_grid directly; the web list drops them. They were
+# more than half of the Opportunity list payload (each item repeats them for up to five containers).
+_WEB_PLAN_DROP = ("PalletPricingSnapshot", "WeightSnapshot")
+
+
+def _slim_plan(plan):
+    if isinstance(plan, dict) and isinstance(plan.get("Result"), dict):
+        return {**plan, "Result": {k: v for k, v in plan["Result"].items() if k not in _WEB_PLAN_DROP}}
+    return plan
+
+
+def slim_web_rows(rows):
+    for row in rows:
+        for key in ("LoadPlanJSON", "ContainerPlansJSON"):
+            value = row.get(key)
+            if not value:
+                continue
+            try:
+                data = json.loads(value) if isinstance(value, str) else value
+            except (TypeError, ValueError):
+                continue
+            data = [_slim_plan(p) for p in data] if isinstance(data, list) else _slim_plan(data)
+            row[key] = json.dumps(data, separators=(",", ":")) if isinstance(value, str) else data
+    return rows

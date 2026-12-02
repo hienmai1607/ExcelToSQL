@@ -20,7 +20,7 @@ body{background:var(--surface-alt)}
 .sidebar nav{display:grid;gap:12px;margin:0;flex:1;align-content:start}
 .nav-group{min-width:0}
 .nav-group-title{margin:0 8px 5px;font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--text-muted)}
-.sidebar nav button{width:100%;min-height:32px;padding:7px 9px;gap:9px;border-radius:5px}
+.sidebar nav button{width:100%;min-height:32px;padding:6px 9px;gap:9px;border-radius:5px}
 .sidebar nav button svg{width:17px;height:17px;flex-shrink:0}
 .sidebar nav button .nav-text{font-size:13px;overflow:hidden;text-overflow:ellipsis}
 .sidebar nav button:hover:not(:disabled){background:#272f47;color:#fff}

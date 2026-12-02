@@ -1,4 +1,4 @@
-import {test, expect, type Page} from '@playwright/test';
+import {test, expect, type Page, type Locator} from '@playwright/test';
 import {applyReference, clearCopiedSection} from '../src/packaging-copy-reference';
 import {fieldPayload, webResponseFields} from '../src/packaging-fields';
 import {palletizationValue} from '../src/tcb-model';
@@ -195,19 +195,33 @@ async function setup(page: Page, manager = false, unpriced = false) {
   return {editor, writes, previews};
 }
 
+/** Start from… → Any saved response → the response of PRD-<id> (PCR-<id>), keeping only `keep` sections. */
+async function copyFrom(page: Page, editor: Locator, id: number, keep: string[]) {
+  await editor.getByRole('button', {name: 'Start from for item 1', exact: true}).click();
+  const popup = page.getByRole('dialog', {name: 'Start from', exact: true});
+  await popup.getByRole('button', {name: 'Any saved response', exact: true}).click();
+  await popup.getByRole('radio', {name: 'Use PCR-' + id + ' · PRD-' + id, exact: true}).click();
+  const preview = popup.getByRole('region', {name: 'Sections to copy'});
+  await expect(preview.getByRole('checkbox').first()).toBeVisible();
+  for (const box of await preview.getByRole('checkbox').all()) {
+    const name = (await box.getAttribute('aria-label'))!.replace('Copy ', '');
+    if (!keep.includes(name) && (await box.isEnabled()) && (await box.isChecked())) await box.uncheck();
+  }
+  return {popup, preview};
+}
+
 test('copy separate references per section and preserve their source identities on save', async ({page}) => {
   const {editor, writes, previews} = await setup(page);
-  await editor.getByRole('button', {name: 'Copy reference for item 1', exact: true}).click();
-  const popup = page.getByRole('dialog', {name: 'Copy reference', exact: true});
-  await popup.getByLabel('Use one reference for all available sections', {exact: true}).uncheck();
-  for (const section of [...orders, 'Palletization'])
-    await expect(popup.getByLabel(section + ' reference', {exact: true})).toBeVisible();
-  await popup.getByLabel('Primary reference', {exact: true}).selectOption('10');
-  await popup.getByLabel('Secondary reference', {exact: true}).selectOption('20');
-  await popup.getByRole('button', {name: 'Preview copy', exact: true}).click();
-  await expect(popup.getByLabel('Reference copy preview', {exact: true})).toBeVisible();
-  expect(previews[0]).toEqual({LayerCount: 4, sections: {Primary: 10, Secondary: 20}});
-  await popup.getByRole('button', {name: 'Copy to response', exact: true}).click();
+  // Sections from different sources: copy twice, keeping one section each time.
+  let {popup} = await copyFrom(page, editor, 10, ['Primary']);
+  expect(previews[0]).toEqual({
+    LayerCount: 4,
+    sections: {Primary: 10, Secondary: 10, Tertiary: 10, Quaternary: 10, Palletization: 10}
+  });
+  await popup.getByRole('button', {name: 'Copy 1 section', exact: true}).click();
+  ({popup} = await copyFrom(page, editor, 20, ['Secondary']));
+  await popup.getByRole('button', {name: 'Copy 1 section', exact: true}).click();
+  await expect(editor.getByText(/Copied from PCR-10 · PRD-10, PCR-20 · PRD-20 \(Primary, Secondary\)/)).toBeVisible();
   await expect(editor.getByLabel('No of Primary Unit', {exact: true})).toHaveValue('9');
   await editor.getByRole('button', {name: 'Review & save', exact: true}).click();
   await page.getByRole('button', {name: 'Confirm save', exact: true}).click();
@@ -220,12 +234,9 @@ test('copy separate references per section and preserve their source identities 
 
 test('one reference copies all five available sections and popup stays within viewport', async ({page}) => {
   const {editor, previews} = await setup(page);
-  await editor.getByRole('button', {name: 'Copy reference for item 1', exact: true}).click();
-  const popup = page.getByRole('dialog', {name: 'Copy reference', exact: true});
-  await popup.getByLabel('Reference for all sections', {exact: true}).selectOption('10');
-  await popup.getByRole('button', {name: 'Preview copy', exact: true}).click();
-  await expect(popup.getByLabel('Reference copy preview', {exact: true})).toBeVisible();
+  const {popup} = await copyFrom(page, editor, 10, [...orders, 'Palletization']);
   expect(Object.keys(previews[0].sections)).toEqual([...orders, 'Palletization']);
+  await expect(popup.getByRole('button', {name: 'Copy 5 sections', exact: true})).toBeEnabled();
   for (const width of [1920, 1280, 390]) {
     await page.setViewportSize({width, height: 1080});
     const overflow = await popup.evaluate(e => ({
@@ -242,20 +253,16 @@ test('one reference copies all five available sections and popup stays within vi
     expect(overflow.pixels, JSON.stringify({width, ...overflow})).toBeLessThanOrEqual(1);
   }
   await page.setViewportSize({width: 1280, height: 1080});
-  await page.screenshot({path: 'test-results/copy-reference-popup.png'});
+  await page.screenshot({path: 'test-results/start-from-responses.png'});
   await popup.getByRole('button', {name: 'Cancel', exact: true}).click();
   await expect(editor.getByRole('button', {name: 'Review & save', exact: true})).toBeDisabled();
 });
 
 test('missing quote keeps the copied material and blank price visible in calculator', async ({page}) => {
   const {editor} = await setup(page, false, true);
-  await editor.getByRole('button', {name: 'Copy reference for item 1', exact: true}).click();
-  const popup = page.getByRole('dialog', {name: 'Copy reference', exact: true});
-  await popup.getByLabel('Use one reference for all available sections', {exact: true}).uncheck();
-  await popup.getByLabel('Primary reference', {exact: true}).selectOption('10');
-  await popup.getByRole('button', {name: 'Preview copy', exact: true}).click();
-  await expect(popup.getByLabel('Reference copy preview', {exact: true})).toContainText('price blank');
-  await popup.getByRole('button', {name: 'Copy to response', exact: true}).click();
+  const {popup, preview} = await copyFrom(page, editor, 10, ['Primary']);
+  await expect(preview).toContainText('price blank');
+  await popup.getByRole('button', {name: 'Copy 1 section', exact: true}).click();
   await editor.getByRole('button', {name: 'Primary Pricing Calculator', exact: true}).click();
   const calculator = page.getByRole('dialog', {name: 'Primary Pricing Calculator', exact: true});
   await expect(calculator.getByLabel('Copied materials without pricing', {exact: true})).toContainText('PKG-50');
@@ -298,13 +305,9 @@ test('unpriced copied pallet material remains visible without enabling a partial
       }
     })
   );
-  await editor.getByRole('button', {name: 'Copy reference for item 1', exact: true}).click();
-  const popup = page.getByRole('dialog', {name: 'Copy reference', exact: true});
-  await popup.getByLabel('Use one reference for all available sections', {exact: true}).uncheck();
-  await popup.getByLabel('Palletization reference', {exact: true}).selectOption('10');
-  await popup.getByRole('button', {name: 'Preview copy', exact: true}).click();
-  await expect(popup.getByLabel('Reference copy preview', {exact: true})).toContainText('PKG-PAL');
-  await popup.getByRole('button', {name: 'Copy to response', exact: true}).click();
+  const {popup, preview} = await copyFrom(page, editor, 10, ['Palletization']);
+  await expect(preview).toContainText('PKG-PAL');
+  await popup.getByRole('button', {name: 'Copy 1 section', exact: true}).click();
   await editor.getByRole('button', {name: 'Pallet Pricing Calculator', exact: true}).click();
   const calculator = page.getByRole('dialog', {name: 'Pallet Pricing Calculator', exact: true});
   await expect(calculator.getByLabel('Copied pallet materials without pricing', {exact: true})).toContainText(
