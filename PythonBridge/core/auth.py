@@ -7,7 +7,8 @@ Modes:
   development_header: explicitly insecure local testing with X-User-Name.
 
 local_windows and development_header accept callers on this machine only: either would otherwise let
-anyone who can reach the port act as the service account or as any user they name.
+anyone who can reach the port act as the service account or as any user they name. For a test period,
+development_header also accepts the PCs listed in AUTH_TEST_CLIENTS. There is no password: test data only.
 
 Resolved access is cached per user for AUTH_CACHE_SECONDS (default 30, 0 disables) so a request does
 not repeat the 2-3 identity queries. Administrator saves clear the cache at once in their worker;
@@ -26,7 +27,7 @@ import time
 from fastapi import Depends, Header, HTTPException
 
 from db import get_raw_cursor
-from security import is_loopback
+from security import is_loopback, is_test_client
 
 security_log = logging.getLogger("bridge.security")
 _cache: dict[str, tuple[float, "AccessContext"]] = {}
@@ -76,7 +77,13 @@ def _presented_username(
     client_host: str | None = None,
 ) -> str:
     mode = os.environ.get("AUTH_MODE", "local_windows").strip().lower()
-    if mode in ("local_windows", "development_header") and not is_loopback(client_host):
+    if mode == "development_header" and not is_loopback(client_host) and not is_test_client(client_host):
+        security_log.warning("auth_refused mode=%s reason=remote_client client=%s", mode, client_host)
+        raise HTTPException(
+            status_code=403,
+            detail=f"This PC ({client_host}) is not on the test list. Ask the administrator to add it to AUTH_TEST_CLIENTS.",
+        )
+    if mode == "local_windows" and not is_loopback(client_host):
         security_log.warning("auth_refused mode=%s reason=remote_client client=%s", mode, client_host)
         raise HTTPException(
             status_code=403, detail="This API accepts local connections only. Use the company HTTPS address."

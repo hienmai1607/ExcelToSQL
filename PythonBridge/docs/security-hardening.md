@@ -55,7 +55,8 @@ With Windows authentication, the browser attaches the user's identity to every r
 - `local_windows` and `development_header` now accept callers on the same machine only (`127.0.0.1`/`::1`). Other callers get `403 "This API accepts local connections only…"`.
   - Before this change, starting the API with `--host 0.0.0.0` in those modes let anyone on the network act as the account running the API, or as any user they named.
 - `local_windows` also refuses requests that carry `X-Authenticated-User` or `X-Proxy-Secret`. Those headers mean an authenticating proxy sits in front, where this mode would make every user the service account; the fix is `AUTH_MODE=trusted_proxy`.
-- `trusted_proxy` (the VM) is unchanged.
+- `trusted_proxy` is unchanged.
+- **Test period:** with `development_header`, the PCs listed in `AUTH_TEST_CLIENTS` may sign in too. See [Testing from other PCs](authentication-and-deployment.md#testing-from-other-pcs).
 
 ### Security log
 Refusals are logged on the `bridge.security` logger:
@@ -70,13 +71,14 @@ No SQL migration is required. The new optional settings and their defaults:
 | Setting | Default | Purpose |
 |---|---|---|
 | `AUTH_CACHE_SECONDS` | `30` | Access cache lifetime; `0` disables |
+| `AUTH_TEST_CLIENTS` | empty | Test PCs allowed to use `development_header` |
 | `ALLOWED_ORIGINS` | empty | Extra sites allowed to write through browsers |
 | `SECURITY_HSTS` | off | `1` sends HSTS even without `X-Forwarded-Proto` |
 
 ## Deployment
 1. Deploy `core/` (new file `core/security.py`) from the same commit as `webapp/dist`.
 2. Restart the API, including its worker processes.
-3. On the VM, keep `AUTH_MODE=trusted_proxy`. Optionally set `SECURITY_HSTS=1`, since the VM is HTTPS-only.
+3. On a VM that uses the company sign-in, keep `AUTH_MODE=trusted_proxy`. Optionally set `SECURITY_HSTS=1`, since the VM is HTTPS-only.
 4. Users hard-refresh.
 
 ## Verification

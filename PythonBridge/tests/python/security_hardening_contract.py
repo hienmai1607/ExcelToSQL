@@ -21,7 +21,7 @@ from fastapi import HTTPException  # noqa: E402
 from starlette.datastructures import MutableHeaders  # noqa: E402
 
 import auth  # noqa: E402
-from security import WORKBENCH_CSP, add_security_headers, cross_site_reason, is_loopback  # noqa: E402
+from security import WORKBENCH_CSP, add_security_headers, cross_site_reason, is_loopback, is_test_client  # noqa: E402
 
 
 class CrossSite(unittest.TestCase):
@@ -116,6 +116,25 @@ class LocalModes(unittest.TestCase):
                     auth._presented_username("alice", None, None, "10.0.0.5")
                 self.assertEqual(caught.exception.status_code, 403)
                 self.assertTrue(auth._presented_username("alice", None, None, "127.0.0.1"))
+
+    def test_listed_test_pcs_may_use_typed_sign_in_only(self):
+        listed = {"AUTH_TEST_CLIENTS": "10.1.2.15, 10.1.3.0/24"}
+        with patch.dict(os.environ, {"AUTH_MODE": "development_header", **listed}):
+            for host in ("10.1.2.15", "10.1.2.15:51234", "::ffff:10.1.2.15", "10.1.3.200", "127.0.0.1"):
+                self.assertEqual(auth._presented_username("hien.mt", None, None, host), "hien.mt", host)
+            for host in ("10.1.2.16", "10.1.4.1", "10.1.2.150", "unknown"):
+                with self.assertRaises(HTTPException) as refused:
+                    auth._presented_username("hien.mt", None, None, host)
+                self.assertEqual(refused.exception.status_code, 403)
+                self.assertIn(host, refused.exception.detail)
+        # The list never applies to the mode that would make every caller the service account.
+        with patch.dict(os.environ, {"AUTH_MODE": "local_windows", **listed}), self.assertRaises(HTTPException):
+            auth._presented_username("hien.mt", None, None, "10.1.2.15")
+
+    def test_invalid_or_too_wide_test_lists_open_nothing(self):
+        for value in ("", " , ", "*", "0.0.0.0/0", "10.0.0.0/8", "::/0", "10.1.2", "10.1.2.0/99"):
+            with patch.dict(os.environ, {"AUTH_TEST_CLIENTS": value}):
+                self.assertFalse(is_test_client("10.1.2.15"), value)
 
     def test_local_windows_refuses_to_run_behind_an_identity_proxy(self):
         with patch.dict(os.environ, {"AUTH_MODE": "local_windows"}):

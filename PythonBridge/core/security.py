@@ -4,9 +4,11 @@
   browser attaches the user's identity to any request, including one a malicious page makes.
 - add_security_headers: response headers that stop script injection, framing and content sniffing.
 - is_loopback: the local authentication modes accept callers on this machine only.
+- is_test_client: PCs listed in AUTH_TEST_CLIENTS that may also use development_header during a test period.
 """
 
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
+import logging
 import os
 from urllib.parse import urlsplit
 
@@ -113,3 +115,32 @@ def is_loopback(host: str | None) -> bool:
         return ip_address(host.split("%")[0]).is_loopback
     except ValueError:
         return False
+
+
+def is_test_client(host: str | None) -> bool:
+    """True for an address listed in AUTH_TEST_CLIENTS (comma-separated addresses or ranges such as 10.1.2.0/24).
+
+    Empty by default. Entries that are invalid or wider than /16 (IPv6: /48) are ignored and logged, so a typing
+    mistake never opens the API to everyone.
+    """
+    entries = [e.strip() for e in os.environ.get("AUTH_TEST_CLIENTS", "").split(",") if e.strip()]
+    if not host or not entries:
+        return False
+    if host.count(":") == 1:
+        host = host.split(":")[0]  # IIS forwards IPv4 callers as address:port
+    try:
+        address = ip_address(host.split("%")[0])
+    except ValueError:
+        return False
+    address = getattr(address, "ipv4_mapped", None) or address
+    found = False
+    for entry in entries:
+        try:
+            network = ip_network(entry, strict=False)
+        except ValueError:
+            network = None
+        if network is None or network.prefixlen < (16 if network.version == 4 else 48):
+            logging.getLogger("bridge.security").error("auth_test_clients ignored_entry=%s", entry)
+        elif address in network:
+            found = True
+    return found

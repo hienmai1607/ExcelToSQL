@@ -39,6 +39,8 @@ To go back, restore the database backup together with the old folders.
 - Submit and Approve refuse an ingredient at 0%.
 - Users with a saved layout see new Ingredients Master columns after Reset layout.
 
+Sign-in with a typed user ID from testers' own PCs: [Testing from other PCs](authentication-and-deployment.md#testing-from-other-pcs).
+
 Details: [Ingredient profile](ingredient-profile.md), [Recipe Codes](recipe-codes.md), [NPD recipes](npd-recipes.md), [Vendors](vendor-master.md).
 
 ## Validation
