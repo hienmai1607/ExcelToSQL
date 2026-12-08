@@ -148,7 +148,7 @@ class ComponentWorkflow(Desktop):
   recipe=next(r for r in reread['Inputs']['MaterialCosts'] if r['Path']=='0/1')
   component=next(r for r in recipe['Components'] if r['SystemKey']=='Seasoning')
   self.assertEqual(D(component['USDPerLb']),D('.3'));self.assertEqual(component['ManualFields'],['USDPerLb'])
-  self.assertEqual(component['SourceSheetID'],self.sheet['ID']);self.assertEqual(component['CostBasis'],'FinishedProduct')
+  self.assertEqual(component['SourceSheetID'],self.sheet['ID']);self.assertEqual(component['CostBasis'],'Ingredient')
   self.assertTrue(reread['Inputs']['ProcessLosses'][0]['Codes'][0]['ManualLoss'])
   self.assertEqual(reread['NPDRecipe']['SheetID'],self.sheet['ID'])
 
@@ -243,8 +243,12 @@ class ComponentWorkflow(Desktop):
   value=obj(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'])
   self.assertEqual(D(value['Inputs']['ProcessLosses'][0]['Ratios'][0]),D('0.56'))
   recipe=next(r for r in value['Inputs']['MaterialCosts'] if r['Path']=='0/1')
-  self.assertEqual(D(recipe['SeasoningUSDPerLb']),D('0.226796'))
-  self.assertEqual(recipe['SeasoningCostBasis'],'FinishedProduct')
+  self.assertEqual(D(recipe['SeasoningUSDPerLb']),D('4.535924'))
+  self.assertEqual(recipe['SeasoningCostBasis'],'Ingredient')
+  # The same cost per lb of finished product as the sheet calculated.
+  from types import SimpleNamespace
+  from recipe_components import component_contribution
+  self.assertAlmostEqual(component_contribution(SimpleNamespace(Components=None,SeasoningUSDPerLb=D(recipe['SeasoningUSDPerLb']),SeasoningRatio=D(recipe['SeasoningRatio']),SeasoningCostBasis='Ingredient',OilUSDPerLb=D(0),OilPct=D(0))),D('0.226796185'),places=6)
   for row in value['Inputs']['MaterialCosts']:
    if row['Path']!='0/1':self.assertEqual(D(row['SeasoningRatio']),5)
 

@@ -442,7 +442,7 @@ export function PackagingMaster({entity, canWrite}: {entity: MasterEntity; canWr
                 placeholder={
                   f === 'search'
                     ? entity === 'vendors'
-                      ? 'Vendor name or address starts with…'
+                      ? 'Vendor name, NPD Code or address starts with…'
                       : 'Code or name starts with…'
                     : undefined
                 }

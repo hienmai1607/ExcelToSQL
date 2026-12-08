@@ -36,7 +36,7 @@ CONFIG={
  "packaging-types":dict(table="v_PackagingTypeWeb",filename="Packaging_Type_Local_Update.xlsm",title="Packaging Type Master",editable={"ParentType","PackagingType","Shipping","FinalComponent","Status",*TYPE_FLAGS}),
  "pallets":dict(table="v_PalletMaster",filename="Pallet_Master_Local_Update.xlsm",title="Pallet Master",editable={"UnitOfMeasure","Width","Length","PalletPriceUSDPerEA","Status",*PALLET_CAPACITY_LABELS}),
  "uoms":dict(table="UoM",filename="UoM_Local_Update.xlsm",title="UoM",editable={"UoMCode","UoMName","Category","BaseFactor","Status"}),
- "vendors":dict(table="Vendor",filename="Vendor_Local_Update.xlsm",title="Vendor",editable={"VendorName","Address","Status","CurrencyCode"}),
+ "vendors":dict(table="Vendor",filename="Vendor_Local_Update.xlsm",title="Vendor",editable={"VendorName","NPDCode","Address","Status","CurrencyCode"}),
  "materials":dict(table="PackagingMaterial",filename="Packaging_Material_Local_Update.xlsm",title="Packaging Material",
   editable={"MaterialName","UnitOfMeasure","Status","PackagingType","TareWeight","TareWeightBasis"}),
  "prices":dict(table="PackagingPrice",filename="Packaging_Pricing_Local_Update.xlsm",title="Packaging Pricing",
@@ -132,7 +132,7 @@ def build(entity,body,data,base,labels=None):
  "B6":body.page,"B7":body.layout.page_size,"B8":data["total"],"B9":labels.get("material_id",""),"B10":labels.get("currency_id",""),"B11":values.get("as_of","")}
  return render(entity,spec,required,keys,rows,hidden,body,base,inputs,data.get("dropdowns",{"Command":["C","U"],"Status":["Active","Block"]}))
 
-def render(entity,spec,required,keys,rows,hidden,body,base,inputs,dropdowns):
+def render(entity,spec,required,keys,rows,hidden,body,base,inputs,dropdowns,text_cells=False,freeze_cols=0):
  """Fill the shared base workbook; also used by the NPD ingredient masters."""
  config=[["Version",TEMPLATE_VERSIONS["masters"]],["API",base.rstrip("/")],["Layout",body.layout.model_dump_json()],["Pending","0"],
  ["LoadedPage",body.page],["Entity",entity],["Editable","|".join(sorted(spec["editable"]))],["Required","|".join(required)],["Title",spec["title"]]]
@@ -143,7 +143,7 @@ def render(entity,spec,required,keys,rows,hidden,body,base,inputs,dropdowns):
   for ref,value in inputs.items():
    control,count=re.subn(r'<c\b[^>]*\br="'+ref+r'"[^>]*>.*?</c>',lambda _:'<c r="'+ref+'" t="inlineStr"><is><t>'+escape(str(value))+'</t></is></c>',control,count=1,flags=re.S)
    if count!=1:raise RuntimeError("Master control template is incomplete.")
-  replacements={"xl/styles.xml":styles,"xl/worksheets/sheet1.xml":sheet(rows,hidden,True,True,ids),
+  replacements={"xl/styles.xml":styles,"xl/worksheets/sheet1.xml":sheet(rows,hidden,True,True,ids,colors["text"] if text_cells else None,freeze_cols),
    "xl/worksheets/sheet2.xml":control.encode(),"xl/worksheets/sheet3.xml":sheet(config)}
   out=io.BytesIO()
   with zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED) as target:
@@ -276,6 +276,9 @@ def prepare(entity,edit,source,ctx):
  if entity in ("prices","raw-prices") and "BaseUoM" in edit.changes:data["PriceBasis"]=edit.changes["BaseUoM"]
  if entity=="vendors":
   data.pop("CurrencyCode",None)
+  # Sent only when changed. Codes such as 123 arrive as numbers.
+  code=data.pop("NPDCode",None)
+  if "NPDCode" in edit.changes:data["NPDCode"]=(str(int(code)) if isinstance(code,float) and code.is_integer() else str(code if code is not None else "").strip()) or None
   data["CurrencyID"]=source.get("CurrencyID")
   if "CurrencyCode" in edit.changes:
    code=edit.changes["CurrencyCode"]

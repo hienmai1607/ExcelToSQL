@@ -1,12 +1,12 @@
 # NPD recipes
 
-The NPD workspace contains Ingredients Master, Ingredient Pricing, Recipe Requests and Recipe Sheets. Apply SQL migrations 154 through 157 before deploying the matching API and web build. The migrations add schema, audit records, NPD Member / NPD Manager role templates, Salt/Oil/Seasoning components and a Seasoning process. Existing users are not assigned new roles automatically. Sales creates Recipe Requests using its Opportunity edit authority.
+The NPD workspace contains Ingredients Master, Ingredient Pricing, Recipe Requests, Recipe Sheets and Recipe Codes. Apply SQL migrations 154 through 157 before deploying the matching API and web build. The migrations add schema, audit records, NPD Member / NPD Manager role templates, Salt/Oil/Seasoning components and a Seasoning process. Existing users are not assigned new roles automatically. Sales creates Recipe Requests using its Opportunity edit authority.
 
 ## Optional confirmation and captured requirements
 
 Requires Recipe confirmation is maintained on a Product Grade version or on an Opportunity grade snapshot. A newly selected Product inherits its active Grade version setting. The Opportunity snapshot is independent of subsequent master changes. Products without this setting can use manual TCB components without a Recipe Request.
 
-Enabled standalone products and individual Mix children show Recipe requirements: Launching date and Special comments. Mix parents do not receive ingredient recipes. Recipe Requests are created from Opportunity only. The Recipe Requests workspace lists existing requests; its Items count opens an inline item list with Product Info, Recipe Request and Recipe Sheets tabs, PIC display and paging. NPD managers and administrators can assign a PIC directly from the Review cell, using the same member validation and row-version checks as the request editor. The Opportunity items Recipe Request tab selects eligible items from the same Opportunity. Response due and Request notes are entered inline below the table; creation uses these selected items without another picker popup. Uncertain replies are retried with the same creation key and payload. The request captures these requirements, Product Grades, net weight, annual units and estimated award percentage; client-supplied replacement requirements are ignored.
+Enabled standalone products and individual Mix children show Recipe requirements: Launching date and Special comments. Mix parents do not receive ingredient recipes. Recipe Requests are created from Opportunity only. The Recipe Requests workspace lists existing requests; its Items count opens an inline item list with Product Info, Recipe Request and Recipe Codes tabs, PIC display and paging. NPD managers and administrators can assign a PIC directly from the Review cell, using the same member validation and row-version checks as the request editor. The Opportunity items Recipe Request tab selects eligible items from the same Opportunity. Response due and Request notes are entered inline below the table; creation uses these selected items without another picker popup. Uncertain replies are retried with the same creation key and payload. The request captures these requirements, Product Grades, net weight, annual units and estimated award percentage; client-supplied replacement requirements are ignored.
 
 One linked Recipe Request is allowed per Opportunity item. Its grades, Product identity, confirmation flag and requirements are locked in both the editor and database. A completed approval retains the link so NPD can create a revision. A manager may close the link with a reason after returning pending submissions; closing releases those edits and allows a new request. Approved sheets remain immutable. A former approval continues to supply seasoning until replaced, unless confirmation is disabled or the grade composition changes. Stale approvals cannot satisfy required confirmation.
 
@@ -14,7 +14,7 @@ Requests and sheets use creation keys for retry recovery. Row versions reject st
 
 ## Ingredients, quantities and prices
 
-Ingredients Master and Ingredient Pricing use the shared master layout, search/status filters, sorting, export, column preferences and paging. Editors can also maintain both masters offline via the [Excel Local Update workbooks](npd-master-excel-workbench.md). Ingredient codes are assigned on save. Base and price UoMs must be maintained mass units because approved prices feed USD/lbs. Base UoM is fixed once ingredient pricing exists. Master and shortcut editors use the same validation. Approval snapshots retain the master and price values used.
+Ingredients Master and Ingredient Pricing use the shared master layout, search/status filters, sorting, export, column preferences and paging. Editors can also maintain both masters offline via the [Excel Local Update workbooks](npd-master-excel-workbench.md). Ingredient numbers are assigned on save. See [Recipe Codes](recipe-codes.md) for recipe numbering and the duplicate check. Base and price UoMs must be maintained mass units because approved prices feed USD/lbs. Base UoM is fixed once ingredient pricing exists. Master and shortcut editors use the same validation. Approval snapshots retain the master and price values used.
 
 Estimated awarded MT = annual units * estimated award percentage / 100 * net weight in grams / 1,000,000.
 
@@ -28,11 +28,11 @@ USD/lbs = unit price / currency units per USD * 453.59237 / price-unit grams. US
 
 ## Recipe Components and processes
 
-Recipe Components are a fixed system catalog: Salt, Oil and Seasoning, with stable system identities. The Recipe Components master page was removed in November 2026; the catalog stays in `dbo.RecipeComponent`, and `GET /api/recipe-components` remains read-only for the Process Types editor. Process Types still map one or more components in their record editor; the list no longer shows a Recipe Components column. For example Oil Roasting can use Oil, while Oil Salted Roasting can use Oil and Salt. TCB Recipe Info shows price (USD/lbs) and ratio (%) columns only for components mapped to selected Process Loss types. Each grade uses its own and shared ancestor/descendant processes. An approved recipe or a saved nonzero value does not force an unmapped component to appear. Removing a process removes its otherwise unused components from the current calculation and rebalances RM Ratio; unrelated grades do not inherit them.
+Seasoning is the only Recipe Component in use. Salt and oil are ingredients in the Recipe Code and are costed in Seasoning. Since migration 167 a Process Type has one "Seasoning process" option instead of Salt, Oil and Seasoning; see [Ingredient profile](ingredient-profile.md) and [Fixed Seasoning in Recipe Info](fixed-seasoning-recipe-info.md). `dbo.RecipeComponent` keeps all three rows for saved history, and `GET /api/recipe-components` remains read-only for the Process Types editor.
 
-Selecting a process mapped to Seasoning supplies its Process Loss default, seasoning price and ratio from the approved linked Recipe Sheet. Draft, pending and returned revisions do not replace that approved source. Seasoning values are retained with the approved source for later selection, even when no Seasoning process is currently selected. Its finished-product cost contribution is added once, without multiplying the seasoning ratio a second time. Existing saved history is not rewritten by a master configuration change.
+Selecting a process mapped to Seasoning supplies its Process Loss default, seasoning price and ratio from the approved linked Recipe Code. Draft, pending and returned revisions do not replace that approved source. Seasoning values are retained with the approved source for later selection, even when no Seasoning process is currently selected. TCB receives the price of the seasoning alone and its ratio, and costs it as price x ratio. Existing saved history is not rewritten by a master configuration change.
 
-RM Ratio automatically becomes 100 minus all component ratios. Product cost is loss-adjusted RM cost times RM Ratio, plus each manual component price times its ratio (approved contribution-based Seasoning is added directly), plus Processing with Loss. Components are counted once. Positive ratios require prices and the total must be 100%.
+RM Ratio automatically becomes 100 minus all component ratios. Product cost is loss-adjusted RM cost times RM Ratio, plus each manual component price times its ratio (Seasoning accepted before December 2026 was captured as a cost per finished lb and is added directly), plus Processing with Loss. Components are counted once. Positive ratios require prices and the total must be 100%.
 
 ## Recipe and approval
 
@@ -40,7 +40,7 @@ Each captured Level 1 grade supplies one fixed identity row. NPD may edit its ra
 
 Buffer Ratio (%) = Ratio (%) / (1 - Ingredient Loss (%) / 100). Total Qty (KG) = Buffer Ratio / 100 * estimated awarded MT * 1,000. Captured calculations retain TotalQtyMT internally for compatibility; the displayed column converts it to kilograms. Price columns normalize the selected quote to VND/KG and USD/KG; the sheet rate supplies the conversion.
 
-Seasoning ratio = sum of seasoning row ratios. Seasoning USD/lbs = sum(ingredient USD/lbs * Ratio / 100), a weighted contribution per finished-product lb. TCB adds this contribution directly once, without multiplying by Seasoning Ratio again or increasing ingredient prices by loss. Zero seasoning gives zero seasoning cost. Fixed raw rows are excluded from seasoning price and ratio totals.
+Seasoning ratio = sum of seasoning row ratios. Seasoning USD/lbs = sum(ingredient USD/lbs * Ratio / 100), a weighted contribution per finished-product lb. TCB counts this contribution once (see the footer formulas below) and does not increase ingredient prices by loss. Zero seasoning gives zero seasoning cost. Fixed raw rows are excluded from seasoning price and ratio totals.
 
 Loss by weight (%) is calculated in the footer across the entire recipe: (sum all Buffer Ratio / sum all Ratio - 1) * 100. The historical SeasoningLossPct storage key retains this value for compatibility. Drafts can retain an uplift at or above 100%, but submission and approval are blocked (including values rounding to 100% at the Process Loss precision). On approval it supplies the default Process Loss for a Seasoning process (or a Process Type mapped to the Seasoning component). It does not increase Seasoning USD/lbs a second time. Existing independently edited process percentages remain user-owned; adding a Seasoning process uses the approved default.
 
@@ -52,6 +52,14 @@ Recipe status (Draft / Price Ready / Final) is separate from approval (Draft / P
 - A sheet that is already Pending (submitted) must stay fully priced when a manager edits it.
 
 **Save buttons.** **Save sheet** (PIC) and **Save changes** (manager reviewing a Pending sheet) are enabled only after an edit. Opening a sheet re-checks prices automatically, but that is not an edit. Save changes stores the manager's edits and keeps the sheet Pending; nothing is published until **Approve recipe**, which also takes any unsaved edits.
+
+**No 0% ingredients in an approved recipe (December 2026).** Submit and Approve refuse a recipe with an ingredient at 0% and name it. Enter a ratio or remove the line in the Recipe Code. Drafts can still be saved with 0% lines.
+
+**Check ingredients before approval.** A notice above the review note lists ingredients with allergens not reviewed, expired or expiring certificates, or an Obsolete or Testing qualification. It is information only and does not block Submit or Approve. It needs access to Ingredients Master.
+
+**Nut prices.** A Price Ready sheet shows no vendor or price for nuts. Prices entered in Draft or Final are kept and shown again when the status changes back.
+
+**Approved by** in the Recipe Sheets and Recipe Code lists stays blank until the recipe is approved.
 
 **Price Ready footer.** A Price Ready sheet prices the seasoning only, so its footer hides Cost of FG, Cost of FG with Buffer and Loss by value. It shows Loss by weight, Seasoning price ($/kg and $/lbs) and Seasoning Ratio. Draft and Final sheets show all seven summaries.
 
@@ -77,7 +85,7 @@ Footer summary order and formulas (ratios expressed as percentage values divided
 2. Cost of FG with Buffer ($/kg) = sum(all USD/kg * Buffer Ratio / 100).
 3. Loss by weight (%) = (sum all Buffer Ratio / sum all Ratio - 1) * 100.
 4. Loss by value (%) = (buffered FG cost / FG cost - 1) * 100; undefined when FG cost is zero.
-5. Seasoning price ($/kg) = sum(seasoning USD/kg * Ratio / 100).
+5. Seasoning price ($/kg) = sum(seasoning USD/kg * Ratio) / sum(seasoning ratios): the price of the ingredient lines alone, without the nuts. The Sales review shows the same price. The sheet calculation stores it multiplied by Seasoning Ratio / 100 (`SeasoningUSDPerLb`, basis `FinishedProduct`). When Sales accepts, TCB gets the price of the seasoning alone (basis `Ingredient`) and multiplies it by the ratio: the same cost. Changing the ratio in TCB changes the cost. Items accepted earlier keep their captured basis until a new sheet is accepted. No SQL migration.
 6. Seasoning price ($/lbs) = seasoning price ($/kg) * 0.45359237.
 7. Seasoning Ratio = sum(seasoning ratios).
 
@@ -97,7 +105,7 @@ Currency displays use two decimals; weights use three. Inputs and calculations r
 Recipe Request items expose their latest Sheet status and approval status separately. Pending sheets appear as Submitted in Review/Stage: PIC assignment is hidden and managers can open the Sheet through Review to Approve or Return it. Both item-list and request-detail views use the same state rule. Returned open items allow assignment again; approved/closed items keep the captured PIC and display the approver separately. A new revision reopens work. Assignment and submission serialize on the Request Item row; pending or closed/approved items are rejected by the assignment API even from stale pages. These are API query and UI changes, with no SQL migration.
 
 
-Managers with Recipe Sheet edit access may modify submitted Pending sheets without taking over the PIC. Save changes keeps approval Pending and captures updated lines, FX and calculation without publishing. Approve accepts optional Changes (including the same RowVersion), validates the current recipe and applicable prices, and saves and publishes in the same transaction. Pending recipe status stays Price Ready or Final. Invalid recipes, stale versions or publication failures roll back; only the assigned PIC can edit Draft/Returned sheets, and approved sheets remain immutable. Review edits record UpdatedBy and audit SaveReview separately from ApprovedBy and the assigned PIC. Approval without edits still checks the submitted price fingerprint; exact decimal values compare equally despite SQL decimal scale differences. No SQL migration is needed.
+Managers with Recipe Sheets edit access may modify submitted Pending sheets without taking over the PIC. Save changes keeps approval Pending and captures updated lines, FX and calculation without publishing. Approve accepts optional Changes (including the same RowVersion), validates the current recipe and applicable prices, and saves and publishes in the same transaction. Pending recipe status stays Price Ready or Final. Invalid recipes, stale versions or publication failures roll back; only the assigned PIC can edit Draft/Returned sheets, and approved sheets remain immutable. Review edits record UpdatedBy and audit SaveReview separately from ApprovedBy and the assigned PIC. Approval without edits still checks the submitted price fingerprint; exact decimal values compare equally despite SQL decimal scale differences. No SQL migration is needed.
 # Recipe Sheet list filters
 
 Recipe Sheets uses the transaction list panel, compact columns, sortable headings,
@@ -115,7 +123,7 @@ returning a revision does not replace that link or publish new seasoning values.
 With no approved sheet, the Opportunity link remains blank. Approval replaces
 the active link and publishes the recipe atomically.
 
-Each Recipe Request item shows its Recipe Sheet versions, newest first, with
+Each Recipe Request item shows its Recipe Sheets, newest first, with
 recipe status, approval status and approver. The current approved version is
 marked separately from working revisions. Existing access rules apply: NPD may
 open working versions; users outside NPD can view approved versions. Historical
@@ -141,7 +149,7 @@ Provenance and overrides are stored in the existing TCB JSON; no SQL migration.
 NPD may remove captured raw-grade lines that are not involved in seasoning, and
 restore them while editing. At least one unique captured Level 1 grade must
 remain; new or substituted grade identities are rejected. Recipe ratios still
-total 100%. The Recipe Sheet uses the retained captured grades' share of estimated awarded
+total 100%. The Recipe Code uses the retained captured grades' share of estimated awarded
 order MT for ingredient quantities and buffered pricing tiers. A 10 MT order with
 60% Cashews uses 6 MT when only Cashews are retained. The share comes from the
 captured Product Grades, not from the editable recipe ratios.

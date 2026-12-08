@@ -6,6 +6,15 @@ Admin and Packaging users can create and update Vendors. PackagingManager users 
 
 Use **Vendors** in the webapp navigation. The shared master interface supports layouts, filters, sorting, export and Excel Local Update.
 
+## NPD Code
+
+NPD Code (2 to 10 letters or digits, e.g. `SLA`) is the vendor part of the Internal code of its ingredients, `RM.FLV-0446-SLA`. It is optional for a vendor, but required for the vendor of an active ingredient ([Ingredient profile](ingredient-profile.md)).
+
+- Maintain it in Vendors, in Vendor Excel Local Update (download a fresh workbook) or in the ingredient form. All use `dbo.IngredientSupplier`.
+- Changing it changes the Internal codes of all ingredients of that vendor. It cannot be cleared while an active ingredient uses the vendor.
+- Needs migration 167; no new migration. Saved layouts show the column after Reset layout, or by ticking it in Layout.
+- Verify: `python tests/python/ingredient_profile_desktop_contract.py`.
+
 ## Packaging Material Pricing
 
 Vendor is optional. Existing prices retain a blank Vendor. Select an active Vendor when entering a price; a blocked Vendor already assigned to a price can remain unchanged.

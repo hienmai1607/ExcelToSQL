@@ -29,6 +29,7 @@ test('list heading toolbars scroll with their headings without covering filters'
     'Packaging Requests',
     'Recipe Requests',
     'Recipe Sheets',
+    'Recipe Code',
     'Ingredients Master',
     'Ingredient Pricing',
     'Process Types'
@@ -238,7 +239,10 @@ test('1920 workspace groups navigation and pins the record action bar while body
   await setup(page);
   for (const group of ['Sales workspace', 'Packaging', 'Raw materials', 'Shared masters'])
     await expect(page.locator('.nav-group-title').getByText(group, {exact: true})).toBeVisible();
-  await expect(page.getByRole('button', {name: 'Units of Measure', exact: true})).toBeInViewport();
+  // The full menu is taller than 1080px, so its last shared master is reached by scrolling the sidebar.
+  const last = page.getByRole('button', {name: 'Units of Measure', exact: true});
+  await last.hover();
+  await expect(last).toBeInViewport();
   await requests(page);
   await page.screenshot({path: info.outputPath('workspace-navigation-1920.png')});
   const editor = await openEditor(page),

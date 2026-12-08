@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {IconButton} from './icons';
 import {InfoTip, Modal} from './ui';
-import {RecipeNumberInput} from './npd-ingredient-table';
+import {IngredientChoices, RecipeNumberInput} from './npd-ingredient-table';
 import {
   balancedLevel,
   defaultLevelLoss,
@@ -17,14 +17,23 @@ import {
 } from './recipe-levels';
 import type {NPDLookups, NPDRow} from './npd-model';
 import type {Row} from './api';
+import {CopyNutPicker} from './recipe-picker';
+import {profileViews, RecipeIngredientProfiles, type ProfileView} from './recipe-ingredient-profiles';
+import type {IngredientTab} from './ingredient-editor';
 type DefaultItems = {IngredientID: number; RatioPct: string}[];
 type Props = {
   value: RecipeDetails;
   grades: Row[];
   lookups: NPDLookups;
   disabled: boolean;
+  /** Values as plain text, without controls. */
+  displayOnly?: boolean;
   canMaster: boolean;
-  onMaster: (nut: number, level: number, ingredient: number, row?: NPDRow) => void;
+  /** Display access to the Ingredients Master: shows its data for the recipe's ingredients. */
+  showProfiles?: boolean;
+  /** Nuts NPD may add; only for a recipe without a request, whose nuts are not fixed. */
+  nutGrades?: {ID: number; Name: string}[];
+  onMaster: (nut: number, level: number, ingredient: number, row?: NPDRow, tab?: IngredientTab) => void;
   onChange: (value: RecipeDetails) => void;
   onSaveDefault?: (
     processTypeID: number,
@@ -39,13 +48,18 @@ export function RecipeDetailsView({
   grades,
   lookups,
   disabled,
+  displayOnly = false,
   canMaster,
+  showProfiles = false,
+  nutGrades,
   onMaster,
   onChange,
   onSaveDefault
 }: Props) {
   const [active, setActive] = useState(0),
-    nut = value.Nuts[Math.min(active, value.Nuts.length - 1)];
+    nut = value.Nuts[Math.min(active, value.Nuts.length - 1)],
+    [copying, setCopying] = useState(false),
+    [view, setView] = useState<'Recipe' | ProfileView>('Recipe');
   // A Default Recipe waiting for "replace existing lines?" and one waiting for "save as default?".
   const [replace, setReplace] = useState<{level: number; recipe: DefaultRecipe} | null>(null);
   // Saving defaults to the nut's exact grade; the manager can choose All grades instead.
@@ -151,6 +165,7 @@ export function RecipeDetailsView({
             value={lineLoss(level, current)}
             max={99.999999}
             disabled={disabled}
+            displayOnly={displayOnly}
             onChange={v => set(v === '' ? null : v)}
           />
           {manual && !disabled && <IconButton icon="refresh" label={'Reset ' + label} onClick={() => set(null)} />}
@@ -159,6 +174,28 @@ export function RecipeDetailsView({
     );
   };
   const replacing = replace && nut.Levels[replace.level];
+  const viewTabs = showProfiles && (
+    <div className="grade-view-tabs segmented recipe-profile-tabs" role="group" aria-label="Ingredient data">
+      {(['Recipe', ...Object.keys(profileViews)] as ('Recipe' | ProfileView)[]).map(v => (
+        <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>
+          {v}
+        </button>
+      ))}
+    </div>
+  );
+  if (showProfiles && view !== 'Recipe')
+    return (
+      <section className="recipe-details-view" aria-label="Recipe Details">
+        <RecipeIngredientProfiles
+          view={view}
+          details={value}
+          nutName={name}
+          lookups={lookups}
+          tabs={viewTabs}
+          onEdit={canMaster ? (u, row) => onMaster(u.nut, u.level, u.line, row, profileViews[view]) : undefined}
+        />
+      </section>
+    );
   return (
     <section className="recipe-details-view" aria-label="Recipe Details">
       {saved && (
@@ -184,15 +221,78 @@ export function RecipeDetailsView({
         <label>
           Final nut recipe in blend (%)
           <RecipeNumberInput
+            key={nut.GradePath}
             label={'Nut blend ratio ' + nut.GradePath}
             value={nut.BlendRatioPct}
             max={100}
             disabled={disabled}
+            displayOnly={displayOnly}
             onChange={v => patchNut(nutIndex, {BlendRatioPct: v})}
           />
         </label>
-        <InfoTip text="Each nut is processed separately. Later levels use the previous level output as their first line. Full view multiplies all level ratios by the final nut blend ratio and combines repeated Ingredient Codes. Each line's Loss (%) follows the level Loss unless edited, and buffers that line; Line 1 carries the earlier output, so its loss compounds." />
+        {!disabled && (
+          <IconButton icon="copy" label={'Copy recipe to ' + name(nut.GradePath)} onClick={() => setCopying(true)} />
+        )}
+        {!disabled && nutGrades && (
+          <>
+            <select
+              aria-label="Add nut"
+              value=""
+              onChange={e => {
+                if (!e.target.value) return;
+                const rest = 100 - value.Nuts.reduce((sum, n) => sum + Number(n.BlendRatioPct || 0), 0);
+                setActive(value.Nuts.length);
+                onChange({
+                  ...value,
+                  Nuts: [
+                    ...value.Nuts,
+                    {
+                      GradePath: '0/' + e.target.value,
+                      BlendRatioPct: String(Math.max(0, Number(rest.toFixed(6)))),
+                      Levels: [emptyLevel()]
+                    }
+                  ]
+                });
+              }}
+            >
+              <option value="">Add nut…</option>
+              {nutGrades
+                .filter(g => !value.Nuts.some(n => n.GradePath === '0/' + g.ID))
+                .map(g => (
+                  <option key={g.ID} value={g.ID}>
+                    {g.Name}
+                  </option>
+                ))}
+            </select>
+            {value.Nuts.length > 1 && (
+              <IconButton
+                icon="close"
+                label={'Remove nut ' + name(nut.GradePath)}
+                onClick={() => {
+                  const Nuts = value.Nuts.filter(n => n !== nut);
+                  setActive(0);
+                  onChange({...value, Nuts: Nuts.length === 1 ? [{...Nuts[0], BlendRatioPct: '100'}] : Nuts});
+                }}
+              />
+            )}
+          </>
+        )}
+        <InfoTip text="Each nut is processed separately. Later levels use the previous level output as their first line. Full view multiplies all level ratios by the final nut blend ratio and combines repeated Internal codes. Each line's Loss (%) follows the level Loss unless edited, and buffers that line; Line 1 carries the earlier output, so its loss compounds." />
+        {viewTabs}
       </div>
+      {copying && (
+        <CopyNutPicker
+          nut={nut}
+          grade={name(nut.GradePath)}
+          others={value.Nuts.filter(n => n !== nut).map(n => ({name: name(n.GradePath), nut: n}))}
+          lookups={lookups}
+          onClose={() => setCopying(false)}
+          onCopy={Levels => {
+            patchNut(nutIndex, {Levels});
+            setCopying(false);
+          }}
+        />
+      )}
       {nut.Levels.map((level, index) => {
         const label = nut.GradePath + ' Level ' + (index + 1),
           recipe = defaultFor(level.ProcessTypeID);
@@ -211,42 +311,54 @@ export function RecipeDetailsView({
               </span>
               <label>
                 Output name
-                <input
-                  aria-label={'Output name ' + label}
-                  maxLength={300}
-                  value={level.OutputName}
-                  disabled={disabled}
-                  placeholder={(level.ProcessName + ' ' + name(nut.GradePath)).trim()}
-                  onChange={e => patchLevel(index, {OutputName: e.target.value})}
-                />
+                {displayOnly ? (
+                  <output aria-label={'Output name ' + label}>
+                    {level.OutputName || (level.ProcessName + ' ' + name(nut.GradePath)).trim()}
+                  </output>
+                ) : (
+                  <input
+                    aria-label={'Output name ' + label}
+                    maxLength={300}
+                    value={level.OutputName}
+                    disabled={disabled}
+                    placeholder={(level.ProcessName + ' ' + name(nut.GradePath)).trim()}
+                    onChange={e => patchLevel(index, {OutputName: e.target.value})}
+                  />
+                )}
               </label>
               <label className="recipe-level-process">
                 Process type
                 <span className="master-lookup-control">
-                  <select
-                    aria-label={'Process type ' + label}
-                    value={level.ProcessTypeID ?? ''}
-                    disabled={disabled}
-                    onChange={e => chooseProcess(index, Number(e.target.value) || null)}
-                  >
-                    <option value="">No process</option>
-                    {level.ProcessTypeID &&
-                      !lookups.processTypes?.some(
-                        t => Number(t.ID) === level.ProcessTypeID && t.Status === 'Active'
-                      ) && (
-                        <option value={level.ProcessTypeID}>
-                          {level.ProcessName || '#' + level.ProcessTypeID} (inactive)
-                        </option>
-                      )}
-                    {lookups.processTypes
-                      ?.filter(t => t.Status === 'Active')
-                      .map(t => (
-                        <option key={String(t.ID)} value={String(t.ID)}>
-                          {String(t.ProcessType)}
-                        </option>
-                      ))}
-                  </select>
-                  {lookups.canSaveDefaultRecipes && onSaveDefault && !!level.ProcessTypeID && (
+                  {displayOnly ? (
+                    <output aria-label={'Process type ' + label}>
+                      {level.ProcessTypeID ? level.ProcessName || processName(level.ProcessTypeID) : 'No process'}
+                    </output>
+                  ) : (
+                    <select
+                      aria-label={'Process type ' + label}
+                      value={level.ProcessTypeID ?? ''}
+                      disabled={disabled}
+                      onChange={e => chooseProcess(index, Number(e.target.value) || null)}
+                    >
+                      <option value="">No process</option>
+                      {level.ProcessTypeID &&
+                        !lookups.processTypes?.some(
+                          t => Number(t.ID) === level.ProcessTypeID && t.Status === 'Active'
+                        ) && (
+                          <option value={level.ProcessTypeID}>
+                            {level.ProcessName || '#' + level.ProcessTypeID} (inactive)
+                          </option>
+                        )}
+                      {lookups.processTypes
+                        ?.filter(t => t.Status === 'Active')
+                        .map(t => (
+                          <option key={String(t.ID)} value={String(t.ID)}>
+                            {String(t.ProcessType)}
+                          </option>
+                        ))}
+                    </select>
+                  )}
+                  {!displayOnly && lookups.canSaveDefaultRecipes && onSaveDefault && !!level.ProcessTypeID && (
                     <IconButton
                       icon="save"
                       label={
@@ -281,6 +393,7 @@ export function RecipeDetailsView({
                   value={level.LossPct ?? '0'}
                   max={99.999999}
                   disabled={disabled}
+                  displayOnly={displayOnly}
                   onChange={v => patchLevel(index, {LossPct: v})}
                 />
               </label>
@@ -301,7 +414,7 @@ export function RecipeDetailsView({
                 <col className="detail-col-origin" />
                 <col className="detail-col-ratio" />
                 <col className="detail-col-loss" />
-                <col className="detail-col-action" />
+                {!displayOnly && <col className="detail-col-action" />}
               </colgroup>
               <thead>
                 <tr>
@@ -321,15 +434,17 @@ export function RecipeDetailsView({
                       )}
                     </span>
                   </th>
-                  <th>Ingredient Code</th>
+                  <th>Internal code</th>
                   <th>Ingredient / previous level output</th>
                   <th>Grade / type / nature</th>
                   <th>Origin</th>
                   <th>Ratio (%)</th>
                   <th>Loss (%)</th>
-                  <th>
-                    <span className="sr-only">Actions</span>
-                  </th>
+                  {!displayOnly && (
+                    <th>
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -358,7 +473,7 @@ export function RecipeDetailsView({
                   {lossCell(level, level.BaseLossPct, 'Line loss ' + label + ' line 1', v =>
                     patchLevel(index, {BaseLossPct: v})
                   )}
-                  <td />
+                  {!displayOnly && <td />}
                 </tr>
                 {level.Ingredients.map((row, i) => {
                   const ingredient = lookups.ingredients.find(r => r.ID === row.IngredientID),
@@ -366,39 +481,41 @@ export function RecipeDetailsView({
                   return (
                     <tr key={i}>
                       <td>{i + 2}</td>
-                      <td title={String(ingredient?.IngredientCode ?? dash)}>
-                        {String(ingredient?.IngredientCode ?? dash)}
+                      <td title={String(ingredient?.InternalCode ?? dash)}>
+                        {String(ingredient?.InternalCode ?? dash)}
                       </td>
                       <td>
-                        <span className="master-lookup-control">
-                          <select
-                            aria-label={'Ingredient ' + line}
-                            value={row.IngredientID ?? ''}
-                            disabled={disabled}
-                            onChange={e =>
-                              patchLevel(index, {
-                                Ingredients: level.Ingredients.map((r, j) =>
-                                  j === i ? {...r, IngredientID: Number(e.target.value) || null} : r
-                                )
-                              })
-                            }
-                          >
-                            <option value="">Choose ingredient</option>
-                            {lookups.ingredients.map(r => (
-                              <option key={r.ID} value={r.ID} disabled={r.Status !== 'Active'}>
-                                {String(r.Description)}
-                              </option>
-                            ))}
-                          </select>
-                          {canMaster && (
-                            <IconButton
-                              icon={ingredient ? 'edit' : 'package'}
-                              label={(ingredient ? 'Edit' : 'Add') + ' ingredient master ' + line}
+                        {displayOnly ? (
+                          <output aria-label={'Ingredient ' + line} title={String(ingredient?.Description ?? dash)}>
+                            {String(ingredient?.Description ?? dash)}
+                          </output>
+                        ) : (
+                          <span className="master-lookup-control">
+                            <select
+                              aria-label={'Ingredient ' + line}
+                              value={row.IngredientID ?? ''}
                               disabled={disabled}
-                              onClick={() => onMaster(nutIndex, index, i, ingredient)}
-                            />
-                          )}
-                        </span>
+                              onChange={e =>
+                                patchLevel(index, {
+                                  Ingredients: level.Ingredients.map((r, j) =>
+                                    j === i ? {...r, IngredientID: Number(e.target.value) || null} : r
+                                  )
+                                })
+                              }
+                            >
+                              <option value="">Choose ingredient</option>
+                              <IngredientChoices rows={lookups.ingredients} />
+                            </select>
+                            {canMaster && (
+                              <IconButton
+                                icon={ingredient ? 'edit' : 'package'}
+                                label={(ingredient ? 'Edit' : 'Add') + ' ingredient master ' + line}
+                                disabled={disabled}
+                                onClick={() => onMaster(nutIndex, index, i, ingredient)}
+                              />
+                            )}
+                          </span>
+                        )}
                       </td>
                       <td>{String(ingredient?.GradeNature || dash)}</td>
                       <td>{String(ingredient?.Origin || dash)}</td>
@@ -407,6 +524,7 @@ export function RecipeDetailsView({
                           label={'Ingredient ratio ' + line}
                           value={row.RatioPct}
                           disabled={disabled}
+                          displayOnly={displayOnly}
                           max={100}
                           onChange={v =>
                             patchLevel(index, {
@@ -420,17 +538,19 @@ export function RecipeDetailsView({
                           Ingredients: level.Ingredients.map((r, j) => (j === i ? {...r, LossPct: v} : r))
                         })
                       )}
-                      <td>
-                        {!disabled && (
-                          <IconButton
-                            icon="close"
-                            label={'Remove ingredient ' + line}
-                            onClick={() =>
-                              patchLevel(index, {Ingredients: level.Ingredients.filter((_, j) => j !== i)})
-                            }
-                          />
-                        )}
-                      </td>
+                      {!displayOnly && (
+                        <td>
+                          {!disabled && (
+                            <IconButton
+                              icon="close"
+                              label={'Remove ingredient ' + line}
+                              onClick={() =>
+                                patchLevel(index, {Ingredients: level.Ingredients.filter((_, j) => j !== i)})
+                              }
+                            />
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -442,7 +562,7 @@ export function RecipeDetailsView({
                     {Number(levelTotal(level)).toFixed(2)}%
                   </td>
                   <td />
-                  <td />
+                  {!displayOnly && <td />}
                 </tr>
               </tfoot>
             </table>

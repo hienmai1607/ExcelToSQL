@@ -62,6 +62,8 @@ class VendorRow(MasterRow):
     CurrencyID: int | None = Field(None, ge=1)
     VendorName: str | None = Field(None, max_length=200)
     Address: str | None = Field(None, max_length=500)
+    # Vendor part of the Internal codes of its ingredients. Omitted leaves it as it is; null clears it.
+    NPDCode: str | None = Field(None, max_length=10, pattern=r'^[A-Za-z0-9]{2,10}$')
     Status: Literal["Active", "Block"] | None = None
 
 class VendorBatch(Input):
@@ -456,7 +458,27 @@ def vendor_save(payload:VendorBatch,ctx:AccessContext=Depends(get_access_context
         currencies={r['ID']:r['CurrencyID'] for r in current}
         for row in payload.rows:
             if row.ID in currencies and 'CurrencyID' not in row.model_fields_set: row.CurrencyID=currencies[row.ID]
-    return batch(payload,ctx,"VendorBatchTypeV2","usp_Vendor_BatchV2",fields+[('CurrencyID','INT')])
+    save=lambda:batch(payload,ctx,"VendorBatchTypeV2","usp_Vendor_BatchV2",fields+[('CurrencyID','INT')])
+    coded={r.RowNum:r.NPDCode for r in payload.rows if r.Command!='D' and 'NPDCode' in r.model_fields_set}
+    if not coded:return save()
+    require(ctx,'Packaging')
+    from db import reuse_transaction
+    from ingredient_profile import vendor_code
+    with get_raw_cursor() as cur:
+        own=cur.execute('SELECT @@TRANCOUNT').fetchval()==0
+        # Ingredient saves hold the same lock, so a code cannot be cleared while an ingredient starts to use it.
+        cur.execute('SET XACT_ABORT ON; '+('BEGIN TRANSACTION; ' if own else '')+"""DECLARE @Result INT;
+            EXEC @Result=sys.sp_getapplock @Resource=N'NPDWorkspace',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+            IF @Result<0 THROW 53054,'NPD is busy. Retry after refreshing.',1;""")
+        try:
+            with reuse_transaction(cur.connection):result=save()
+            for saved in result['results']:
+                if saved['Status']=='OK' and saved['RowNum'] in coded:vendor_code(cur,saved['NewID'],coded[saved['RowNum']],ctx)
+            if own:cur.execute('COMMIT TRANSACTION')
+            return result
+        except Exception:
+            if own:cur.execute('IF @@TRANCOUNT>0 ROLLBACK TRANSACTION')
+            raise
 
 @router.post("/uom/batch")
 def uom_save(payload:UoMBatch,ctx:AccessContext=Depends(get_access_context)):

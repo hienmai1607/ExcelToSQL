@@ -1,4 +1,6 @@
 import {RecipeDetailsView} from './recipe-details';
+import {RecipeIngredientChecks} from './recipe-ingredient-profiles';
+import {NewRecipeDialog, ReuseRecipePicker} from './recipe-picker';
 import {detailsFromFlat, flattenDetails, type RecipeDetails} from './recipe-levels';
 import {RecipeViewTools, RecipeViewHeading, useRecipeView, recipeActiveFilters, recipeFilters} from './npd-view';
 import {ResizableTable} from './column-widths';
@@ -8,27 +10,31 @@ import {RecipeIngredientTable, RecipeNumberInput} from './npd-ingredient-table';
 import {RecipeRequestItems} from './npd-request-items';
 import {useSession} from './session';
 import {SharedMasterView} from './shared-master-view';
+import {IngredientEditor, loadIngredientOptions, type IngredientOptions, type IngredientTab} from './ingredient-editor';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
-import {call, date, text, type Session} from './api';
+import {call, date, text, type Row, type Session} from './api';
 import {Icon, IconButton} from './icons';
 import {Badge, Modal, Notification, Pager, InfoTip, SaveHint} from './ui';
 import {AddMasterButton, canCreateMaster} from './add-master-button';
 import {InlineMasterCreate} from './inline-master-create';
 import {pageAccess, workspacePages} from './workspace-access';
 import {
+  isManual,
+  kgUnit,
   recipeMT,
   npd,
-  emptyIngredient,
   emptyPrice,
   masterBody,
   seasoningLine,
   recipeLines,
   defaultRecipePrices,
+  seasoningPrice,
   recipeRequestState,
   type NPDRow,
   type NPDLookups,
   type RecipeLine,
-  type RecipeCalculation
+  type RecipeCalculation,
+  type RecipeDuplicate
 } from './npd-model';
 import './npd.css';
 import {goTo, readRoute, sheetIdFrom, sheetNumber, useRoute} from './route';
@@ -54,6 +60,15 @@ function Field({label, children}: {label: string; children: ReactNode}) {
     </label>
   );
 }
+/** One labelled value in a record header. */
+function Fact({label, children}: {label: string; children: ReactNode}) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
 function Select({
   label,
   value,
@@ -73,7 +88,12 @@ function Select({
     <select aria-label={label} value={String(value ?? '')} disabled={disabled} onChange={e => onChange(e.target.value)}>
       <option value="">Choose {label.toLowerCase()}</option>
       {rows.map(r => (
-        <option key={String(r.ID)} value={String(r.ID)} disabled={r.Status === 'Block'}>
+        <option
+          key={String(r.ID)}
+          value={String(r.ID)}
+          disabled={r.Status === 'Block'}
+          data-code={[r.InternalCode, r.SupplierName].filter(Boolean).join(' · ') || undefined}
+        >
           {String(r[name])}
         </option>
       ))}
@@ -102,17 +122,24 @@ function MasterButton({
   );
 }
 
-/** One sentence telling the viewer why a Recipe Sheet cannot be edited. */
-function readOnlyReason(row: NPDRow, viewOnly: boolean) {
+/** One sentence telling the viewer why a Recipe Sheet or Recipe Code cannot be edited. */
+function readOnlyReason(row: NPDRow, viewOnly: boolean, recipeOnly: boolean) {
   const approval = String(row.ApprovalStatus ?? '');
+  if (approval === 'Approved' && recipeOnly) return 'Approved — read-only. To change it, create a new version.';
   if (approval === 'Approved')
-    return 'Approved — values are read-only. To change them, add a new Recipe Sheet version from its Recipe Request.';
+    return 'Approved — values are read-only. To change them, add a new Recipe Sheet from its Recipe Request.';
+  if (recipeOnly && row.ReusedSheetID) return 'Read-only — this recipe is selected from a Recipe Code.';
+  if (approval === 'Pending' && recipeOnly)
+    return 'Its Recipe Sheet is waiting for approval — read-only until the manager returns that sheet.';
   if (approval === 'Pending') return 'Submitted for approval — read-only until the manager returns it.';
-  if (viewOnly) return 'View only — open the sheet from Recipe Sheets to edit it.';
-  return 'Read-only — only the sheet PIC can edit Draft or Returned sheets.';
+  if (viewOnly) return 'View only — open it from ' + (recipeOnly ? 'Recipe Code' : 'Recipe Sheets') + ' to edit it.';
+  return 'Read-only — only the PIC can edit Draft or Returned recipes.';
 }
 export function NPDWorkspace({page, session}: {page: string; session: Session}) {
-  const resource = page === 'recipe-requests' ? 'requests' : page === 'recipe-sheets' ? 'sheets' : page;
+  const resource =
+      page === 'recipe-requests' ? 'requests' : page === 'recipe-sheets' || page === 'recipe-codes' ? 'sheets' : page,
+    codes = page === 'recipe-codes',
+    title = codes ? 'Recipe Code' : workspacePages[page];
   const headerView = useRecipeView('header'),
     [requestFilters, setRequestFilters] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -145,18 +172,20 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
   const [pic, setPic] = useState(''),
     [sheetStatus, setSheetStatus] = useState(''),
     [sheetFilters, setSheetFilters] = useState({pic: '', status: ''}),
-    [sheetSort, setSheetSort] = useState({column: 'SheetNumber', direction: 'desc' as 'asc' | 'desc'});
+    [sheetSort, setSheetSort] = useState({column: codes ? 'RecipeCode' : 'ID', direction: 'desc' as 'asc' | 'desc'});
   const [lookups, setLookups] = useState<NPDLookups | null>(null),
     [master, setMaster] = useState<{kind: string; row?: NPDRow} | null>(null),
     [request, setRequest] = useState<NPDRow | null>(null),
     [selected, setSelected] = useState<NPDRow | null>(null),
     [focusItem, setFocusItem] = useState<number | undefined>(),
-    [sheet, setSheet] = useState<number | null>(null);
+    [creating, setCreating] = useState(false),
+    [sheet, setSheet] = useState<number | null>(null),
+    [newCode, setNewCode] = useState<number | null>(null);
   const refresh = () => setRevision(n => n + 1);
-  // On Recipe Sheets and Recipe Requests, /workbench/<page>/RCP-<id> opens that sheet (bookmark, shared link,
+  // On Recipe Sheets, Recipe Code and Recipe Requests, /workbench/<page>/RCP-<id> opens that sheet (bookmark, shared link,
   // Back/Forward) and opening or closing a sheet updates the address; a sheet opened from a request keeps the
   // Recipe Requests page. The first render never rewrites the address.
-  const sheetPage = page === 'recipe-sheets' || page === 'recipe-requests';
+  const sheetPage = page === 'recipe-sheets' || codes || page === 'recipe-requests';
   const route = useRoute(),
     shownSheet = useRef<number | null | undefined>(undefined);
   useEffect(() => {
@@ -182,7 +211,7 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
     setError('');
     Promise.all([
       npd.list(
-        resource,
+        codes ? 'sheets/codes' : resource,
         index,
         resource === 'requests' ? requestFilters.search || '' : applied,
         resource === 'requests' ? requestSize : size,
@@ -213,10 +242,23 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
   }, [resource, index, applied, size, revision, sheetFilters, sheetSort, requestFilters, requestSort, requestSize]);
   const columns =
     resource === 'ingredients'
-      ? ['IngredientCode', 'Description', 'GradeNature', 'Origin', 'BaseUoM', 'Status']
+      ? [
+          'InternalCode',
+          'Description',
+          'GroupName',
+          'SupplierName',
+          'Allergens',
+          'Qualification',
+          'Missing',
+          'Status',
+          'SAPCode',
+          'GradeNature',
+          'Origin',
+          'BaseUoM'
+        ]
       : resource === 'ingredient-prices'
         ? [
-            'IngredientCode',
+            'InternalCode',
             'Description',
             'VendorName',
             'UnitPrice',
@@ -230,22 +272,39 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
           ]
         : resource === 'requests'
           ? headerView.view.columns
-          : [
-              'SheetNumber',
-              'RequestNumber',
-              'ProductCode',
-              'ProductName',
-              'PIC',
-              'Status',
-              'ApprovalStatus',
-              'Revision',
-              'ApprovedByName'
-            ];
+          : codes
+            ? [
+                'RecipeCode',
+                'RecipeCategory',
+                'NPDDescription',
+                'Nuts',
+                'PIC',
+                'ApprovalStatus',
+                'ApprovedByName',
+                'SheetCount'
+              ]
+            : [
+                'SheetNumber',
+                'RecipeCode',
+                'NPDDescription',
+                'RequestNumber',
+                'ProductCode',
+                'ProductName',
+                'PIC',
+                'Status',
+                'ApprovalStatus',
+                'Revision',
+                'ApprovedByName'
+              ];
   const labels: Record<string, string> = {
     AssignedToMe: 'Assigned to me',
     RequestedAt: 'Requested at',
     GradeNature: 'Grade/ type/ nature',
-    IngredientCode: 'Ingredient code',
+    InternalCode: 'Internal code',
+    GroupName: 'Group',
+    SupplierName: 'Vendor',
+    Missing: 'Missing information',
+    SAPCode: 'SAP code',
     BaseUoM: 'Base UoM',
     VendorName: 'Vendor',
     UnitPrice: 'Price',
@@ -261,7 +320,12 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
     RequestedByName: 'Requested by',
     RequestDue: 'Request due',
     ItemCount: 'Items',
-    SheetNumber: 'Recipe sheet',
+    SheetNumber: 'Recipe Sheet',
+    RecipeCode: 'Recipe Code',
+    Nuts: 'Nut types',
+    SheetCount: 'Recipe Sheets',
+    RecipeCategory: 'Category',
+    NPDDescription: 'NPD Description',
     ProductCode: 'Product',
     ProductName: 'Product name',
     ApprovalStatus: 'Approval',
@@ -276,17 +340,26 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
   }
   if (resource === 'ingredients' || resource === 'ingredient-prices') {
     const cols = Object.fromEntries(columns.map(k => [k, labels[k] || k]));
+    if (resource === 'ingredients')
+      return (
+        <IngredientsPage
+          columns={cols}
+          title={workspacePages[page]}
+          session={session}
+          lookups={lookups}
+          revision={revision}
+          onRefresh={refresh}
+        />
+      );
     return (
       <section className="customers-page npd-master-page">
         <SharedMasterView
           entity={resource}
           title={workspacePages[page]}
-          newLabel={resource === 'ingredients' ? 'New ingredient' : 'New ingredient price'}
-          recordLabel={resource === 'ingredients' ? 'Edit ingredient' : 'Edit ingredient price'}
-          recordField={resource === 'ingredients' ? 'IngredientCode' : undefined}
-          recordFieldLabel={resource === 'ingredients' ? 'Ingredient code' : undefined}
+          newLabel="New ingredient price"
+          recordLabel="Edit ingredient price"
           columns={cols}
-          initialSort={resource === 'ingredients' ? 'IngredientCode' : 'Description'}
+          initialSort="Description"
           revision={revision}
           notice=""
           onDismiss={() => {}}
@@ -316,12 +389,13 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
       className={
         resource === 'requests' || resource === 'sheets'
           ? 'customers-page opportunity-page npd-workspace npd-requests-page' +
-            (resource === 'sheets' ? ' npd-sheets-page' : '')
+            (resource === 'sheets' ? ' npd-sheets-page' : '') +
+            (codes ? ' npd-codes-page' : '')
           : 'npd-workspace'
       }
     >
       <header className="section-heading">
-        <h1>{workspacePages[page]}</h1>
+        <h1>{title}</h1>
         {resource === 'requests' ? (
           <RecipeViewTools control={headerView}>
             <IconButton icon="refresh" label="Refresh NPD" disabled={busy} onClick={refresh} />
@@ -393,7 +467,7 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
             if (resource === 'sheets') setSheetFilters({pic, status: sheetStatus});
           }}
         >
-          <Field label="Code, description or reference">
+          <Field label={codes ? 'Code or description' : 'Code, description or reference'}>
             <input placeholder="Starts with…" value={search} onChange={e => setSearch(e.target.value)} />
           </Field>
           {resource === 'sheets' && (
@@ -409,11 +483,15 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
               <Field label="Status">
                 <select aria-label="Status" value={sheetStatus} onChange={e => setSheetStatus(e.target.value)}>
                   <option value="">All statuses</option>
-                  <optgroup label="Recipe status">
+                  {codes ? (
                     <option>Draft</option>
-                    <option>Price Ready</option>
-                    <option>Final</option>
-                  </optgroup>
+                  ) : (
+                    <optgroup label="Recipe status">
+                      <option>Draft</option>
+                      <option>Price Ready</option>
+                      <option>Final</option>
+                    </optgroup>
+                  )}
                   <optgroup label="Approval status">
                     <option value="Pending">Pending approval</option>
                     <option>Approved</option>
@@ -444,7 +522,7 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
       <Notification value={error} error onDismiss={() => setError('')} />
       <div className="panel npd-record-list">
         <div className="table-wrap">
-          <NPDListTable resource={resource} title={workspacePages[page]} control={headerView}>
+          <NPDListTable resource={codes ? 'codes' : resource} title={title} control={headerView}>
             <thead>
               <tr>
                 {columns.map(k =>
@@ -461,7 +539,7 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
                           : undefined
                       }
                     >
-                      {resource === 'sheets' ? (
+                      {resource === 'sheets' && k !== 'Nuts' ? (
                         <button
                           className="sort-heading"
                           aria-label={'Sort by ' + (labels[k] || k)}
@@ -480,6 +558,14 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
                         </button>
                       ) : (
                         labels[k] || k
+                      )}
+                      {codes && k === columns[0] && editable(session, 'recipe-sheets') && (
+                        <IconButton
+                          icon="plus"
+                          label="New Recipe Code"
+                          disabled={!lookups}
+                          onClick={() => setCreating(true)}
+                        />
                       )}
                     </th>
                   )
@@ -501,7 +587,7 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
                           aria-label={'View items for ' + row.RequestNumber}
                           onClick={() => setSelected(row)}
                         >
-                          {number(row.ItemCount, 0)} items
+                          {number(row.ItemCount, 0)} {Number(row.ItemCount) === 1 ? 'item' : 'items'}
                         </button>
                       ) : k === 'Status' || k === 'ApprovalStatus' ? (
                         <Badge value={row[k]} />
@@ -577,14 +663,31 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
             setRequest(null);
             refresh();
           }}
-          onSheet={setSheet}
+          onSheet={(id, create) => {
+            setNewCode(create ? id : null);
+            setSheet(id);
+          }}
+        />
+      )}
+      {lookups && creating && (
+        <NewRecipeDialog
+          lookups={lookups}
+          onClose={() => setCreating(false)}
+          onCreated={id => {
+            setCreating(false);
+            setSheet(id);
+          }}
         />
       )}
       {lookups && sheet && (
         <SheetEditor
+          key={sheet}
           id={sheet}
+          code={codes}
+          editCode={newCode === sheet}
           lookups={lookups}
           session={session}
+          onOpen={setSheet}
           onClose={() => {
             setSheet(null);
             refresh();
@@ -621,15 +724,94 @@ function NPDListTable({
   );
 }
 
-function NPDMaster({
-  kind,
-  row,
-  initial = {},
+function IngredientsPage({
+  columns,
+  title,
   session,
   lookups,
-  onClose,
-  onSaved
+  revision,
+  onRefresh
 }: {
+  columns: Record<string, string>;
+  title: string;
+  session: Session;
+  lookups: NPDLookups | null;
+  revision: number;
+  onRefresh: () => void;
+}) {
+  const [open, setOpen] = useState<{row?: NPDRow} | null>(null),
+    [notice, setNotice] = useState(''),
+    [options, setOptions] = useState<IngredientOptions | null>(null);
+  useEffect(() => {
+    let active = true;
+    // The list reports its own load error; without options the filters only offer All.
+    loadIngredientOptions()
+      .then(result => active && setOptions(result))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+  const saved = (message: string) => {
+    setOpen(null);
+    setNotice(message);
+    onRefresh();
+  };
+  return (
+    <section className="customers-page npd-master-page">
+      <SharedMasterView
+        entity="ingredients"
+        title={title}
+        newLabel="New ingredient"
+        recordLabel="Edit ingredient"
+        recordField="InternalCode"
+        recordFieldLabel="Internal code"
+        columns={columns}
+        hiddenByDefault={['SAPCode', 'GradeNature', 'Origin', 'BaseUoM']}
+        extraFilters={{
+          group: {label: 'Group', options: (options?.groups ?? []).map(g => [g.Code, g.Name])},
+          qualification: {label: 'Qualification', options: (options?.qualifications ?? []).map(q => [q, q])},
+          certificate: {
+            label: 'Certificates',
+            options: [
+              ['Expired', 'Any expired'],
+              ['Expiring soon', 'Any expiring soon'],
+              ['Valid', 'Any valid'],
+              ['None', 'No expiry dates']
+            ]
+          },
+          allergen: {
+            label: 'Allergen',
+            options: [
+              ['Not reviewed', 'Not reviewed'],
+              ['None', 'None'],
+              ['Contains', 'Any allergen'],
+              ...(options?.allergens ?? []).map((a): [string, string] => [a.AllergenKey, 'Contains ' + a.AllergenName])
+            ]
+          }
+        }}
+        initialSort="InternalCode"
+        revision={revision}
+        notice={notice}
+        onDismiss={() => setNotice('')}
+        canWrite={editable(session, 'ingredients')}
+        onEdit={r => setOpen({row: r ? {...r, ID: Number(r.ID), RowVersion: String(r.RowVersion)} : undefined})}
+      />
+      {open && lookups && (
+        <IngredientEditor
+          row={open.row}
+          session={session}
+          lookups={lookups}
+          onClose={() => setOpen(null)}
+          onSaved={() => saved('Ingredient saved.')}
+        />
+      )}
+    </section>
+  );
+}
+
+type NPDMasterProps = {
+  initialTab?: IngredientTab;
   kind: string;
   row?: NPDRow;
   initial?: Record<string, string>;
@@ -637,8 +819,13 @@ function NPDMaster({
   lookups: NPDLookups;
   onClose: () => void;
   onSaved: (row: NPDRow) => void;
-}) {
-  const defaults = kind === 'ingredients' ? emptyIngredient : emptyPrice;
+};
+function NPDMaster({kind, ...props}: NPDMasterProps) {
+  return kind === 'ingredients' ? <IngredientEditor {...props} /> : <PriceMaster kind={kind} {...props} />;
+}
+
+function PriceMaster({kind, row, initial = {}, session, lookups, onClose, onSaved}: NPDMasterProps) {
+  const defaults: Record<string, string> = {...emptyPrice, PriceUoMID: kgUnit(lookups.units)};
   const [current, setCurrent] = useState(row),
     [values, setValues] = useState<Record<string, string>>(() =>
       Object.fromEntries(Object.keys(defaults).map(k => [k, String(row?.[k] ?? initial[k] ?? defaults[k])]))
@@ -674,14 +861,20 @@ function NPDMaster({
       active = false;
     };
   }, [kind, row?.ID]);
-  const title = (row ? 'Edit ' : 'New ') + (kind === 'ingredients' ? 'ingredient' : 'ingredient pricing'),
+  const title = (row ? 'Edit ' : 'New ') + 'ingredient pricing',
     canWrite = editable(session, kind),
-    change = (k: string, v: string) => setValues(x => ({...x, [k]: v}));
+    change = (k: string, v: string) => setValues(x => ({...x, [k]: v})),
+    // The ingredient's vendor is the reference: pricing shows it and cannot change it.
+    ingredient = lookup.ingredients.find(i => i.ID === Number(values.IngredientID)),
+    masterVendor = ingredient?.SupplierID;
   async function save() {
     setBusy(true);
     setError('');
     try {
-      const data = await npd.save(kind, masterBody(kind, values, current));
+      const data = await npd.save(kind, {
+        ...masterBody(kind, values, current),
+        ...(masterVendor ? {VendorID: null} : {})
+      });
       onSaved(data.row);
     } catch (e) {
       setError(message(e));
@@ -709,7 +902,7 @@ function NPDMaster({
     <Field label={label}>
       <input
         type={type}
-        required={['Description', 'UnitPrice', 'EffectiveFrom'].includes(key)}
+        required={['UnitPrice', 'EffectiveFrom'].includes(key)}
         min={type === 'number' ? 0 : undefined}
         step="any"
         value={values[key]}
@@ -732,37 +925,39 @@ function NPDMaster({
         </header>
         <div className="npd-body">
           <Notification value={error} error />
-          {row && <p>{text(row.IngredientCode) || '#' + row.ID}</p>}
+          {row && <p>{text(row.InternalCode || row.Description)}</p>}
           <div className="npd-form-grid">
-            {kind === 'ingredients' ? (
-              <>
-                {input('Description', 'Description')}
-                {input('GradeNature', 'Grade/ type/ nature')}
-                {input('Origin', 'Origin')}
-                {pick('BaseUoMID', 'Base UoM', lookup.units, 'UoMCode')}
-              </>
-            ) : (
-              <>
-                <Field label="Ingredient">
-                  <span className="master-lookup-control">
-                    <Select
-                      label="Ingredient"
-                      value={values.IngredientID}
-                      rows={lookup.ingredients}
-                      name="Description"
-                      disabled={!canWrite || busy || uncertain}
-                      onChange={v => change('IngredientID', v)}
+            <>
+              <Field label="Ingredient">
+                <span className="master-lookup-control">
+                  <Select
+                    label="Ingredient"
+                    value={values.IngredientID}
+                    rows={lookup.ingredients}
+                    name="Description"
+                    disabled={!canWrite || busy || uncertain}
+                    onChange={v => change('IngredientID', v)}
+                  />
+                  {editable(session, 'ingredients') && (
+                    <MasterButton
+                      label="ingredient"
+                      selected={values.IngredientID}
+                      disabled={busy || uncertain}
+                      onClick={() => setNested(true)}
                     />
-                    {editable(session, 'ingredients') && (
-                      <MasterButton
-                        label="ingredient"
-                        selected={values.IngredientID}
-                        disabled={busy || uncertain}
-                        onClick={() => setNested(true)}
-                      />
-                    )}
-                  </span>
+                  )}
+                </span>
+              </Field>
+              {ingredient && masterVendor ? (
+                <Field label="Vendor">
+                  <input
+                    readOnly
+                    aria-label="Vendor"
+                    title="From Ingredients Master. Change it there."
+                    value={String((values.Status === 'Block' && current?.VendorName) || ingredient.SupplierName)}
+                  />
                 </Field>
+              ) : (
                 <Field label="Vendor">
                   <span className="master-lookup-control">
                     <Select
@@ -784,16 +979,16 @@ function NPDMaster({
                     )}
                   </span>
                 </Field>
-                {input('UnitPrice', 'Price', 'number')}
-                {pick('CurrencyID', 'Currency', lookup.currencies, 'CurrencyCode')}
-                {pick('PriceUoMID', 'Price unit', lookup.units, 'UoMCode')}
-                {input('QuantityFrom', 'Quantity from (ingredient base UoM)', 'number')}
-                {input('QuantityTo', 'Quantity to (exclusive)', 'number')}
-                {input('EffectiveFrom', 'Effective from', 'date')}
-                {input('EffectiveTo', 'Effective to', 'date')}
-                {input('ExchangeRateToUSD', 'Currency units per USD (other currencies)', 'number')}
-              </>
-            )}
+              )}
+              {input('UnitPrice', 'Price', 'number')}
+              {pick('CurrencyID', 'Currency', lookup.currencies, 'CurrencyCode')}
+              {pick('PriceUoMID', 'Price unit', lookup.units, 'UoMCode')}
+              {input('QuantityFrom', 'Quantity from (ingredient base UoM)', 'number')}
+              {input('QuantityTo', 'Quantity to (exclusive)', 'number')}
+              {input('EffectiveFrom', 'Effective from', 'date')}
+              {input('EffectiveTo', 'Effective to', 'date')}
+              {input('ExchangeRateToUSD', 'Currency units per USD (other currencies)', 'number')}
+            </>
             {pick(
               'Status',
               'Status',
@@ -804,12 +999,10 @@ function NPDMaster({
               'Name'
             )}
           </div>
-          {kind !== 'ingredients' && (
-            <p className="muted">
-              Quantity tiers use the ingredient base UoM. USD, VND and customer currency use the Opportunity exchange
-              rates; another currency needs its rate here.
-            </p>
-          )}
+          <p className="muted">
+            Quantity tiers use the ingredient base UoM. USD, VND and customer currency use the Opportunity exchange
+            rates; another currency needs its rate here.
+          </p>
         </div>
         <footer>
           <button type="button" onClick={onClose}>
@@ -866,7 +1059,8 @@ function RequestDetail({
   lookups: NPDLookups;
   session: Session;
   onClose: () => void;
-  onSheet: (id: number) => void;
+  /** create: open the new sheet with its Recipe Code popup. */
+  onSheet: (id: number, create?: boolean) => void;
 }) {
   const canManage = !readOnly && manager(session);
   const [items, setItems] = useState<NPDRow[]>([]),
@@ -912,38 +1106,41 @@ function RequestDetail({
       setBusy(false);
     }
   }
-  async function create(item: NPDRow) {
-    setBusy(true);
-    setError('');
-    try {
-      const data = await npd.save(`request-items/${item.ID}/sheets`, {
-        RowVersion: item.RowVersion,
-        CreationKey: newId()
-      });
-      await load();
-      onSheet(data.row.ID);
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setBusy(false);
-    }
+  const [adding, setAdding] = useState<NPDRow | null>(null);
+  async function add(item: NPDRow, source?: number) {
+    const data = await npd.save(`request-items/${item.ID}/sheets`, {
+      RowVersion: item.RowVersion,
+      CreationKey: newId(),
+      ...(source ? {ReuseSheetID: source} : {})
+    });
+    setAdding(null);
+    await load();
+    onSheet(data.row.ID, !source);
   }
   return (
-    <Modal label={String(row.RequestNumber)} className="dialog npd-dialog" onClose={onClose}>
+    <Modal label={String(row.RequestNumber)} className="dialog npd-dialog npd-request" onClose={onClose}>
       <header>
-        <h2>{text(row.RequestNumber)}</h2>
+        <div className="npd-record-title">
+          <h2>{text(row.RequestNumber)}</h2>
+          <p>
+            <span>{text(row.OpportunityNumber)}</span> {text(row.CustomerName)}
+          </p>
+        </div>
+        <dl className="npd-record-facts">
+          <Fact label="Requested by">{text(row.RequestedByName)}</Fact>
+          <Fact label="Request due">{date(row.RequestDue)}</Fact>
+          {!!row.RequestNote && (
+            <Fact label="Note">
+              <span className="npd-request-note" title={text(row.RequestNote)}>
+                {text(row.RequestNote)}
+              </span>
+            </Fact>
+          )}
+        </dl>
         <IconButton icon="close" label="Close recipe request" onClick={onClose} />
       </header>
       <div className="npd-body">
         <Notification value={error} error />
-        <div className="npd-metadata">
-          <strong>
-            {text(row.OpportunityNumber)} · {text(row.CustomerName)}
-          </strong>
-          <span>Requested by: {text(row.RequestedByName)}</span>
-          <span>Request due: {date(row.RequestDue)}</span>
-          <span>Note: {text(row.RequestNote)}</span>
-        </div>
         {items.map(item => (
           <section className="npd-request-item" key={item.ID} id={'npd-request-item-' + item.ID}>
             <div className="npd-item-header">
@@ -1039,14 +1236,21 @@ function RequestDetail({
                 item={item}
                 onSheet={onSheet}
                 busy={busy}
-                onCreate={
-                  !readOnly && owns(session, item) && item.IsLinked !== false ? () => void create(item) : undefined
-                }
+                onNew={!readOnly && owns(session, item) && item.IsLinked !== false ? () => setAdding(item) : undefined}
               />
             )}
           </section>
         ))}
       </div>
+      {adding && (
+        <ReuseRecipePicker
+          itemID={adding.ID}
+          product={text(adding.ProductCode)}
+          onClose={() => setAdding(null)}
+          onPick={id => add(adding, id)}
+          onCreate={() => add(adding)}
+        />
+      )}
     </Modal>
   );
 }
@@ -1054,12 +1258,12 @@ function RequestDetail({
 function RecipeSheetVersions({
   item,
   onSheet,
-  onCreate,
+  onNew,
   busy = false
 }: {
   item: NPDRow;
   onSheet: (id: number) => void;
-  onCreate?: () => void;
+  onNew?: () => void;
   busy?: boolean;
 }) {
   const versions = Array.isArray(item.SheetVersions) ? (item.SheetVersions as NPDRow[]) : [];
@@ -1067,19 +1271,19 @@ function RecipeSheetVersions({
     <section className="npd-sheet-versions" aria-label={'Recipe Sheet versions for ' + item.ProductCode}>
       <div className="npd-sheet-versions-heading">
         <h4>
-          Recipe Sheet versions <span>({versions.length})</span>
+          Recipe Sheets <span>({versions.length})</span>
         </h4>
-        {onCreate && (
+        {onNew && (
           <IconButton
             icon="plus"
-            label={'Add new Recipe Sheet for ' + item.ProductCode}
+            label={'New Recipe Sheet for ' + item.ProductCode}
             title={
               item.HasWorkingSheet
-                ? 'Continue the existing draft, returned or submitted sheet before creating another version'
-                : 'Add new Recipe Sheet'
+                ? 'Continue the existing draft, returned or submitted Recipe Sheet before creating another version'
+                : 'New Recipe Sheet'
             }
             disabled={busy || !!item.HasWorkingSheet}
-            onClick={onCreate}
+            onClick={onNew}
           />
         )}
       </div>
@@ -1089,6 +1293,7 @@ function RecipeSheetVersions({
             <tr>
               <th>Version</th>
               <th>Recipe Sheet</th>
+              <th>Recipe Code</th>
               <th>PIC</th>
               <th>Status</th>
               <th>Approval</th>
@@ -1111,6 +1316,7 @@ function RecipeSheetVersions({
                     {text(version.SheetNumber)}
                   </button>
                 </td>
+                <td>{text(version.RecipeCode)}</td>
                 <td>{text(version.PIC)}</td>
                 <td>
                   <Badge value={version.Status} />
@@ -1120,14 +1326,14 @@ function RecipeSheetVersions({
                 </td>
                 <td className="npd-version-date">{text(timestamp(version.CreatedAt))}</td>
                 <td className="npd-version-date">{text(timestamp(version.UpdatedAt))}</td>
-                <td>{text(version.ApprovedByName)}</td>
-                <td>{version.IsCurrentApproved ? 'Current approved sheet' : '\u2014'}</td>
+                <td>{version.ApprovalStatus === 'Approved' ? text(version.ApprovedByName) : '\u2014'}</td>
+                <td>{version.IsCurrentApproved ? 'Current approved recipe' : '\u2014'}</td>
               </tr>
             ))}
             {!versions.length && (
               <tr>
-                <td colSpan={9} className="empty">
-                  No Recipe Sheets yet.
+                <td colSpan={10} className="empty">
+                  No Recipe Sheet yet.
                 </td>
               </tr>
             )}
@@ -1157,19 +1363,40 @@ function SheetEditor({
   lookups,
   session,
   onClose,
+  onOpen,
+  code = false,
+  editCode = false,
+  draft,
+  onSaved,
   readOnly = false
 }: {
   readOnly?: boolean;
+  /** The Recipe Code only: the recipe is edited here, without request details or prices. A Recipe Sheet edits only prices. */
+  code?: boolean;
+  /** Open the Recipe Code popup of a new Recipe Sheet. */
+  editCode?: boolean;
+  /** Unsaved values of the Recipe Sheet that opened this popup; they are saved together with the recipe. */
+  draft?: {lines: RecipeLine[]; status: string; exchangeRate: string};
+  onSaved?: () => void;
+  /** Opens another Recipe Code, after creating a new version. */
+  onOpen?: (id: number) => void;
   id: number;
   lookups: NPDLookups;
   session: Session;
   onClose: () => void;
 }) {
   const [row, setRow] = useState<NPDRow | null>(null),
+    [sheets, setSheets] = useState<NPDRow[]>([]),
+    [linkedCode, setLinkedCode] = useState<NPDRow | null>(null),
+    // edit: the recipe of this sheet. linked: the Recipe Code it selected, which is not approved yet.
+    [popup, setPopup] = useState<'' | 'view' | 'edit' | 'linked'>(''),
     [lines, setLines] = useState<RecipeLine[]>([]),
     [calculation, setCalculation] = useState<RecipeCalculation | null>(null),
     [status, setStatus] = useState('Draft'),
     [exchangeRate, setExchangeRate] = useState(''),
+    [recipe, setRecipe] = useState({category: '', description: ''}),
+    [reusing, setReusing] = useState(false),
+    [duplicate, setDuplicate] = useState<RecipeDuplicate>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [comment, setComment] = useState(''),
@@ -1179,9 +1406,13 @@ function SheetEditor({
     [master, setMaster] = useState<{kind: string; index: number; row?: NPDRow} | null>(null);
   const [details, setDetails] = useState<RecipeDetails | null>(null),
     [recipeView, setRecipeView] = useState<'details' | 'full' | 'final'>('full'),
-    [detailMaster, setDetailMaster] = useState<{nut: number; level: number; ingredient: number; row?: NPDRow} | null>(
-      null
-    );
+    [detailMaster, setDetailMaster] = useState<{
+      nut: number;
+      level: number;
+      ingredient: number;
+      row?: NPDRow;
+      tab?: IngredientTab;
+    } | null>(null);
   const pricingSequence = useRef(0);
   // Any edit schedules one debounced server preview; Save/review cancel a pending one.
   const [edits, setEdits] = useState(0),
@@ -1197,62 +1428,121 @@ function SheetEditor({
     const sequence = ++pricingSequence.current,
       result = await npd.sheet(id);
     if (sequence !== pricingSequence.current) return;
+    if (draft) {
+      result.lines = draft.lines;
+      result.row.Status = draft.status;
+      result.row.ExchangeRateVNDPerUSD = draft.exchangeRate;
+    }
+    const recipeOnly = code || isManual(result.row);
     const initialDetails =
       result.calculation?.RecipeDetails ??
       (result.row.Status === 'Draft' && result.lines.length && result.lines.every(line => line.Kind === 'Raw')
         ? detailsFromFlat(result.lines)
         : null);
-    if (initialDetails && !result.calculation?.RecipeDetails) setRecipeView('details');
     const writable =
       !readOnly && owns(session, result.row) && ['Draft', 'Returned'].includes(String(result.row.ApprovalStatus));
-    const current = writable
-      ? (
-          await call<{calculation: RecipeCalculation}>(`/api/npd/sheets/${id}/preview`, {
-            RowVersion: result.row.RowVersion,
-            Status: 'Draft',
-            ExchangeRateVNDPerUSD: result.row.ExchangeRateVNDPerUSD || null,
-            Lines: result.lines,
-            RecipeDetails: initialDetails
-          })
-        ).calculation
-      : result.calculation;
+    const preview = writable
+      ? await call<{calculation: RecipeCalculation; duplicate?: RecipeDuplicate}>(`/api/npd/sheets/${id}/preview`, {
+          RowVersion: result.row.RowVersion,
+          Status: 'Draft',
+          ExchangeRateVNDPerUSD: result.row.ExchangeRateVNDPerUSD || null,
+          Lines: result.lines,
+          RecipeDetails: initialDetails
+        })
+      : result;
+    const current = preview.calculation;
     if (sequence !== pricingSequence.current) return;
-    const next = current?.Lines && writable ? defaultRecipePrices(result.lines, current) : result.lines;
+    const next = current?.Lines && writable && !recipeOnly ? defaultRecipePrices(result.lines, current) : result.lines;
     setDetails(current?.RecipeDetails ?? initialDetails);
     setRow(result.row);
+    setSheets(result.sheets ?? []);
+    setLinkedCode(result.linkedCode ?? null);
     setLines(next);
     setStatus(String(result.row.Status));
     setExchangeRate(String(result.row.ExchangeRateVNDPerUSD ?? ''));
+    setRecipe({
+      category: String(result.row.RecipeCategoryID ?? ''),
+      description: String(result.row.NPDDescription ?? '')
+    });
+    setDuplicate(preview.duplicate ?? null);
     setCalculation(current?.Lines ? current : null);
     setDirty(next.some((line, index) => line !== result.lines[index]));
   }
   useEffect(() => {
-    void load().catch(e => setError(message(e)));
+    void load()
+      .then(() => editCode && setPopup('edit'))
+      .catch(e => setError(message(e)));
     return () => {
       pricingSequence.current++;
     };
   }, [id]);
-  const managerReview = !readOnly && !!row && row.ApprovalStatus === 'Pending' && manager(session);
+  const manualRecipe = isManual(row),
+    recipeOnly = code || manualRecipe,
+    recordNumber = text((recipeOnly && row?.RecipeCode) || row?.SheetNumber),
+    noun = recipeOnly ? 'Recipe Code' : 'Recipe Sheet',
+    reused = !!row?.ReusedSheetID,
+    // A Recipe Sheet never edits the recipe itself.
+    locked = reused || !recipeOnly;
+  // A recipe without a request may have nuts that are not saved yet; their path is 0/<raw grade ID>.
+  const grades = (): Row[] => {
+    const captured: Row[] = JSON.parse(String(row!.GradeSnapshot)).items;
+    if (!manualRecipe) return captured;
+    const added = (details?.Nuts ?? []).map(n => Number(n.GradePath.slice(2)));
+    return [
+      ...captured,
+      ...added
+        .filter(id => !captured.some(g => g.ID === id))
+        .map(id => ({
+          ID: id,
+          ParentID: '0',
+          RawGradeID: id,
+          Grade: lookup.nutGrades?.find(g => g.ID === id)?.Name ?? '#' + id
+        }))
+    ];
+  };
+  // A Recipe Code without a request is approved with the Recipe Sheets that select it.
+  const managerReview = !readOnly && !!row && !manualRecipe && row.ApprovalStatus === 'Pending' && manager(session);
   const canWrite =
     !readOnly &&
     !!row &&
+    !(code && reused) &&
     ((owns(session, row) && ['Draft', 'Returned'].includes(String(row.ApprovalStatus))) ||
       (managerReview && editable(session, 'recipe-sheets')));
+  const recipeBody = () => ({
+    RecipeCategoryID: Number(recipe.category) || null,
+    NPDDescription: recipe.description.trim() || null
+  });
+  function changeRecipe(patch: Partial<typeof recipe>) {
+    setRecipe(r => ({...r, ...patch}));
+    setDirty(true);
+    queuePreview();
+  }
+  const recipeMissing = () => {
+    if (recipe.category && recipe.description.trim()) return false;
+    setError(recipeOnly ? 'Choose a Category and enter the NPD Description.' : 'Select or create a Recipe Code first.');
+    return true;
+  };
   async function refreshPricing(nextLines: RecipeLine[], sequence: number, recipeDetails = details) {
     setPricing(true);
     try {
-      const result = await call<{calculation: RecipeCalculation}>(`/api/npd/sheets/${id}/preview`, {
-        RowVersion: row?.RowVersion,
-        Status: 'Draft',
-        ExchangeRateVNDPerUSD: exchangeRate || null,
-        Lines: nextLines,
-        RecipeDetails: recipeDetails
-      });
+      const result = await call<{calculation: RecipeCalculation; duplicate?: RecipeDuplicate}>(
+        `/api/npd/sheets/${id}/preview`,
+        {
+          RowVersion: row?.RowVersion,
+          Status: 'Draft',
+          ExchangeRateVNDPerUSD: exchangeRate || null,
+          Lines: nextLines,
+          RecipeDetails: recipeDetails,
+          ...recipeBody()
+        }
+      );
       if (sequence === pricingSequence.current) {
+        setDuplicate(result.duplicate ?? null);
         setCalculation(result.calculation);
-        setLines(current =>
-          defaultRecipePrices(recipeDetails ? recipeLines(result.calculation.Lines) : current, result.calculation)
-        );
+        setLines(current => {
+          const next = recipeDetails ? recipeLines(result.calculation.Lines) : current;
+          return recipeOnly ? next : defaultRecipePrices(next, result.calculation);
+        });
       }
     } catch (e) {
       if (sequence === pricingSequence.current) setError(message(e));
@@ -1280,37 +1570,43 @@ function SheetEditor({
     queuePreview();
   }
 
-  function changeDetails(value: RecipeDetails) {
+  function changeDetails(value: RecipeDetails, clearBuffers = false) {
     setDetails(value);
     setDirty(true);
     setError('');
-    const next = flattenDetails(value, lines);
+    const next = flattenDetails(value, clearBuffers ? lines.map(line => ({...line, BufferRatioPct: null})) : lines);
     setLines(next);
     staleCalculation(next.length);
     queuePreview();
   }
   const body = () => ({
     RowVersion: row?.RowVersion,
-    Status: status,
+    Status: manualRecipe ? 'Draft' : status,
     ExchangeRateVNDPerUSD: exchangeRate || null,
     Lines: lines,
-    RecipeDetails: details
+    RecipeDetails: details,
+    ...recipeBody()
   });
   async function calculate(save = false) {
+    if (save && recipeMissing()) return;
     cancelPreview();
     setBusy(true);
     setError('');
     try {
-      const result = await call<{row?: NPDRow; lines?: RecipeLine[]; calculation: RecipeCalculation}>(
-        `/api/npd/sheets/${id}${save ? '' : '/preview'}`,
-        body()
-      );
+      const result = await call<{
+        row?: NPDRow;
+        lines?: RecipeLine[];
+        calculation: RecipeCalculation;
+        duplicate?: RecipeDuplicate;
+      }>(`/api/npd/sheets/${id}${save ? '' : '/preview'}`, body());
       setCalculation(result.calculation);
+      setDuplicate(result.duplicate ?? null);
       if (save && result.row) {
         setDetails(result.calculation.RecipeDetails ?? details);
         setRow(result.row);
         setLines(result.lines || recipeLines(result.calculation.Lines));
         setDirty(false);
+        onSaved?.();
       }
     } catch (e) {
       setError(message(e));
@@ -1318,7 +1614,35 @@ function SheetEditor({
       setBusy(false);
     }
   }
+  async function reuse(source: number | null) {
+    cancelPreview();
+    const saved = await npd.save(`sheets/${id}/reuse`, {RowVersion: row?.RowVersion, ReuseSheetID: source});
+    setReusing(false);
+    // Unlocking keeps the prices typed so far; another Recipe Code replaces the recipe.
+    if (source) await load();
+    else {
+      setRow(saved.row);
+      setLinkedCode(null);
+      setPopup('edit');
+    }
+  }
+  async function newVersion() {
+    const saved = await npd.save('sheets', {CreationKey: newId(), SourceSheetID: id});
+    onOpen?.(saved.row.ID);
+  }
+  async function act(action: () => Promise<void>) {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function review(Action: string) {
+    if (Action !== 'Return' && recipeMissing()) return;
     cancelPreview();
     setBusy(true);
     setError('');
@@ -1369,156 +1693,363 @@ function SheetEditor({
       staleCalculation(next.length);
       queuePreview();
     } catch (e) {
-      setError('Master saved. Close and refresh the sheet before continuing. ' + message(e));
+      setError('Master saved. Close and refresh the recipe before continuing. ' + message(e));
     }
   }
 
+  // A Recipe Code is entered in Details. An older recipe without levels keeps its ingredient table until they are set up.
+  const view = !recipeOnly ? recipeView : details ? 'details' : 'full',
+    buffered = recipeOnly && !!details && canWrite && lines.some(line => line.BufferRatioPct != null);
+  const setupLevels = (
+    <section className="recipe-details-setup">
+      <p>
+        This saved recipe has no processing levels. Set up one level per nut from its current ratios, then name the
+        outputs and add further levels.
+      </p>
+      {canWrite && !locked && (
+        <button onClick={() => changeDetails(detailsFromFlat(lines))}>Set up processing levels</button>
+      )}
+    </section>
+  );
+  // An earlier approver stays recorded on a returned or resubmitted sheet, so it is shown only while approved.
+  const people = row && (
+    <>
+      <Fact label="PIC">{text(row.PIC)}</Fact>
+      {row.ApprovalStatus === 'Approved' && <Fact label="Approved by">{text(row.ApprovedByName)}</Fact>}
+    </>
+  );
+  const heading = text(row?.ProductCode) + ' · ' + text(row?.ProductName);
   return (
     <Modal
-      label={String(row?.SheetNumber || 'Recipe Sheet')}
-      className={'dialog npd-dialog npd-sheet' + (row && !canWrite ? ' npd-sheet-readonly' : '')}
+      label={
+        code && draft
+          ? 'Recipe Code ' + (row?.RecipeCode ? recordNumber : 'for ' + recordNumber)
+          : row
+            ? recordNumber
+            : noun
+      }
+      className={
+        'dialog npd-dialog npd-sheet' +
+        (recipeOnly ? ' npd-code' : '') +
+        (row && !canWrite ? ' npd-sheet-readonly' : '')
+      }
       dirty={dirty}
       onClose={onClose}
     >
       <header>
-        <h2>{text(row?.SheetNumber) || 'Recipe Sheet'}</h2>
+        <div className="npd-record-title">
+          <h2>{code && row && !row.RecipeCode ? 'New Recipe Code' : row ? recordNumber : noun}</h2>
+          {row && (
+            <p title={recipeOnly ? undefined : heading}>
+              {recipeOnly ? (
+                'Recipe Code'
+              ) : (
+                <>
+                  <span>{text(row.ProductCode)}</span> {text(row.ProductName)}
+                </>
+              )}
+            </p>
+          )}
+        </div>
         {row && (
           <>
-            <Badge value={row.Status} />
+            {recipeOnly && (
+              <dl className="npd-record-facts">
+                <Fact label="Recipe Sheets">
+                  {sheets.slice(0, 3).map(s =>
+                    onOpen ? (
+                      <button
+                        key={s.ID}
+                        className="record-link"
+                        onClick={() => goTo({page: 'recipe-sheets', record: sheetNumber(s.ID)})}
+                      >
+                        {text(s.SheetNumber)}
+                      </button>
+                    ) : (
+                      <span key={s.ID}>{text(s.SheetNumber)}</span>
+                    )
+                  )}
+                  {sheets.length > 3 && (
+                    <span
+                      title={sheets
+                        .slice(3)
+                        .map(s => text(s.SheetNumber))
+                        .join(', ')}
+                    >
+                      +{sheets.length - 3}
+                    </span>
+                  )}
+                  {!sheets.length && 'Not used yet'}
+                </Fact>
+                {people}
+              </dl>
+            )}
+            {!recipeOnly && (
+              <dl className="npd-record-facts">
+                <Fact label="Recipe Request">{text(row.RequestNumber) + ' · Revision ' + text(row.Revision)}</Fact>
+                <Fact label="Recipe Code">
+                  {row.RecipeCode ? (
+                    <button
+                      className="record-link"
+                      aria-label={'View Recipe Code ' + text(row.RecipeCode)}
+                      title={dirty ? 'Shows the saved recipe' : undefined}
+                      onClick={() => setPopup('view')}
+                    >
+                      {text(row.RecipeCode)}
+                    </button>
+                  ) : (
+                    '—'
+                  )}
+                  {canWrite && !reused && (
+                    <IconButton
+                      icon={row.RecipeCode ? 'edit' : 'plus'}
+                      label={row.RecipeCode ? 'Edit Recipe Code' : 'Create Recipe Code'}
+                      disabled={busy}
+                      onClick={() => setPopup('edit')}
+                    />
+                  )}
+                  {canWrite && !managerReview && linkedCode && owns(session, linkedCode) && (
+                    <IconButton
+                      icon="edit"
+                      label="Edit Recipe Code"
+                      disabled={busy || dirty || linkedCode.ApprovalStatus === 'Pending'}
+                      title={
+                        linkedCode.ApprovalStatus === 'Pending'
+                          ? 'Another Recipe Sheet with this Recipe Code is waiting for approval'
+                          : dirty
+                            ? 'Edit Recipe Code: save the Recipe Sheet first'
+                            : 'Edit Recipe Code'
+                      }
+                      onClick={() => setPopup('linked')}
+                    />
+                  )}
+                  {canWrite && (
+                    <IconButton
+                      icon="search"
+                      label="Select Recipe Code"
+                      title="Select another Recipe Code"
+                      disabled={busy}
+                      onClick={() => setReusing(true)}
+                    />
+                  )}
+                  {canWrite && !managerReview && reused && (
+                    <IconButton
+                      icon="copy"
+                      label="Edit as new version"
+                      disabled={busy}
+                      onClick={() => void act(() => reuse(null))}
+                    />
+                  )}
+                </Fact>
+                {people}
+              </dl>
+            )}
+            {!recipeOnly && <Badge value={row.Status} />}
             <span
               className={'badge ' + String(row.ApprovalStatus).toLowerCase()}
               aria-label={'Approval status: ' + text(row.ApprovalStatus)}
-              title="Manager approval status. Draft means not yet submitted; Sales acceptance publishes manager-approved Price Ready or Final sheets to TCB."
+              title={
+                recipeOnly
+                  ? 'A Recipe Code is approved together with its Recipe Sheet.'
+                  : 'Manager approval status. Draft means not yet submitted; Sales acceptance publishes manager-approved Price Ready or Final recipes to TCB.'
+              }
             >
               Approval: {text(row.ApprovalStatus)}
             </span>
-            {row.SalesReviewStatus === 'Pending' && <Badge value="Awaiting Sales" />}
+            {!recipeOnly && row.SalesReviewStatus === 'Pending' && <Badge value="Awaiting Sales" />}
           </>
         )}
-        <IconButton icon="close" label="Close recipe sheet" onClick={onClose} />
+        <IconButton icon="close" label={'Close ' + noun} onClick={onClose} />
       </header>
       <div className="npd-body">
         <Notification value={error} error />
         {row && !canWrite && (
           <p className="npd-readonly-note" role="note">
             <Icon name="lock" />
-            {readOnlyReason(row, readOnly)}
+            {readOnlyReason(row, readOnly, recipeOnly)}
           </p>
         )}
         {row && (
           <>
-            <div className="npd-metadata npd-sheet-metadata">
-              <strong title={text(row.ProductCode) + ' · ' + text(row.ProductName)}>
-                {text(row.ProductCode)} · {text(row.ProductName)}
-              </strong>
-              <span>
-                {text(row.RequestNumber)} · Revision {text(row.Revision)}
-              </span>
-              <span>PIC: {text(row.PIC)}</span>
-              <span>Approved by: {text(row.ApprovedByName)}</span>
-            </div>
-            <div className="npd-sheet-header" aria-label="Recipe Sheet header">
-              <Field label="Status">
-                <Select
-                  label="Sheet status"
-                  value={status}
-                  rows={(managerReview ? ['Price Ready', 'Final'] : ['Draft', 'Price Ready', 'Final']).map(Name => ({
-                    ID: Name,
-                    Name
-                  }))}
-                  name="Name"
-                  disabled={!canWrite || busy}
-                  onChange={v => {
-                    pricingSequence.current++;
-                    setStatus(v);
-                    setDirty(true);
-                    setCalculation(null);
-                  }}
-                />
-              </Field>
-              <Field label="Net weight (g)">
-                <output>
-                  {Number(row.WeightGrams).toLocaleString(undefined, {
-                    minimumFractionDigits: 3,
-                    maximumFractionDigits: 3
-                  })}
-                </output>
-              </Field>
-              <Field label="MOQ · recipe MT">
-                <output>
-                  {recipeMT(row, lines).toLocaleString(undefined, {minimumFractionDigits: 3, maximumFractionDigits: 3})}
-                </output>
-              </Field>
-              <Field label="Estimate Delivery Date">
-                <output>{date(row.LaunchingDate)}</output>
-              </Field>
-              <Field label="Exchange rate (VND / USD)">
-                <RecipeNumberInput
-                  label="Exchange rate (VND / USD)"
-                  displayOnly={!canWrite}
-                  value={exchangeRate}
-                  disabled={!canWrite || busy}
-                  onChange={value => {
-                    setExchangeRate(value);
-                    setDirty(true);
-                    queuePreview();
-                  }}
-                />
-              </Field>
-              <Field label="Special comments">
-                <output className="npd-sheet-comments" title={String(row.SpecialComments ?? '')}>
-                  {text(row.SpecialComments)}
-                </output>
-              </Field>
-            </div>
-            <div className="recipe-sheet-view-tabs" role="tablist" aria-label="Recipe views">
-              <button role="tab" aria-selected={recipeView === 'details'} onClick={() => setRecipeView('details')}>
-                Details
-              </button>
-              <button role="tab" aria-selected={recipeView === 'full'} onClick={() => setRecipeView('full')}>
-                Full view
-              </button>
-              {details && (
-                <button role="tab" aria-selected={recipeView === 'final'} onClick={() => setRecipeView('final')}>
-                  Final Process
+            {duplicate && (
+              <p className="notice" role="status">
+                Duplicate recipe: same ingredients, ratios and losses as{' '}
+                {duplicate.Official ? 'official Recipe Code ' : 'Recipe Code '}
+                <strong>{duplicate.RecipeCode}</strong> ({duplicate.NPDDescription}).{' '}
+                {!duplicate.Official
+                  ? 'That one is not approved yet; only the first to be approved becomes official.'
+                  : duplicate.SameRecipe
+                    ? 'Change the recipe to submit a new version.'
+                    : 'Use that Category and NPD Description, or change the recipe. It cannot be submitted or approved as a new Recipe Code.'}
+              </p>
+            )}
+            {recipeOnly ? (
+              <div className="npd-recipe-identity">
+                <Field label="Category *">
+                  <Select
+                    label="Category"
+                    value={recipe.category}
+                    rows={(lookup.recipeCategories ?? [])
+                      .filter(c => c.Status === 'Active' || String(c.ID) === recipe.category)
+                      .map(c => ({ID: c.ID, Name: c.CategoryCode + ' · ' + c.CategoryName}))}
+                    name="Name"
+                    disabled={!canWrite || busy || locked}
+                    onChange={category => changeRecipe({category})}
+                  />
+                </Field>
+                <Field label="NPD Description *">
+                  <input
+                    aria-label="NPD Description"
+                    maxLength={300}
+                    list="npd-recipe-descriptions"
+                    value={recipe.description}
+                    disabled={!canWrite || busy || locked}
+                    onChange={e => changeRecipe({description: e.target.value})}
+                  />
+                  <datalist id="npd-recipe-descriptions">
+                    {(lookup.recipes ?? [])
+                      .filter(r => String(r.CategoryID) === recipe.category)
+                      .map(r => (
+                        <option key={r.Description} value={r.Description} />
+                      ))}
+                  </datalist>
+                </Field>
+              </div>
+            ) : (
+              <div className="npd-recipe-identity npd-sheet-bar">
+                <Field label="Category">
+                  <output>{text(row.RecipeCategory)}</output>
+                </Field>
+                <Field label="NPD Description">
+                  <output>{text(row.NPDDescription)}</output>
+                </Field>
+                {reused && (
+                  <div className="npd-recipe-source">
+                    {
+                      <span>
+                        Uses {linkedCode ? '' : 'approved '}Recipe Code <strong>{text(row.RecipeCode)}</strong>
+                        {linkedCode && ' (PIC: ' + text(linkedCode.PIC) + '), which is approved with this Recipe Sheet'}
+                        .
+                      </span>
+                    }
+                  </div>
+                )}
+                <div className="recipe-sheet-view-tabs" role="tablist" aria-label="Recipe views">
+                  <button role="tab" aria-selected={recipeView === 'details'} onClick={() => setRecipeView('details')}>
+                    Details
+                  </button>
+                  <button role="tab" aria-selected={recipeView === 'full'} onClick={() => setRecipeView('full')}>
+                    Full view
+                  </button>
+                  {details && (
+                    <button role="tab" aria-selected={recipeView === 'final'} onClick={() => setRecipeView('final')}>
+                      Final Process
+                    </button>
+                  )}
+                </div>
+                <InfoTip text="Ratios must total 100%. Keep only the Level 1 grades involved in seasoning. Ratios describe those grades; ingredient quantities use the retained grades’ share of estimated awarded MT. Ingredient loss buffers required quantities and pricing tiers. Seasoning cost is added directly in TCB. TCB receives this sheet after manager approval and Sales acceptance." />
+              </div>
+            )}
+            {!recipeOnly && (
+              <div className="npd-sheet-header" aria-label={noun + ' header'}>
+                <Field label="Status">
+                  <Select
+                    label="Recipe status"
+                    value={status}
+                    rows={['Draft', 'Price Ready', 'Final']
+                      .filter(s => !(managerReview && s === 'Draft'))
+                      .map(Name => ({ID: Name, Name}))}
+                    name="Name"
+                    disabled={!canWrite || busy}
+                    onChange={v => {
+                      pricingSequence.current++;
+                      setStatus(v);
+                      setDirty(true);
+                      setCalculation(null);
+                    }}
+                  />
+                </Field>
+                <Field label="Net weight (g)">
+                  <output>
+                    {Number(row.WeightGrams).toLocaleString(undefined, {
+                      minimumFractionDigits: 3,
+                      maximumFractionDigits: 3
+                    })}
+                  </output>
+                </Field>
+                <Field label="MOQ · recipe MT">
+                  <output>
+                    {recipeMT(row, lines).toLocaleString(undefined, {
+                      minimumFractionDigits: 3,
+                      maximumFractionDigits: 3
+                    })}
+                  </output>
+                </Field>
+                <Field label="Estimate Delivery Date">
+                  <output>{date(row.LaunchingDate)}</output>
+                </Field>
+                <Field label="Exchange rate (VND / USD)">
+                  <RecipeNumberInput
+                    label="Exchange rate (VND / USD)"
+                    displayOnly={!canWrite}
+                    value={exchangeRate}
+                    disabled={!canWrite || busy}
+                    onChange={value => {
+                      setExchangeRate(value);
+                      setDirty(true);
+                      queuePreview();
+                    }}
+                  />
+                </Field>
+                <Field label="Special comments">
+                  <output className="npd-sheet-comments" title={String(row.SpecialComments ?? '')}>
+                    {text(row.SpecialComments)}
+                  </output>
+                </Field>
+              </div>
+            )}
+            {recipeOnly && !details && canWrite && setupLevels}
+            {buffered && (
+              <p className="notice" role="status">
+                Some lines have a Buffer Ratio typed by hand, which replaces their losses.{' '}
+                <button disabled={busy} onClick={() => changeDetails(details!, true)}>
+                  Use the losses below
                 </button>
-              )}
-            </div>
-            {recipeView === 'details' ? (
+              </p>
+            )}
+            {view === 'details' ? (
               details ? (
                 <RecipeDetailsView
                   value={details}
-                  grades={JSON.parse(String(row.GradeSnapshot)).items}
+                  grades={grades()}
+                  nutGrades={manualRecipe ? lookup.nutGrades : undefined}
                   lookups={lookup}
-                  disabled={!canWrite || busy}
+                  disabled={!canWrite || busy || locked}
+                  displayOnly={!canWrite || locked}
                   canMaster={editable(session, 'ingredients')}
-                  onMaster={(nut, level, ingredient, row) => setDetailMaster({nut, level, ingredient, row})}
-                  onChange={changeDetails}
+                  showProfiles={pageAccess(session, 'ingredients')}
+                  onMaster={(nut, level, ingredient, row, tab) => setDetailMaster({nut, level, ingredient, row, tab})}
+                  onChange={value => changeDetails(value)}
                   onSaveDefault={async (id, grade, items, version) => {
                     await npd.saveDefaultRecipe(id, {RawGradeID: grade, RowVersion: version, Items: items});
                     setLookup(await npd.lookups());
                   }}
                 />
               ) : (
-                <section className="recipe-details-setup">
-                  <p>
-                    This saved recipe has no processing levels. Set up one level per nut from its current ratios, then
-                    name the outputs and add further levels. Pricing stays in Full view.
-                  </p>
-                  {canWrite && (
-                    <button onClick={() => changeDetails(detailsFromFlat(lines))}>Set up processing levels</button>
-                  )}
-                </section>
+                setupLevels
               )
             ) : (
               <RecipeIngredientTable
-                derived={!!details}
-                finalProcess={recipeView === 'final' ? details : null}
+                derived={!!details || locked}
+                locked={locked}
+                priced={!recipeOnly}
+                nutPrices={status !== 'Price Ready'}
+                finalProcess={view === 'final' ? details : null}
                 exchangeRate={exchangeRate}
                 estimatedMT={recipeMT(row, lines)}
                 lines={lines}
                 calculation={calculation}
-                grades={JSON.parse(String(row.GradeSnapshot)).items}
+                grades={grades()}
                 lookups={lookup}
                 canWrite={canWrite}
                 busy={busy}
@@ -1565,30 +2096,34 @@ function SheetEditor({
                 onMaster={(kind, index, row) => setMaster({kind, index, row})}
               />
             )}
-            {calculation?.Warnings.map(w => (
-              <p className="npd-warning" key={w}>
-                {w}
-              </p>
-            ))}
-            {calculation?.Issues.map(w => (
-              <p className="npd-warning" key={w}>
-                {w}
-              </p>
-            ))}
+            {!recipeOnly &&
+              calculation?.Warnings.map(w => (
+                <p className="npd-warning" key={w}>
+                  {w}
+                </p>
+              ))}
+            {(canWrite || !recipeOnly) &&
+              calculation?.Issues.map(w => (
+                <p className="npd-warning" key={w}>
+                  {w}
+                </p>
+              ))}
+            {canWrite && !recipeOnly && pageAccess(session, 'ingredients') && (
+              <RecipeIngredientChecks ids={lines.flatMap(l => l.IngredientID ?? [])} lookups={lookup} />
+            )}
             {!!row.ReviewComment && <p>Review note: {text(row.ReviewComment)}</p>}
-            {!readOnly && row.ApprovalStatus === 'Pending' && manager(session) && (
+            {managerReview && !recipeOnly && (
               <Field label="Review note">
-                <textarea maxLength={2000} value={comment} onChange={e => setComment(e.target.value)} />
+                <textarea rows={1} maxLength={2000} value={comment} onChange={e => setComment(e.target.value)} />
               </Field>
             )}
-            <InfoTip text="Ratios must total 100%. Keep only the Level 1 grades involved in seasoning. Ratios describe those grades; ingredient quantities use the retained grades’ share of estimated awarded MT. Ingredient loss buffers required quantities and pricing tiers. Seasoning cost is added directly in TCB. TCB receives this sheet after manager approval and Sales acceptance." />
           </>
         )}
       </div>
       <footer>
         <div className="npd-totals npd-cost-summary" aria-label="Recipe cost summaries">
           {/* Price Ready sheets price the seasoning only: finished-good cost and value loss are hidden. */}
-          {status !== 'Price Ready' && (
+          {!recipeOnly && status !== 'Price Ready' && (
             <>
               <span>
                 Cost of FG ($/kg)<strong>{percentage(calculation?.CostFGUSDPerKg)}</strong>
@@ -1609,7 +2144,7 @@ function SheetEditor({
               %
             </strong>
           </span>
-          {status !== 'Price Ready' && (
+          {!recipeOnly && status !== 'Price Ready' && (
             <span>
               Loss by value (%)
               <strong>
@@ -1618,17 +2153,26 @@ function SheetEditor({
               </strong>
             </span>
           )}
-          <span>
-            Seasoning price ($/kg)<strong>{percentage(calculation?.SeasoningUSDPerKg)}</strong>
-          </span>
-          <span>
-            Seasoning price ($/lbs)<strong>{percentage(calculation?.SeasoningUSDPerLb)}</strong>
-          </span>
+          {!recipeOnly && (
+            <>
+              <span>
+                Seasoning price ($/kg)<strong>{percentage(seasoningPrice(calculation, 'SeasoningUSDPerKg'))}</strong>
+              </span>
+              <span>
+                Seasoning price ($/lbs)<strong>{percentage(seasoningPrice(calculation, 'SeasoningUSDPerLb'))}</strong>
+              </span>
+            </>
+          )}
           <span>
             Seasoning Ratio<strong>{percentage(calculation?.SeasoningRatio ?? seasoningTotals(lines).ratio)}%</strong>
           </span>
         </div>
         <div className="npd-actions">
+          {onOpen && recipeOnly && row?.ApprovalStatus === 'Approved' && editable(session, 'recipe-sheets') && (
+            <button className="primary" disabled={busy} onClick={() => void act(newVersion)}>
+              New version
+            </button>
+          )}
           {canWrite && (
             <>
               {pricing && (
@@ -1644,9 +2188,9 @@ function SheetEditor({
                 title={dirty ? undefined : 'No changes to save'}
                 onClick={() => void calculate(true)}
               >
-                {managerReview ? 'Save changes' : 'Save sheet'}
+                {managerReview ? 'Save changes' : 'Save recipe'}
               </button>
-              {!managerReview && (
+              {!managerReview && !recipeOnly && (
                 <button
                   disabled={
                     busy ||
@@ -1665,11 +2209,11 @@ function SheetEditor({
               )}
             </>
           )}
-          {!readOnly && row?.ApprovalStatus === 'Pending' && manager(session) && (
+          {managerReview && !recipeOnly && (
             <>
               <button
                 title={
-                  dirty ? 'Save changes before returning the sheet' : 'Return the sheet to the PIC with a review note'
+                  dirty ? 'Save changes before returning the recipe' : 'Return the recipe to the PIC with a review note'
                 }
                 disabled={busy || dirty || !comment.trim()}
                 onClick={() => void review('Return')}
@@ -1683,6 +2227,31 @@ function SheetEditor({
           )}
         </div>
       </footer>
+      {popup && (
+        <SheetEditor
+          id={popup === 'linked' ? linkedCode!.ID : id}
+          code
+          readOnly={popup === 'view'}
+          draft={popup === 'edit' ? {lines, status, exchangeRate} : undefined}
+          lookups={lookup}
+          session={session}
+          onClose={() => setPopup('')}
+          onSaved={() => {
+            setPopup('');
+            void load().catch(e => setError(message(e)));
+          }}
+        />
+      )}
+      {reusing && row && (
+        <ReuseRecipePicker
+          itemID={Number(row.RequestItemID)}
+          product={text(row.ProductCode)}
+          replaces
+          pending={managerReview}
+          onClose={() => setReusing(false)}
+          onPick={reuse}
+        />
+      )}
       {master && (
         <NPDMaster
           kind={master.kind}
@@ -1696,7 +2265,7 @@ function SheetEditor({
                   CurrencyID: String(
                     lookup.currencies.find(c => c.CurrencyCode === lines[master.index].DirectPriceCurrency)?.ID ?? ''
                   ),
-                  PriceUoMID: String(lookup.units.find(u => String(u.UoMCode).toUpperCase() === 'KG')?.ID ?? '')
+                  PriceUoMID: kgUnit(lookup.units)
                 }
               : {}
           }
@@ -1710,6 +2279,7 @@ function SheetEditor({
         <NPDMaster
           kind="ingredients"
           row={detailMaster.row}
+          initialTab={detailMaster.tab}
           session={session}
           lookups={lookup}
           onClose={() => setDetailMaster(null)}
@@ -1717,7 +2287,8 @@ function SheetEditor({
             const target = detailMaster;
             setDetailMaster(null);
             setLookup(await npd.lookups());
-            if (details)
+            // Opened from an Ingredients Master view: the recipe itself does not change.
+            if (details && !target.tab)
               changeDetails({
                 ...details,
                 Nuts: details.Nuts.map((n, i) =>

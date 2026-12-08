@@ -1948,3 +1948,112 @@ dialog.pkg-pricing-dialog:not(.record-dialog) {
   height: 28px;
   min-height: 28px;
 }
+/* Ingredient record. */
+.dialog.npd-master.ingredient-editor {
+  width: min(1120px, 96vw);
+  height: min(860px, 94vh);
+}
+.ingredient-section {
+  margin-top: 18px;
+}
+.ingredient-section h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.ingredient-section .npd-form-grid {
+  margin: 0;
+}
+.ingredient-wide {
+  grid-column: 1 / -1;
+}
+.dialog.npd-dialog .ingredient-section textarea {
+  min-height: 0;
+  resize: vertical;
+}
+.dialog.npd-dialog .ingredient-section small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.dialog.npd-dialog label.ingredient-check {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+.dialog.npd-dialog .ingredient-check input {
+  width: 16px;
+  min-height: 0;
+  height: 16px;
+  margin: 2px 0 0;
+  flex-shrink: 0;
+}
+.ingredient-allergens {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.ingredient-allergens > div {
+  padding: 6px 10px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 6px);
+}
+.ingredient-allergens > div.is-ticked {
+  border-color: var(--warning-solid);
+  background: var(--warning-soft);
+}
+.ingredient-allergens > div > input {
+  width: 100%;
+  margin-top: 6px;
+}
+.ingredient-factories {
+  width: 100%;
+}
+.ingredient-factories input {
+  width: 100%;
+}
+.ingredient-factories tbody th {
+  width: 110px;
+}
+.ingredient-certificates {
+  width: 100%;
+}
+.dialog.npd-dialog .ingredient-certificates tbody th {
+  text-align: left;
+  text-transform: none;
+  white-space: nowrap;
+}
+.dialog.npd-dialog .ingredient-certificates :is(th, td) {
+  padding: 4px 6px;
+}
+.dialog.npd-dialog .ingredient-certificates td input {
+  width: 140px;
+}
+.dialog.npd-dialog .ingredient-certificates td select {
+  width: 130px;
+}
+.dialog.npd-dialog .ingredient-certificates textarea {
+  display: block;
+  width: 100%;
+  min-width: 150px;
+  min-height: 36px;
+  max-height: 160px;
+  resize: vertical;
+  /* Grows with its text where the browser supports it. */
+  field-sizing: content;
+}
+.badge.expired {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.badge.expiring-soon {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.badge.valid {
+  background: var(--success-soft);
+  color: var(--success);
+}

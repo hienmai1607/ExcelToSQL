@@ -41,6 +41,7 @@ def record(cur,entity,key,locked=False):
   from packaging_orders import decode_orders
   cur.execute("SELECT * FROM dbo.v_PackagingTypeWeb WHERE ID=?",row["ID"])
   row=decode_orders([row_dict(cur)])[0]
+ if entity=="vendors":row["NPDCode"]=cur.execute("SELECT SupplierCode FROM dbo.IngredientSupplier WHERE VendorID=?",row["ID"]).fetchval()
  return row
 def public(row):
  result={k:base64.b64encode(bytes(v)).decode() if isinstance(v,(bytes,bytearray)) else str(v) if isinstance(v,Decimal) else v for k,v in row.items()}

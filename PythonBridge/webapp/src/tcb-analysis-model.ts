@@ -295,7 +295,7 @@ export function buildTCBAnalysis(drafts: Draft[], tested: Record<number, string>
         const recipeSource = objectValue(d.row.NPDRecipeSnapshot);
         const product =
           d.row.RequiresRecipeConfirmation && (!recipeSource.SheetID || recipeSource.Stale)
-            ? missing('An approved Recipe Sheet is required for this product.')
+            ? missing('An approved Recipe Code is required for this product.')
             : d.pricingGradeKey !== JSON.stringify(d.grades)
               ? missing('Reload pricing for current grades.')
               : calc.product && factor

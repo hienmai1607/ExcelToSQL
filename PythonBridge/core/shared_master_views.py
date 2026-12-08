@@ -8,20 +8,27 @@ from master_models import MasterSort
 
 LABELS = {
  "recipe-components":{"ComponentName":"Component name","Status":"Status"},
- "ingredients":{"IngredientCode":"Ingredient code","Description":"Description","GradeNature":"Grade/ type/ nature","Origin":"Origin","BaseUoM":"Base UoM","Status":"Status"},
- "ingredient-prices":{"IngredientCode":"Ingredient code","Description":"Description","VendorName":"Vendor","UnitPrice":"Price","CurrencyCode":"Currency","PriceUnit":"Price unit","QuantityFrom":"Quantity from","QuantityTo":"Quantity to (exclusive)","EffectiveFrom":"Effective from","EffectiveTo":"Effective to","Status":"Status"},
+ "ingredients":{"InternalCode":"Internal code","Description":"Description","GroupName":"Group","SupplierName":"Vendor","Allergens":"Allergens","Qualification":"Qualification","Certificates":"Certificates","Missing":"Missing information","SAPCode":"SAP code","GradeNature":"Grade/ type/ nature","Origin":"Origin","BaseUoM":"Base UoM","Status":"Status"},
+ "ingredient-prices":{"InternalCode":"Internal code","Description":"Description","VendorName":"Vendor","UnitPrice":"Price","CurrencyCode":"Currency","PriceUnit":"Price unit","QuantityFrom":"Quantity from","QuantityTo":"Quantity to (exclusive)","EffectiveFrom":"Effective from","EffectiveTo":"Effective to","Status":"Status"},
  "grade-densities":{"Combination":"Nuts / grades / ratio","NutDensity":"Nut density (g/ml)","UpdatedAt":"Updated / Created","UpdatedByName":"User"},
+ "npd-categories":{"Description":"Description","Code":"Code","Status":"Status"},"ingredient-groups":{"Description":"Description","Code":"Code","Status":"Status"},
  "categories": {"CategoryName":"Category name","Status":"Status"}, "loss-defaults":{"GradeName":"Grade","ProcessType":"Process Type","LossPct":"Loss (%)","DefaultRecipe":"Default Recipe","Status":"Status"}, "loss-processes": {"ProcessType":"Process Type","Shared":"Shared","Status":"Status"},
  "ports": {"PortName":"Port name","CustomerName":"Customer","MarketCode":"Market code","MarketName":"Market","Status":"Status"}
 }
+# Filters beyond Search and Status.
+EXTRA_FILTERS={"ingredients":("group","qualification","allergen","certificate")}
+# Columns no longer offered. Saved layouts and downloaded workbooks may still name them.
+RETIRED={"ingredients":("IngredientCode",),"ingredient-prices":("IngredientCode",)}
+def known(entity):return {*LABELS[entity],*RETIRED.get(entity,())}
 def check_shared_layout(entity,layout):
- columns=LABELS[entity]
+ columns=known(entity);extra=EXTRA_FILTERS.get(entity,());filters=("search","status",*extra)
  if (not layout.columns or len(set(layout.columns))!=len(layout.columns)
      or any(c not in columns for c in layout.columns)
      or len({r.column for r in layout.sort})!=len(layout.sort)
      or any(r.column not in columns for r in layout.sort)
-     or any(f not in ("search","status") for f in layout.filters)
-     or any(k not in ("search","status") for k in layout.values)
+     or any(f not in filters for f in layout.filters)
+     or any(k not in filters for k in layout.values)
+     or any(len(layout.values.get(k,""))>20 for k in extra)
      or len(layout.values.get("search",""))>200
      or layout.values.get("status","") not in ("","Active","Block")
      or any(c not in {*columns,"_Actions"} for c in layout.column_widths)):
@@ -29,7 +36,7 @@ def check_shared_layout(entity,layout):
 def order_by(entity,raw):
  try:
   rules=TypeAdapter(list[MasterSort]).validate_json(raw or "[]")
-  if len(rules)>8 or len({r.column for r in rules})!=len(rules) or any(r.column not in LABELS[entity] for r in rules):
+  if len(rules)>8 or len({r.column for r in rules})!=len(rules) or any(r.column not in known(entity) for r in rules):
    raise ValueError()
  except ValueError as exc:
   raise HTTPException(422,"Invalid master sort.") from exc
@@ -52,6 +59,6 @@ def export_view(entity,body):
  from preferences_api import snapshot_xlsx
  if len(body.columns)!=len(set(body.columns)) or any(c not in LABELS[entity] for c in body.columns):
   raise HTTPException(422,"Invalid export columns.")
- return Response(snapshot_xlsx(body,LABELS[entity],{"recipe-components":"Recipe Components","ingredients":"Ingredients Master","ingredient-prices":"Ingredient Pricing","grade-densities":"Grade Density Master","loss-defaults":"Loss Process Master","loss-processes":"Process Types","ports":"Ports of Entry","categories":"Category Master"}[entity]),
+ return Response(snapshot_xlsx(body,LABELS[entity],{"npd-categories":"NPD Category","ingredient-groups":"Ingredient Group","recipe-components":"Recipe Components","ingredients":"Ingredients Master","ingredient-prices":"Ingredient Pricing","grade-densities":"Grade Density Master","loss-defaults":"Loss Process Master","loss-processes":"Process Types","ports":"Ports of Entry","categories":"Category Master"}[entity]),
   media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   headers={"Content-Disposition":f'attachment; filename="{entity}.xlsx"',"Cache-Control":"no-store"})

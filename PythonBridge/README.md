@@ -10,9 +10,11 @@ Test suite status: [November 2026 refresh, fixes and known failing specs](docs/t
 
 Architecture and performance: [November 2026 measured improvements, CI, formatting and screen addresses](docs/architecture-performance-2026-11.md).
 
-Latest VM upgrade: [migration 164 (Process Type Default Recipes, per-line recipe Loss)](docs/vm-upgrade-164.md), for databases through 163.
+Latest VM upgrade: [migrations 167-171 (Ingredient profile, Recipe Codes, NPD masters)](docs/vm-upgrade-167-to-171.md), for databases through 166.
 
-Previous VM upgrade: [migrations 160-163 (Duty breakdown, Payment term text, Mix version update, Mix item deletion)](docs/vm-upgrade-160-to-163.md), for databases through 159; apply [158-159](docs/vm-upgrade-158-to-159.md) first if needed.
+Previous VM upgrade: [migration 164 (Process Type Default Recipes, per-line recipe Loss)](docs/vm-upgrade-164.md), for databases through 163.
+
+Older VM upgrade: [migrations 160-163 (Duty breakdown, Payment term text, Mix version update, Mix item deletion)](docs/vm-upgrade-160-to-163.md), for databases through 159; apply [158-159](docs/vm-upgrade-158-to-159.md) first if needed.
 
 Older VM upgrade: [combined migrations 142-147 and VM move checklist](docs/vm-upgrade-142-to-147.md), for databases already through 141 (also rerunnable if some of 142-147 are applied). If the VM is through 137, first apply [138-141](docs/vm-upgrade-138-to-141.md). If it is only through 116, first apply [117-137](docs/vm-upgrade-117-to-137.md), then 138-141. Deploy matching API/frontend files from the same commit. This release includes four packaging layers, pallet payload limits, reference copying, mandatory container proposals, and the complete-load 3D view. AI remains temporarily disabled.
 

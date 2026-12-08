@@ -34,7 +34,7 @@ class Settings(BaseModel):
     requests: RequestViews = Field(default_factory=RequestViews)
     recipe_requests: RecipeRequestViews = Field(default_factory=RecipeRequestViews)
     opportunity: OpportunityViews = Field(default_factory=OpportunityViews)
-    shared_masters: dict[Literal["loss-defaults","loss-processes","ports","categories","grade-densities","ingredients","ingredient-prices","recipe-components"], MasterLayout] = Field(default_factory=dict)
+    shared_masters: dict[Literal["loss-defaults","loss-processes","ports","categories","grade-densities","ingredients","ingredient-prices","npd-categories","ingredient-groups","recipe-components"], MasterLayout] = Field(default_factory=dict)
     @field_validator("shared_masters")
     @classmethod
     def validate_shared_layouts(cls, layouts):

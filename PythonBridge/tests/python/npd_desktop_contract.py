@@ -38,10 +38,10 @@ class Desktop(unittest.TestCase):
   sales.decide('recipe',identity,sales.Decision(Action='Accept',RowVersion=row['RowVersion']),self.admin)
  def setup_recipe(self):
   lookup=api.lookups(self.admin);unit=next(u for u in lookup['units'] if u['UoMCode'].lower()=='kg')
-  self.ingredient=api.ingredient_save(api.Ingredient(Description='QA rollback seasoning '+str(uuid4()),Origin='Vietnam',BaseUoMID=unit['ID']),self.admin)['row']
+  self.ingredient=api.ingredient_save(api.Ingredient(Description='QA rollback seasoning '+str(uuid4()),Origin='Vietnam',BaseUoMID=unit['ID'],Profile=dict(NewSupplierName='QA vendor '+str(uuid4()),SupplierCode='QAV')),self.admin)['row']
   vendor=lookup['vendors'][0]['ID'];currency=next(c['ID'] for c in lookup['currencies'] if c['CurrencyCode']=='USD')
   quantity=awarded_mt(self.source)*1000000*Decimal('.05')/Decimal(1000)
-  self.price=api.price_save(api.Price(IngredientID=self.ingredient['ID'],VendorID=vendor,CurrencyID=currency,UnitPrice='10',PriceUoMID=unit['ID'],QuantityFrom=quantity,EffectiveFrom=date(2020,1,1)),self.admin)['row']
+  self.price=api.price_save(api.Price(IngredientID=self.ingredient['ID'],CurrencyID=currency,UnitPrice='10',PriceUoMID=unit['ID'],QuantityFrom=quantity,EffectiveFrom=date(2020,1,1)),self.admin)['row']
   body=api.RecipeRequest(CreationKey=uuid4(),RequestDue=date(2026,12,1),RequestNote='Owned rollback test',Items=[api.RequestLine(OpportunityItemID=self.source['OpportunityItemID'],RowVersion=self.source['RowVersion'],LaunchingDate=date(2027,1,1),SpecialComments='Recipe requirements retained')])
   self.request=api.request_create(body,self.admin)['row'];replay=api.request_create(body,self.admin)
   self.assertTrue(replay['replayed']);self.assertEqual(replay['row']['ID'],self.request['ID'])
@@ -53,7 +53,7 @@ class Desktop(unittest.TestCase):
   roots=raw_grades(item['GradeSnapshot'])
   lines=[RecipeLine(Kind='Raw',GradePath=g['GradePath'],RatioPct=Decimal(g['RatioPct'])*Decimal('.95')) for g in roots]
   lines.append(RecipeLine(Kind='Seasoning',IngredientID=self.ingredient['ID'],RatioPct=5,LossPct=10))
-  self.saved=api.sheet_save(self.sheet['ID'],api.SheetSave(RowVersion=self.sheet['RowVersion'],Status='Price Ready',Lines=lines),self.admin)
+  self.saved=api.sheet_save(self.sheet['ID'],api.SheetSave(RowVersion=self.sheet['RowVersion'],Status='Price Ready',Lines=lines,RecipeCategoryID=lookup['recipeCategories'][1]['ID'],NPDDescription='QA rollback recipe '+str(uuid4())),self.admin)
   self.sheet=self.saved['row']
   self.assertEqual(Decimal(self.sheet['ExchangeRateVNDPerUSD']),Decimal(self.source['ExchangeRateVNDPerUSD']))
  def test_full_flow_publishes_only_after_manager_and_sales_review_and_keeps_grades(self):
@@ -70,7 +70,8 @@ class Desktop(unittest.TestCase):
   self.assertEqual(value['NPDRecipe']['SheetID'],self.sheet['ID'])
   if obj(self.original).get('ProductUSDPerLb') is not None:self.assertIsNotNone(value.get('ProductUSDPerLb'),'Approved recipe must preserve a complete raw-cost calculation.')
   self.assertEqual(Decimal(value['NPDRecipe']['SeasoningRatio']),5)
-  self.assertAlmostEqual(Decimal(value['NPDRecipe']['SeasoningUSDPerLb']),Decimal('0.226796'),places=6)
+  self.assertAlmostEqual(Decimal(value['NPDRecipe']['SeasoningUSDPerLb']),Decimal('4.5359237'),places=6)
+  self.assertEqual(value['NPDRecipe']['SeasoningCostBasis'],'Ingredient')
   for recipe in value['Inputs'].get('MaterialCosts') or []:self.assertEqual(Decimal(recipe['SeasoningRatio']),5)
   self.assertFalse(self.row('NPDRecipeRequestItem',self.item['ID'])['IsOpen'])
   versions=api.query(self.cur,'SELECT SavedJSON FROM dbo.OpportunityTCBVersion WHERE ItemID=? AND IsActive=1',self.source['OpportunityItemID'])
@@ -165,7 +166,7 @@ class Desktop(unittest.TestCase):
   args=dict(page=1,page_size=1,search=self.sheet['SheetNumber'],ctx=self.admin,pic=self.admin.username,status='Price Ready',sort='[{"column":"PIC","direction":"asc"}]')
   result=api.sheet_list(**args)
   self.assertEqual(result['total'],1);self.assertEqual(result['rows'][0]['ID'],self.sheet['ID'])
-  for column in ('SheetNumber','RequestNumber','ProductCode','ProductName','PIC','Status','ApprovalStatus','Revision','ApprovedByName'):
+  for column in ('ID','SheetNumber','RecipeCategory','NPDDescription','RequestNumber','ProductCode','ProductName','PIC','Status','ApprovalStatus','Revision','ApprovedByName'):
    self.assertEqual(api.sheet_list(**{**args,'sort':json.dumps([{'column':column,'direction':'desc'}])})['rows'][0]['ID'],self.sheet['ID'])
   self.assertEqual(api.sheet_list(**{**args,'page':2})['total'],1);self.assertEqual(api.sheet_list(**{**args,'page':2})['rows'],[])
   for patch in ({'pic':"nobody';--"},{'status':'Draft'},{'status':'Approved'}):self.assertEqual(api.sheet_list(**{**args,**patch})['total'],0)
@@ -244,7 +245,7 @@ class Desktop(unittest.TestCase):
   self.assertEqual(result['ApprovalStatus'],'Approved');self.assertEqual(result['ApprovedBy'],manager.user_id);self.assertEqual(result['Status'],'Final');self.assertEqual(result['ReviewComment'],'Approved changes')
   self.assertEqual(Decimal(result['ExchangeRateVNDPerUSD']),25000);self.assertEqual(obj(result['LinesJSON'])[-1]['Note'],'Manager changed price')
   item=self.row('NPDRecipeRequestItem',self.item['ID']);self.assertEqual(item['PICUserID'],self.admin.user_id);self.assertEqual(item['ActiveSheetID'],self.sheet['ID']);self.assertFalse(item['IsOpen'])
-  published=obj(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo']);self.assertEqual(Decimal(published['NPDRecipe']['SeasoningUSDPerLb']),Decimal('.45359237'));self.assertEqual(published['NPDRecipe']['ApprovedBy'],manager.username)
+  published=obj(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo']);self.assertEqual(Decimal(published['NPDRecipe']['SeasoningUSDPerLb'])*Decimal(published['NPDRecipe']['SeasoningRatio'])/100,Decimal('.45359237'));self.assertEqual(published['NPDRecipe']['ApprovedBy'],manager.username)
  def test_submitted_pic_cannot_save_changes_without_manager_permission(self):
   self.setup_recipe();pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
   member=AccessContext(self.admin.user_id,self.admin.username,frozenset({'NPD'}),{'recipe-sheets':'edit','recipe-requests':'display'})
@@ -291,8 +292,8 @@ class Desktop(unittest.TestCase):
   api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)
   self.accept_sheet(self.sheet['ID'])
   approved=obj(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'])
-  self.assertEqual(Decimal(approved['NPDRecipe']['SeasoningUSDPerLb']),Decimal('.226796185'))
-  self.assertEqual(approved['NPDRecipe']['SeasoningCostBasis'],'FinishedProduct')
+  self.assertEqual(Decimal(approved['NPDRecipe']['SeasoningUSDPerLb']),Decimal('4.5359237'))
+  self.assertEqual(approved['NPDRecipe']['SeasoningCostBasis'],'Ingredient')
  def test_blocked_direct_ingredient_prevents_approval(self):
   self.setup_recipe();lines=[RecipeLine(**r) for r in self.saved['lines']]
   lines[-1].PriceID=None;lines[-1].DirectPricePerKg=Decimal(10);lines[-1].DirectPriceCurrency='USD'
@@ -314,6 +315,22 @@ class Desktop(unittest.TestCase):
   self.accept_sheet(self.sheet['ID'])
   after=obj(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'])
   self.assertEqual(after.get('PriceSnapshots'),obj(self.original).get('PriceSnapshots'))
+ def test_pricing_uses_the_ingredient_vendor(self):
+  self.setup_recipe();vendor=self.price['VendorID'];other=api.lookups(self.admin)['vendors'][0]['ID']
+  if other==vendor:other=api.lookups(self.admin)['vendors'][1]['ID']
+  shown=next(i for i in api.lookups(self.admin)['ingredients'] if i['ID']==self.ingredient['ID'])
+  self.assertEqual(shown['SupplierID'],vendor);self.assertTrue(shown['SupplierName'].startswith('QA vendor'))
+  # A direct price in the sheet uses it too, whatever was sent.
+  lines=[RecipeLine(**r) for r in self.saved['lines']];lines[-1]=lines[-1].model_copy(update=dict(PriceID=None,PriceMode='Direct',DirectPricePerKg=Decimal(5),DirectPriceCurrency='USD',DirectVendorID=other))
+  result=api.sheet_preview(self.sheet['ID'],api.SheetSave(RowVersion=self.sheet['RowVersion'],Status='Price Ready',Lines=lines),self.admin)['calculation']['Lines'][-1]
+  self.assertEqual((result['DirectVendorID'],result['VendorName']),(vendor,shown['SupplierName']))
+  # A price of an earlier vendor keeps it when blocked and takes the current one when saved active.
+  self.cur.execute('UPDATE dbo.NPDIngredientPrice SET VendorID=? WHERE ID=?',other,self.price['ID'])
+  def edit(**values):
+   row=self.row('NPDIngredientPrice',self.price['ID'])
+   return api.price_save(api.Price(**{**{k:row[k] for k in api.Price.model_fields},**values}),self.admin)['row']['VendorID']
+  self.assertEqual((edit(Status='Block'),edit(Status='Active')),(other,vendor))
+  with self.assertRaisesRegex(HTTPException,'in Ingredients Master'):edit(VendorID=other)
  def test_ingredient_grade_nature_is_maintained_in_both_master_and_sheet(self):
   self.setup_recipe();master=self.row('NPDIngredient',self.ingredient['ID'])
   updated=api.ingredient_save(api.Ingredient(ID=master['ID'],RowVersion=master['RowVersion'],Description=master['Description'],Origin='Vietnam',GradeNature='Fine powder',BaseUoMID=master['BaseUoMID']),self.admin)['row']

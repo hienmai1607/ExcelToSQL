@@ -17,9 +17,11 @@ function Editor({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [components, setComponents] = useState<Row[]>([]);
+  const [seasoning, setSeasoning] = useState<number | null>(null);
   useEffect(() => {
-    void call<{rows: Row[]}>('/api/recipe-components?page_size=500').then(r => setComponents(r.rows));
+    void call<{rows: Row[]}>('/api/recipe-components?page_size=500').then(r =>
+      setSeasoning(Number(r.rows.find(c => c.SystemKey === 'Seasoning')?.ID) || null)
+    );
   }, []);
   return (
     <SharedMasterEditor
@@ -67,34 +69,20 @@ function Editor({
               Use one percentage wherever this type is shared. Final Packing is maintained once for all grades.
             </small>
           </label>
-          <fieldset className="admin-role-options">
-            <legend>Recipe Components</legend>
-            {components.map(component => (
-              <label key={String(component.ID)}>
-                <input
-                  type="checkbox"
-                  aria-label={'Component ' + component.ComponentName}
-                  checked={(JSON.parse(v.ComponentIDs) as number[]).includes(Number(component.ID))}
-                  disabled={
-                    component.Status !== 'Active' &&
-                    !(JSON.parse(v.ComponentIDs) as number[]).includes(Number(component.ID))
-                  }
-                  onChange={e => {
-                    const ids = JSON.parse(v.ComponentIDs) as number[];
-                    change(
-                      'ComponentIDs',
-                      JSON.stringify(
-                        e.target.checked
-                          ? [...ids, Number(component.ID)]
-                          : ids.filter(id => id !== Number(component.ID))
-                      )
-                    );
-                  }}
-                />
-                {component.ComponentName}
-              </label>
-            ))}
-          </fieldset>
+          <label>
+            <span>Seasoning process</span>
+            <input
+              type="checkbox"
+              aria-label="Seasoning process"
+              checked={seasoning != null && (JSON.parse(v.ComponentIDs) as number[]).includes(seasoning)}
+              disabled={seasoning == null}
+              onChange={e => change('ComponentIDs', JSON.stringify(e.target.checked ? [seasoning] : []))}
+            />
+            <small>
+              Takes its loss % from the approved Recipe Code. Salt and oil are ingredients in the recipe, costed in
+              Seasoning.
+            </small>
+          </label>
           <label>
             Status
             <select aria-label="Status" value={v.Status} onChange={e => change('Status', e.target.value)}>

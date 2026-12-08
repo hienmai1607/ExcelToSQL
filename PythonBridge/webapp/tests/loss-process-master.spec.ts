@@ -79,18 +79,18 @@ test('Opportunity users can inspect the master without editing', async ({page}) 
   expect(writes).toEqual([]);
 });
 
-test('Process Types maintains multiple Recipe Components in the editor without a list column', async ({page}, info) => {
+test('Process Types marks a Seasoning process without Salt or Oil components', async ({page}, info) => {
   const writes = await open(page);
   await expect(page.getByRole('columnheader', {name: /Recipe Components/})).toHaveCount(0);
   await page.getByRole('button', {name: 'View Process Type 1', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'Edit Process Type', exact: true});
   await dialog.getByLabel('Process Type', {exact: true}).fill('Oil Salted Roasting');
-  await dialog.getByLabel('Component Oil', {exact: true}).check();
-  await dialog.getByLabel('Component Salt', {exact: true}).check();
+  await expect(dialog.getByText('Recipe Components', {exact: true})).toHaveCount(0);
+  await dialog.getByLabel('Seasoning process', {exact: true}).check();
   await dialog.screenshot({path: info.outputPath('process-recipe-component-mapping.png')});
   await dialog.getByRole('button', {name: 'Review & save', exact: true}).click();
   await page.getByRole('button', {name: 'Confirm save', exact: true}).click();
-  expect(writes[0]).toMatchObject({ProcessType: 'Oil Salted Roasting', ComponentIDs: [2, 1]});
+  expect(writes[0]).toMatchObject({ProcessType: 'Oil Salted Roasting', ComponentIDs: [3]});
 });
 
 test('Add shared master record smoothly reveals the new section', async ({page}) => {

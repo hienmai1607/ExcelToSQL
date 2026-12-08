@@ -448,7 +448,7 @@ export function ItemProcessInfo({d, busy, review, update}: CommercialProps) {
               npd.SheetNumber +
               ', Revision ' +
               npd.Revision +
-              '. Seasoning defaults are supplied by NPD. Highlighted values are copied from this sheet; manually edited values are TCB overrides.' +
+              '. Seasoning defaults are supplied by NPD. Highlighted values are copied from this recipe; manually edited values are TCB overrides.' +
               (npd.GradeRatiosDiffer
                 ? ' Raw-grade proportions differ from Product Grades; review required. TCB grades are unchanged.'
                 : '')
@@ -457,7 +457,7 @@ export function ItemProcessInfo({d, busy, review, update}: CommercialProps) {
         )}
       </h3>
       {d.row.RequiresRecipeConfirmation && (!npd || npd.Stale) && (
-        <p className="notice">Awaiting an approved Recipe Sheet for the current product grades.</p>
+        <p className="notice">Awaiting an approved Recipe Code for the current product grades.</p>
       )}
       {!ready ? (
         <p>Load pricing for the current grades to show Recipe Info.</p>

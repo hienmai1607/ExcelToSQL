@@ -198,7 +198,8 @@ export function SharedMasterEditor({
                   e.values.CategoryName ||
                   e.values.RoleName ||
                   e.values.UserName ||
-                  e.values.Name}
+                  e.values.Name ||
+                  e.values.Description}
               </li>
             ))}
           </ul>

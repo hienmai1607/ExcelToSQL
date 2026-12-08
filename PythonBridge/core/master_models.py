@@ -9,7 +9,7 @@ COLUMNS={
  "packaging-types":{"ParentType":"Parent Types","PackagingOrder":"Order","PackagingType":"Packaging Type","Shipping":"Shipping","FinalComponent":"Single","CopyDim":"Copy Dim.","Status":"Status",**AUDIT},
  "pallets":{"PalletPriceUSDPerEA":"Pallet price ($/EA)","UnitOfMeasure":"UoM","Width":"Width","Length":"Length","PalletAreaMM2":"Pallet area (mm²)","PalletSize":"Pallet size",**PALLET_CAPACITY_LABELS,"ConversionStatus":"Conversion status","Status":"Status",**AUDIT},
  "uoms":{"UoMCode":"UoM code","UoMName":"UoM name","Category":"Category","BaseFactor":"Factor to category base unit","Status":"Status",**AUDIT},
- "vendors":{"VendorName":"Vendor name","Address":"Address","CurrencyCode":"Currency","Status":"Status",**AUDIT},
+ "vendors":{"VendorName":"Vendor name","NPDCode":"NPD Code","Address":"Address","CurrencyCode":"Currency","Status":"Status",**AUDIT},
  "products":{"IsMix":"Product Mix","CustomerName":"Customer","Category":"Category","ProductCode":"Product code","ProductName":"Product name","WeightGrams":"Weight (g)","WeightOz":"Weight (oz)","ShelfLifeDays":"Shelf life (days)","Status":"Status",**AUDIT},
  "materials":{"MaterialCode":"Material code","MaterialName":"Material name","Description":"Description","UnitOfMeasure":"Base UoM","Status":"Status",**AUDIT},
  "prices":{"VendorName":"Vendor","MaterialCode":"Material","MaterialName":"Material name","CurrencyCode":"Vendor currency","ExchangeRateToUSD":"Exchange rate (Vendor currency per USD)","UnitUSDPrice":"Unit USD price","BaseUoM":"Price UoM","QuantityFrom":"Quantity from","QuantityTo":"Quantity to","UnitPrice":"Unit price (Vendor currency)","EffectiveFrom":"Effective from","EffectiveTo":"Effective to","Status":"Status",**AUDIT},

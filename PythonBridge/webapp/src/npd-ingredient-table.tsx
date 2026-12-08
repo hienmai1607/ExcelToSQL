@@ -7,8 +7,27 @@ import {AddMasterButton} from './add-master-button';
 import type {NPDLookups, NPDRow, RecipeCalculation, RecipeLine, RecipeQuote} from './npd-model';
 import {finalProcessRows, type FinalProcessRow, type RecipeDetails} from './recipe-levels';
 
+/** Ingredient options; the search box also finds them by Internal code and vendor. */
+export const IngredientChoices = ({rows}: {rows: NPDRow[]}) =>
+  rows.map(row => (
+    <option
+      key={row.ID}
+      value={row.ID}
+      disabled={row.Status === 'Block'}
+      data-code={[row.InternalCode, row.SupplierName].filter(Boolean).join(' · ') || undefined}
+    >
+      {text(row.Description)}
+    </option>
+  ));
+
 type Props = {
   derived?: boolean;
+  /** A reused Recipe Code: only prices and notes can change. */
+  locked?: boolean;
+  /** False for a Recipe Code without a request: no quantities, vendors or prices. */
+  priced?: boolean;
+  /** False while the sheet prices the seasoning only (Price Ready): nuts show no vendor or price. */
+  nutPrices?: boolean;
   /** Final Process view: the Details levels. Shows only what enters each nut's last level. */
   finalProcess?: RecipeDetails | null;
   exchangeRate: string;
@@ -207,6 +226,9 @@ function PriceList({
 
 export function RecipeIngredientTable({
   derived = false,
+  locked = false,
+  priced = true,
+  nutPrices = true,
   finalProcess = null,
   exchangeRate,
   estimatedMT,
@@ -228,7 +250,9 @@ export function RecipeIngredientTable({
   onVendorEdited
 }: Props) {
   const [priceList, setPriceList] = useState<number | null>(null);
-  const disabled = !canWrite || busy;
+  const disabled = !canWrite || busy,
+    // Ingredients can be chosen, added and removed here; otherwise they are plain text without an action column.
+    editsRecipe = canWrite && !derived;
   // USD/kg of a Full view line, as shown in its price column (direct price, else the applicable quote).
   const usdOf = (index: number) => {
     const line = lines[index];
@@ -305,7 +329,7 @@ export function RecipeIngredientTable({
         )}
       <div className="table-scroll">
         <table
-          className={'npd-recipe-table' + (finalProcess ? ' npd-final-process' : '')}
+          className={'npd-recipe-table' + (finalProcess ? ' npd-final-process' : '') + (priced ? '' : ' npd-unpriced')}
           aria-label={finalProcess ? 'Final process ingredients' : 'Recipe ingredients'}
         >
           <colgroup>
@@ -324,7 +348,7 @@ export function RecipeIngredientTable({
               'vnd',
               'usd',
               'note',
-              'action'
+              ...(editsRecipe ? ['action'] : [])
             ].map(name => (
               <col key={name} className={'npd-col-' + name} />
             ))}
@@ -351,9 +375,11 @@ export function RecipeIngredientTable({
                   {name}
                 </th>
               ))}
-              <th scope="col">
-                <span className="sr-only">Actions</span>
-              </th>
+              {editsRecipe && (
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -400,7 +426,7 @@ export function RecipeIngredientTable({
                       {number(usd)}
                     </td>
                     <td />
-                    <td />
+                    {editsRecipe && <td />}
                   </tr>
                 );
               }
@@ -434,22 +460,26 @@ export function RecipeIngredientTable({
                   <td className="npd-line-number">{position + 1}</td>
                   <td
                     className="npd-ingredient-code"
-                    title={raw ? (line.GradePath ?? '') : text(ingredient?.IngredientCode)}
+                    title={raw ? (line.GradePath ?? '') : text(ingredient?.InternalCode)}
                   >
-                    {raw ? line.GradePath : text(ingredient?.IngredientCode)}
+                    {raw ? line.GradePath : text(ingredient?.InternalCode)}
                   </td>
                   <td>
                     {raw ? (
                       <span title={String(grade?.Grade || line.GradePath)}>
                         {String(grade?.Grade || line.GradePath)}
                       </span>
+                    ) : !editsRecipe ? (
+                      <output aria-label={'Ingredient line ' + (index + 1)} title={text(ingredient?.Description)}>
+                        {text(ingredient?.Description)}
+                      </output>
                     ) : (
                       <span className="master-lookup-control">
                         <select
                           aria-label={'Ingredient line ' + (index + 1)}
                           title={text(ingredient?.Description)}
                           value={line.IngredientID ?? ''}
-                          disabled={disabled || derived}
+                          disabled={disabled}
                           onChange={e =>
                             onChange(index, {
                               IngredientID: Number(e.target.value) || null,
@@ -462,11 +492,7 @@ export function RecipeIngredientTable({
                           }
                         >
                           <option value="">Choose ingredient</option>
-                          {lookups.ingredients.map(row => (
-                            <option key={row.ID} value={row.ID} disabled={row.Status === 'Block'}>
-                              {text(row.Description)}
-                            </option>
-                          ))}
+                          <IngredientChoices rows={lookups.ingredients} />
                         </select>
                         {canEditIngredients && (
                           <IconButton
@@ -555,12 +581,12 @@ export function RecipeIngredientTable({
                                   : String(calc?.CalculatedBufferRatio ?? calculated)
                               }
                               disabled={disabled}
-                              displayOnly={!canWrite}
+                              displayOnly={!canWrite || locked}
                               onChange={value =>
                                 onChange(index, {BufferRatioPct: value === '' ? null : value, PriceID: null})
                               }
                             />
-                            {manualBuffer && canWrite && (
+                            {manualBuffer && canWrite && !locked && (
                               <IconButton
                                 icon="refresh"
                                 label={'Reset buffer line ' + (index + 1)}
@@ -644,7 +670,11 @@ export function RecipeIngredientTable({
                     )}
                   </td>
                   <td>
-                    {manual ? (
+                    {raw && !nutPrices ? (
+                      '\u2014'
+                    ) : manual && ingredient?.SupplierID ? (
+                      <span title="From Ingredients Master. Change it there.">{text(ingredient.SupplierName)}</span>
+                    ) : manual ? (
                       <span className="master-lookup-control">
                         <select
                           aria-label={'Vendor line ' + (index + 1)}
@@ -674,26 +704,39 @@ export function RecipeIngredientTable({
                       <span title={text(priceMaster?.VendorName)}>{text(priceMaster?.VendorName)}</span>
                     )}
                   </td>
-                  <td className="npd-numeric">
-                    <RecipeNumberInput
-                      label={'Price (VND/KG) line ' + (index + 1)}
-                      displayOnly={!canWrite || (!raw && !manual)}
-                      placeholder={raw ? '0.00' : undefined}
-                      value={String(line.DirectPriceCurrency === 'VND' ? (line.DirectPricePerKg ?? '') : (vnd ?? ''))}
-                      disabled={disabled || (!raw && (!line.IngredientID || !manual))}
-                      onChange={value => directPrice('VND', value)}
-                    />
-                  </td>
-                  <td className="npd-numeric">
-                    <RecipeNumberInput
-                      label={'Price (USD/KG) line ' + (index + 1)}
-                      displayOnly={!canWrite || (!raw && !manual)}
-                      placeholder={raw ? '0.00' : undefined}
-                      value={String(line.DirectPriceCurrency === 'USD' ? (line.DirectPricePerKg ?? '') : (usd ?? ''))}
-                      disabled={disabled || (!raw && (!line.IngredientID || !manual))}
-                      onChange={value => directPrice('USD', value)}
-                    />
-                  </td>
+                  {raw && !nutPrices ? (
+                    <>
+                      <td className="npd-numeric">{'\u2014'}</td>
+                      <td className="npd-numeric">{'\u2014'}</td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="npd-numeric">
+                        <RecipeNumberInput
+                          label={'Price (VND/KG) line ' + (index + 1)}
+                          displayOnly={!canWrite || (!raw && !manual)}
+                          placeholder={raw ? '0.00' : undefined}
+                          value={String(
+                            line.DirectPriceCurrency === 'VND' ? (line.DirectPricePerKg ?? '') : (vnd ?? '')
+                          )}
+                          disabled={disabled || (!raw && (!line.IngredientID || !manual))}
+                          onChange={value => directPrice('VND', value)}
+                        />
+                      </td>
+                      <td className="npd-numeric">
+                        <RecipeNumberInput
+                          label={'Price (USD/KG) line ' + (index + 1)}
+                          displayOnly={!canWrite || (!raw && !manual)}
+                          placeholder={raw ? '0.00' : undefined}
+                          value={String(
+                            line.DirectPriceCurrency === 'USD' ? (line.DirectPricePerKg ?? '') : (usd ?? '')
+                          )}
+                          disabled={disabled || (!raw && (!line.IngredientID || !manual))}
+                          onChange={value => directPrice('USD', value)}
+                        />
+                      </td>
+                    </>
+                  )}
                   <td>
                     <input
                       aria-label={'Note line ' + (index + 1)}
@@ -704,8 +747,8 @@ export function RecipeIngredientTable({
                       onChange={e => onChange(index, {Note: e.target.value})}
                     />
                   </td>
-                  <td>
-                    {canWrite && !derived && (
+                  {editsRecipe && (
+                    <td>
                       <IconButton
                         icon="close"
                         label={
@@ -716,8 +759,8 @@ export function RecipeIngredientTable({
                         disabled={busy || (raw && lines.filter(l => l.Kind === 'Raw').length === 1)}
                         onClick={() => onRemove(index)}
                       />
-                    )}
-                  </td>
+                    </td>
+                  )}
                 </tr>
               );
             })}
@@ -737,7 +780,7 @@ export function RecipeIngredientTable({
               <td className="npd-numeric" aria-label="Total Buffer Ratio">
                 {number(totalBuffer)}%
               </td>
-              <td colSpan={7} />
+              <td colSpan={(priced ? 6 : 1) + Number(editsRecipe)} />
             </tr>
           </tfoot>
         </table>

@@ -6,7 +6,7 @@
 .dialog.tcb-version-dialog[open]{display:flex;flex-direction:column;width:min(480px,calc(100vw - 32px));max-width:480px;height:fit-content;min-height:0;max-height:calc(100dvh - 32px);padding:0;overflow:auto;box-sizing:border-box}
 .dialog.tcb-version-dialog[open]>.customer-editor-heading{position:static;top:auto;flex:none;margin:0;padding:16px 20px;border-bottom:1px solid var(--border)}
 .dialog.tcb-version-dialog[open] h2{font-size:20px;margin:0}
-.tcb-version-dialog>.view-trail{display:none}
+.tcb-version-dialog>.view-trail{flex:none;margin-top:0;padding:0 20px 8px}
 .tcb-version-dialog form{margin:0}
 .tcb-version-fields{display:grid;gap:16px;padding:20px}
 .tcb-version-fields>label{display:flex;flex-direction:column;gap:6px;margin:0;min-width:0}

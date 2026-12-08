@@ -224,7 +224,7 @@ test('Recipe review keeps the current accepted link separate from the proposed r
   await page.getByRole('button', {name: 'View Recipe Sheet RCP-NEW for Sales review'}).click();
   const sheetView = page.getByRole('dialog').last();
   await expect(sheetView.getByRole('heading', {name: 'RCP-NEW', exact: true})).toBeVisible();
-  await expect(sheetView.getByRole('button', {name: 'Save sheet', exact: true})).toHaveCount(0);
+  await expect(sheetView.getByRole('button', {name: 'Save recipe', exact: true})).toHaveCount(0);
   await sheetView
     .getByRole('button', {name: /^Close /})
     .first()

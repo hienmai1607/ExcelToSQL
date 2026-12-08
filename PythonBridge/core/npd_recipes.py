@@ -76,11 +76,12 @@ def selected_price_issue(price,line,mt,today,opportunity):
     return 'Selected price has no valid unit conversion.'
 
 
-def evaluate(lines,item,prices,opportunity,ready=False,today=None,ingredients=None,vendors=None,prices_required=True):
+def evaluate(lines,item,prices,opportunity,ready=False,today=None,ingredients=None,vendors=None,prices_required=True,priced=True):
     """Raw rows have identity/ratio only. Price tiers use buffered required mass; seasoning cost is a finished-product contribution.
 
     prices_required=False (saving and previewing a sheet) still enforces the recipe structure but only
-    reports missing or invalid prices; Submit for approval and approval require them."""
+    reports missing or invalid prices; Submit for approval and approval require them.
+    priced=False: a Recipe Code without a request, which has no quantity and no prices."""
     today=today or datetime.now(timezone.utc).date()
     fixed=raw_grades(item['GradeSnapshot'])
     expected={r['GradePath'] for r in fixed}
@@ -100,7 +101,7 @@ def evaluate(lines,item,prices,opportunity,ready=False,today=None,ingredients=No
     order_mt=awarded_mt(item)
     grade_share=sum((D(g['RatioPct']) for g in included),D(0))
     mt=order_mt*grade_share/100
-    if ready and mt<=0:raise ValueError('Estimated awarded MT must be positive before pricing a recipe.')
+    if ready and priced and mt<=0:raise ValueError('Estimated awarded MT must be positive before pricing a recipe.')
     seasoning=sum((r.RatioPct for r in lines if r.Kind=='Seasoning'),D(0))
     if ready and seasoning>=100:raise ValueError('Keep a positive raw-material share in the recipe.')
     cost=D(0);fg_cost=D(0);fg_buffer_cost=D(0);buffer_total=D(0);published_total=D(0);output=[];issues=[];price_issues=[]
@@ -133,6 +134,9 @@ def evaluate(lines,item,prices,opportunity,ready=False,today=None,ingredients=No
             ingredient=next((i for i in ingredients or [] if i['ID']==line.IngredientID),None)
             result.update(Description=ingredient['Description'] if ingredient else '',GradeNature=(ingredient.get('GradeNature') or '') if ingredient else '',Origin=(ingredient.get('Origin') or '') if ingredient else '')
             result.update(BufferRatio=str(buffer),TotalQtyMT=str(buffer/100*mt))
+            if not priced:
+                if line.RatioPct and (not ingredient or ingredient['Status']!='Active'):issues.append('Choose an active ingredient for line '+str(len(output)+1)+'.')
+                result.update(Candidates=[],Price=None,DirectPrice=None,EffectiveUSDPerLb=None);output.append(result);continue
             candidates=[]
             for p in prices:
                 if p['IngredientID']!=line.IngredientID or p.get('Status')!='Active' or p.get('IngredientStatus')!='Active' or p.get('VendorStatus')!='Active':continue
@@ -193,7 +197,7 @@ def evaluate(lines,item,prices,opportunity,ready=False,today=None,ingredients=No
             issues.append("Loss by weight must be below 100% before submission.")
         if ready and (seasoning_price>=D('10000000000000') or seasoning_price.quantize(D('.000001'))>=D('10000000000000')):
             raise ValueError('Seasoning USD/lbs exceeds the supported TCB price range. Review price units and exchange rates.')
-        cost_complete=not any('line ' in issue for issue in issues)
+        cost_complete=priced and not any('line ' in issue for issue in issues)
         raw_total=100-seasoning
         included_total=sum((D(g['RatioPct']) for g in included),D(0))
         differences=any(raw_total>0 and included_total>0 and abs(next(r.RatioPct for r in raw if r.GradePath==g['GradePath'])/raw_total*100-D(g['RatioPct'])/included_total*100)>D('.000001') for g in included)
@@ -207,7 +211,7 @@ def evaluate(lines,item,prices,opportunity,ready=False,today=None,ingredients=No
                 'LossWeightBasis':'Recipe','SeasoningLossPct':str(seasoning_loss),'LossByWeightPct':str(weight_loss),'ExchangeRateVNDPerUSD':opportunity.get('ExchangeRateVNDPerUSD'),
                 'Lines':output,'Issues':issues,
                 'GradeRatiosDiffer':differences,
-                'Warnings':['Raw grade proportions differ from Product Grades. TCB grade proportions are unchanged; review them separately.'] if differences else []}
+                'Warnings':['Raw grade proportions differ from Product Grades. TCB grade proportions are unchanged; review them separately.'] if differences and priced else []}
 
 def quote_key(calculation):
     # SQL decimal scale and JSON formatting must not turn an equal quote into a
@@ -256,6 +260,12 @@ def recipe_source_state(approved,snapshot):
 
 
 def validate_submission(result):
+    # A 0% line has no price, yet it would count as an ingredient (allergens, certificates) of the approved recipe.
+    levels=[i for n in (result.get('RecipeDetails') or {}).get('Nuts',[]) for l in n['Levels'] for i in l['Ingredients']] or result.get('Lines',[])
+    unused={i['IngredientID'] for i in levels if i.get('IngredientID') and D(str(i['RatioPct']))==0}
+    if unused:
+        names=list(dict.fromkeys(l.get('Description') or '#'+str(l['IngredientID']) for l in result.get('Lines',[]) if l.get('IngredientID') in unused))
+        raise ValueError('Ingredients at 0%: '+', '.join(names)+'. Enter a ratio or remove the line in the Recipe Code.')
     loss=D(result["SeasoningLossPct"])
     if loss>=100 or loss.quantize(D(".01"))>=100:
         raise ValueError("Loss by weight must be below 100% before submission.")

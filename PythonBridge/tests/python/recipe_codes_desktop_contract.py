@@ -1,0 +1,330 @@
+"""Recipe Codes (migrations 169-170) against the desktop test DB. Every write rolls back."""
+
+import sys
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from unittest import mock
+from uuid import uuid4
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import npd_desktop_contract as base
+import npd_masters_api as masters
+import recipe_codes
+from fastapi import HTTPException
+from npd_recipes import raw_grades
+
+api = base.api
+
+
+@contextmanager
+def savepoint(ctx, item_id=None):
+    """api.transaction without its full rollback: a refused call must not end the fixture's transaction, or later writes would be committed."""
+    with api.get_raw_cursor() as cur:
+        assert cur.execute("SELECT @@TRANCOUNT").fetchval(), "The fixture transaction has ended."
+        cur.execute("SAVE TRANSACTION Refused")
+        try:
+            yield cur
+        except Exception as exc:
+            cur.execute("ROLLBACK TRANSACTION Refused")
+            if isinstance(exc, ValueError):
+                raise HTTPException(422, str(exc)) from exc
+            raise
+
+
+class RecipeCodes(unittest.TestCase):
+    tearDown, setup_recipe = base.Desktop.tearDown, base.Desktop.setup_recipe
+    row, accept_sheet = base.Desktop.row, base.Desktop.accept_sheet
+
+    def setUp(self):
+        for module in (api, masters):
+            patcher = mock.patch.object(module, "transaction", savepoint)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        base.Desktop.setUp(self)
+
+    def category(self, code):
+        return self.cur.execute("SELECT ID FROM dbo.RecipeCategory WHERE CategoryCode=?", code).fetchval()
+
+    def other(self, revision):
+        """Another sheet, standing in for another product's request."""
+        identity = self.cur.execute(
+            "INSERT dbo.NPDRecipeSheet(CreationKey,RequestItemID,Revision,LinesJSON,CreatedBy,SeasoningLossPct) OUTPUT INSERTED.ID VALUES(NEWID(),?,?,'[]',?,0)",
+            self.item["ID"],
+            revision,
+            self.admin.user_id,
+        ).fetchval()
+        return identity
+
+    def assign(self, identity, category, description, content, official=False):
+        match = recipe_codes.assign(self.cur, api.sheet_row(self.cur, identity), self.category(category), description, content * 64, self.admin, official)
+        return api.sheet_row(self.cur, identity)["RecipeCode"], match and match["RecipeCode"]
+
+    def approve(self, identity):
+        self.cur.execute("UPDATE dbo.NPDRecipeSheet SET ApprovalStatus='Approved',ApprovedAt=SYSUTCDATETIME() WHERE ID=?", identity)
+
+    def test_numbers_versions_reuse_and_duplicates(self):
+        self.setup_recipe()
+        name = str(uuid4())
+        start = self.cur.execute("SELECT COALESCE(MAX(RecipeNo),0) FROM dbo.NPDRecipe WHERE CategoryID=?", self.category("6")).fetchval()
+        code = lambda number, version: f"6{start + number:04d}.{version:02d}"
+        a, b, c = self.other(50), self.other(51), self.other(52)
+        self.assertTrue(api.sheet_row(self.cur, a)["SheetNumber"].startswith("RCP-"))
+        self.assertEqual(self.assign(a, "6", name, "a"), (code(1, 1), None))
+        # Correcting the description or the content of an unshared draft keeps its code.
+        self.assertEqual(self.assign(a, "6", name + " x", "b"), (code(1, 1), None))
+        self.approve(a)
+        # Same recipe elsewhere: same code and version while the content is equal, otherwise the next version.
+        self.assertEqual(self.assign(b, "6", (name + " X").upper(), "b", True), (code(1, 1), None))
+        self.assertEqual(self.assign(b, "6", name + " x", "c"), (code(1, 2), None))
+        self.assertEqual(self.assign(b, "6", name + " x", "d"), (code(1, 2), None))
+        # Another description gets another number; equal official content is reported, then refused.
+        self.assertEqual(self.assign(c, "6", name + " y", "b"), (code(2, 1), code(1, 1)))
+        with self.assertRaisesRegex(HTTPException, "official Recipe Code " + code(1, 1)):
+            self.assign(c, "6", name + " y", "b", True)
+        # Moving to the existing recipe resolves it and releases the unused number.
+        self.assertEqual(self.assign(c, "6", name + " x", "b", True), (code(1, 1), None))
+        self.assertIsNone(recipe_codes.find(self.cur, self.category("6"), name + " y"))
+        # A draft with equal content is reported but is not official, so it does not block.
+        self.cur.execute("UPDATE dbo.NPDRecipeSheet SET LinesJSON='[{\"Kind\":\"Seasoning\"}]' WHERE ID=?", b)
+        self.assertEqual(self.assign(c, "6", name + " z", "d", True), (code(2, 1), code(1, 2)))
+        for category, description in (("6", ""), ("none", name)):
+            with self.assertRaisesRegex(ValueError, "Choose a Category"):
+                self.assign(c, category, description, "a")
+
+    def test_workflow_assigns_code_and_blocks_duplicate_submission(self):
+        self.setup_recipe()
+        number = self.sheet["RecipeCode"]
+        self.assertRegex(number, r"^1\d{4}\.01$")
+        row = api.sheet_row(self.cur, self.sheet["ID"])
+        body = dict(RowVersion=row["RowVersion"], Status="Price Ready", Lines=[base.RecipeLine(**r) for r in self.saved["lines"]])
+        twin = self.other(50)
+        self.cur.execute(
+            "UPDATE dbo.NPDRecipeSheet SET RecipeSignature=? WHERE ID=?", row["RecipeSignature"], twin
+        )
+        recipe = self.cur.execute("INSERT dbo.NPDRecipe(CategoryID,RecipeNo,Description,CreatedBy) OUTPUT INSERTED.ID VALUES(?,9999,?,?)", self.category("5"), str(uuid4()), self.admin.user_id).fetchval()
+        self.cur.execute("UPDATE dbo.NPDRecipeSheet SET RecipeID=?,RecipeVersion=1,RecipeCode='59999.01' WHERE ID=?", recipe, twin)
+        self.approve(twin)
+        self.assertEqual(api.sheet_preview(row["ID"], api.SheetSave(**body), self.admin)["duplicate"]["RecipeCode"], "59999.01")
+        saved = api.sheet_save(row["ID"], api.SheetSave(**body), self.admin)
+        self.assertEqual((saved["row"]["RecipeCode"], saved["duplicate"]["RecipeCode"]), (number, "59999.01"))
+        self.assertEqual(api.sheet_read(row["ID"], self.admin)["duplicate"]["RecipeCode"], "59999.01")
+        with self.assertRaisesRegex(HTTPException, "official Recipe Code 59999.01"):
+            api.sheet_review(row["ID"], api.Review(RowVersion=saved["row"]["RowVersion"], Action="Submit"), self.admin)
+
+    def recipe(self, *grades, **more):
+        body = dict(RecipeCategoryID=self.category("6"), NPDDescription="QA manual " + str(uuid4()), RawGradeIDs=list(grades))
+        return api.recipe_create(api.NewRecipe(CreationKey=uuid4(), **{**body, **more}), self.admin)["row"]
+
+    def save(self, row, seasoning=5, status="Draft", grades=None, **more):
+        """One nut level with the fixture ingredient at 10% loss."""
+        nuts = grades or [g["GradePath"] for g in raw_grades(row["GradeSnapshot"])]
+        ingredient = dict(IngredientID=self.ingredient["ID"], RatioPct=seasoning, LossPct=10)
+        details = dict(Nuts=[dict(GradePath=p, BlendRatioPct=s, Levels=[dict(BaseRatioPct=100 - seasoning, Ingredients=[ingredient])]) for p, s in zip(nuts, recipe_codes.shares(len(nuts)))])
+        lines = [base.RecipeLine(Kind="Raw", GradePath=p) for p in nuts]
+        return api.sheet_save(row["ID"], api.SheetSave(RowVersion=row["RowVersion"], Status=status, Lines=lines, RecipeDetails=details, **more), self.admin)
+
+    def review(self, row, action):
+        return api.sheet_review(row["ID"], api.Review(RowVersion=row["RowVersion"], Action=action), self.admin)["row"]
+
+    def grade(self, parent=None, status="Active"):
+        return self.cur.execute(
+            "INSERT dbo.RawGrade(GradeName,Status,ParentGradeID,FinalGrade,CreatedBy) OUTPUT INSERTED.ID VALUES(?,?,?,0,?)", "QA " + str(uuid4()), status, parent, self.admin.user_id
+        ).fetchval()
+
+    def reuse(self, row, identity):
+        return api.sheet_reuse(row["ID"], api.ReuseSheet(RowVersion=row["RowVersion"], ReuseSheetID=identity), self.admin)["row"]
+
+    def official(self, row):
+        """Approved, standing in for approval through a Recipe Sheet of another request."""
+        self.approve(row["ID"])
+        return api.sheet_row(self.cur, row["ID"])
+
+    def test_recipe_without_request_has_no_prices_or_own_approval(self):
+        self.setup_recipe()
+        nut, other = self.grade(), self.grade()
+        row = self.recipe(nut)
+        self.assertRegex(row["RecipeCode"], r"^6\d{4}\.01$")
+        self.assertEqual((row["RequestNumber"], row["PIC"], row["GradeSnapshot"].count('"ParentID"')), (None, self.admin.username, 1))
+        # Another empty draft of the same nut is not a duplicate.
+        self.assertIsNone(api.sheet_read(self.recipe(nut)["ID"], self.admin)["duplicate"])
+        for status in ("Price Ready", "Final"):
+            with self.assertRaisesRegex(HTTPException, "no status or prices"):
+                self.save(row, status=status)
+        # NPD may change the nuts until it is approved.
+        saved = self.save(row, grades=[f"0/{nut}", f"0/{other}"])
+        self.assertEqual(len(raw_grades(saved["row"]["GradeSnapshot"])), 2)
+        self.assertEqual((saved["calculation"]["Issues"], saved["calculation"]["Warnings"], saved["calculation"]["SeasoningUSDPerKg"]), ([], [], None))
+        twin = self.save(self.recipe(nut, other))
+        self.assertEqual((twin["duplicate"]["RecipeCode"], twin["duplicate"]["Official"]), (row["RecipeCode"], False))
+        for action in ("Submit", "Approve", "Return"):
+            with self.assertRaisesRegex(HTTPException, "approved with its Recipe Sheet"):
+                self.review(saved["row"], action)
+        self.official(saved["row"])
+        self.assertIn(row["ID"], [r["ID"] for r in api.code_list(1, 25, row["RecipeCode"], "", "", "", self.admin)["rows"]])
+        # A new version starts as a copy, and gets its own number once it differs.
+        version = self.recipe(SourceSheetID=row["ID"])
+        self.assertEqual(version["RecipeCode"], row["RecipeCode"])
+        same = self.save(version, grades=[f"0/{nut}", f"0/{other}"])
+        self.assertTrue(same["duplicate"]["SameRecipe"])
+        changed = self.save(same["row"], 6)
+        self.assertEqual(changed["row"]["RecipeCode"], row["RecipeCode"][:-2] + "02")
+        for grades in ((), (nut, nut), (self.grade(status="Block"),)):
+            with self.assertRaises(HTTPException):
+                self.recipe(*grades)
+
+    def test_recipe_code_is_approved_with_its_recipe_sheet(self):
+        self.setup_recipe()
+        nuts = list(recipe_codes.grades(self.item["GradeSnapshot"]).values())
+        code = self.save(self.recipe(*nuts))["row"]
+        state = lambda: api.sheet_row(self.cur, code["ID"])
+        self.assertIn(code["ID"], [r["ID"] for r in api.sheet_sources(code["RecipeCode"], self.item["ID"], self.admin)["rows"]])
+        self.assertNotIn(code["ID"], [r["ID"] for r in api.sheet_sources(code["RecipeCode"], None, self.admin)["rows"]])
+        row = self.reuse(api.sheet_row(self.cur, self.sheet["ID"]), code["ID"])
+        read = api.sheet_read(code["ID"], self.admin)
+        self.assertEqual(([s["ID"] for s in read["sheets"]], read["duplicate"]), ([row["ID"]], None))
+        self.assertEqual(api.sheet_read(row["ID"], self.admin)["linkedCode"]["ID"], code["ID"])
+        (listed,) = api.code_list(1, 25, code["RecipeCode"], "", "", "", self.admin)["rows"]
+        self.assertEqual((listed["ID"], listed["SheetCount"]), (code["ID"], 1))
+        row = self.save(row, 5, "Price Ready")["row"]
+        row = self.review(row, "Submit")
+        self.assertEqual(state()["ApprovalStatus"], "Pending")
+        with self.assertRaisesRegex(HTTPException, "waiting for approval"):
+            self.save(state(), 6)
+        returned = api.sheet_review(row["ID"], api.Review(RowVersion=row["RowVersion"], Action="Return", Comment="Less salt"), self.admin)["row"]
+        self.assertEqual((returned["ApprovalStatus"], state()["ApprovalStatus"]), ("Returned", "Returned"))
+        # Changing the code changes the sheet, which keeps its prices, number and link.
+        note = self.cur.execute("UPDATE dbo.NPDRecipeSheet SET LinesJSON=REPLACE(LinesJSON,'\"Note\":\"\"','\"Note\":\"kept\"') WHERE ID=?", row["ID"]).rowcount
+        self.assertEqual(note, 1)
+        renamed = self.save(state(), 6, RecipeCategoryID=code["RecipeCategoryID"], NPDDescription=code["NPDDescription"] + " x")["row"]
+        row = api.sheet_row(self.cur, row["ID"])
+        self.assertEqual((renamed["RecipeCode"], row["RecipeCode"], row["NPDDescription"]), (code["RecipeCode"], code["RecipeCode"], renamed["NPDDescription"]))
+        self.assertEqual((row["Status"], row["ApprovalStatus"], row["ReusedSheetID"], '"kept"' in row["LinesJSON"]), ("Draft", "Draft", code["ID"], True))
+        with self.assertRaisesRegex(HTTPException, "nut types"):
+            self.save(state(), 6, grades=[f"0/{self.grade()}"])
+        # Another category moves both and releases the old number.
+        moved = self.save(state(), 6, RecipeCategoryID=self.category("5"), NPDDescription=renamed["NPDDescription"])["row"]
+        row = api.sheet_row(self.cur, row["ID"])
+        self.assertEqual((moved["RecipeCode"][0], row["RecipeCode"]), ("5", moved["RecipeCode"]))
+        self.assertIsNone(recipe_codes.find(self.cur, code["RecipeCategoryID"], renamed["NPDDescription"]))
+        row = self.review(self.save(row, 6, "Price Ready")["row"], "Submit")
+        # The same recipe became official elsewhere meanwhile.
+        rival = self.save(self.recipe(*nuts), 6)["row"]
+        self.official(rival)
+        with self.assertRaisesRegex(HTTPException, "official Recipe Code " + rival["RecipeCode"]):
+            self.review(row, "Approve")
+        self.cur.execute("UPDATE dbo.NPDRecipeSheet SET ApprovalStatus='Draft' WHERE ID=?", rival["ID"])
+        approved = self.review(api.sheet_row(self.cur, row["ID"]), "Approve")
+        self.assertEqual((approved["SalesReviewStatus"], state()["ApprovalStatus"], state()["ApprovedByName"]), ("Pending", "Approved", self.admin.username))
+        self.assertIsNone(api.sheet_read(row["ID"], self.admin)["linkedCode"])
+        (listed,) = api.code_list(1, 25, moved["RecipeCode"], "", "", "", self.admin)["rows"]
+        self.assertEqual((listed["ID"], listed["SheetCount"]), (code["ID"], 1))
+
+    def test_leaving_a_recipe_code_resets_its_approval(self):
+        self.setup_recipe()
+        nuts = list(recipe_codes.grades(self.item["GradeSnapshot"]).values())
+        code = self.save(self.recipe(*nuts))["row"]
+        row = self.reuse(api.sheet_row(self.cur, self.sheet["ID"]), code["ID"])
+        row = self.review(self.save(row, 5, "Price Ready")["row"], "Submit")
+        row = api.sheet_review(row["ID"], api.Review(RowVersion=row["RowVersion"], Action="Return", Comment="No"), self.admin)["row"]
+        changed = self.save(self.reuse(row, None), 6, "Price Ready")["row"]
+        self.assertEqual(api.sheet_row(self.cur, code["ID"])["ApprovalStatus"], "Draft")
+        self.assertEqual(changed["RecipeCode"], code["RecipeCode"][:-2] + "02")
+
+    def test_request_item_reuses_locked_recipe_code(self):
+        self.setup_recipe()
+        nuts = list(recipe_codes.grades(self.item["GradeSnapshot"]).values())
+        source = self.official(self.save(self.recipe(*nuts))["row"])
+        elsewhere = self.official(self.save(self.recipe(self.grade()))["row"])
+        offered = [r["ID"] for r in api.sheet_sources("QA manual", self.item["ID"], self.admin)["rows"]]
+        self.assertIn(source["ID"], offered)
+        self.assertNotIn(elsewhere["ID"], offered)
+        self.assertIn(elsewhere["ID"], [r["ID"] for r in api.sheet_sources(elsewhere["RecipeCode"], None, self.admin)["rows"]])
+        old = api.sheet_row(self.cur, self.sheet["ID"])
+        reuse = self.reuse
+        with self.assertRaisesRegex(HTTPException, "nut types"):
+            reuse(old, elsewhere["ID"])
+        row = reuse(old, source["ID"])
+        self.assertEqual((row["RecipeCode"], row["ReusedSheetID"], row["NPDDescription"]), (source["RecipeCode"], source["ID"], source["NPDDescription"]))
+        self.assertIsNone(recipe_codes.find(self.cur, old["RecipeCategoryID"], old["NPDDescription"]))
+        # Prices belong to the request item: they can change, the recipe cannot.
+        with self.assertRaisesRegex(HTTPException, "locked"):
+            self.save(row, 6, "Price Ready")
+        with self.assertRaisesRegex(HTTPException, "locked"):
+            self.save(row, 5, "Price Ready", RecipeCategoryID=source["RecipeCategoryID"], NPDDescription="Other")
+        # A manager may apply another Recipe Code to a submitted sheet, which then needs its prices again.
+        pending = self.review(self.save(row, 5, "Price Ready")["row"], "Submit")
+        with self.assertRaisesRegex(HTTPException, "Return the sheet"):
+            reuse(pending, None)
+        row = reuse(pending, source["ID"])
+        self.assertEqual((row["Status"], row["ApprovalStatus"]), ("Draft", "Draft"))
+        saved = self.save(row, 5, "Price Ready")
+        self.assertIsNotNone(saved["calculation"]["SeasoningUSDPerKg"])
+        approved = self.review(self.review(saved["row"], "Submit"), "Approve")
+        self.assertEqual((approved["RecipeCode"], approved["SalesReviewStatus"]), (source["RecipeCode"], "Pending"))
+        self.accept_sheet(approved["ID"])
+        # The next revision may reuse from the start, then continue as its own version.
+        item = self.row("NPDRecipeRequestItem", self.item["ID"])
+        row = api.sheet_create(item["ID"], api.NewSheet(CreationKey=uuid4(), RowVersion=item["RowVersion"], ReuseSheetID=source["ID"]), self.admin)["row"]
+        self.assertEqual(row["ReusedSheetID"], source["ID"])
+        changed = self.save(reuse(row, None), 6, "Price Ready")["row"]
+        self.assertEqual(changed["RecipeCode"], source["RecipeCode"][:-2] + "02")
+
+    def test_nut_matching(self):
+        match = lambda source, target: recipe_codes.match_nuts(list(source), source, target, {45: 42, 46: 42, 42: None})
+        self.assertEqual(match({"0/42": 42}, {"0/1": 45, "0/2": 47}), {"0/42": "0/1"})
+        self.assertEqual(match({"0/42": 42, "0/45": 45}, {"0/1": 45, "0/2": 46}), {"0/45": "0/1", "0/42": "0/2"})
+        self.assertIsNone(match({"0/42": 42}, {"0/1": 45, "0/2": 46}))
+        self.assertIsNone(match({"0/45": 45}, {"0/1": 42}))
+        self.assertIsNone(match({"0/45": 45, "0/47": 47}, {"0/1": 45}))
+
+    def test_code_list_has_one_row_per_version_and_no_request_data(self):
+        self.setup_recipe()
+        name = str(uuid4())
+        a, b = self.other(50), self.other(51)
+        code = self.assign(a, "6", name, "a")[0]
+        self.approve(a)
+        self.assertEqual(self.assign(b, "6", name, "a")[0], code)
+        listed = lambda **more: api.code_list(**{**dict(page=1, page_size=25, search=name, pic="", status="", sort="", ctx=self.admin), **more})
+        (row,) = listed()["rows"]
+        self.assertEqual((row["ID"], row["RecipeCode"], row["SheetCount"], listed()["total"]), (a, code, 2, 1))
+        self.assertFalse({"RequestNumber", "ProductName", "ExchangeRateVNDPerUSD", "CalculationJSON"} & set(row))
+        self.assertEqual(len(listed(status="Draft")["rows"]), 0)
+        self.assertEqual(len(listed(sort='[{"column":"SheetCount","direction":"asc"}]')["rows"]), 1)
+        with self.assertRaises(HTTPException):
+            listed(sort='[{"column":"1;","direction":"asc"}]')
+        read = api.sheet_read(a, self.admin)
+        self.assertEqual([s["ID"] for s in read["sheets"]], [b, a])
+        self.assertEqual(read["row"]["SheetNumber"], f"RCP-{a:010d}")
+        self.assertEqual(len(api.sheet_list(1, 25, code, self.admin)["rows"]), 2)
+
+    def test_masters(self):
+        listed = lambda entity, search="": masters.listing(entity, 1, 25, search, "", '[{"column":"Code","direction":"asc"}]', self.admin)["rows"]
+        self.assertEqual([r["Description"] for r in listed("ingredient-groups", "FLV")], ["Flavoring"])
+        for entity, code in (("npd-categories", "97"), ("ingredient-groups", "qz9")):
+            row = masters.save(entity, masters.Record(Description="QA " + code, Code=code), self.admin)["rows"][0]
+            self.assertEqual(row["Code"], code.upper())
+            row = masters.save(entity, masters.Record(**{**row, "Code": "98" if code == "97" else "QZ8"}), self.admin)["rows"][0]
+            for bad in (dict(Description="QA again", Code=row["Code"]), dict(Description=row["Description"], Code="999"), dict(Description="QA bad", Code="-")):
+                with self.assertRaises(HTTPException):
+                    masters.save(entity, masters.Record(**bad), self.admin)
+            with self.assertRaisesRegex(HTTPException, "changed"):
+                masters.save(entity, masters.Record(**{**row, "RowVersion": "AAAA"}), self.admin)
+        self.setup_recipe()
+        used = next(r for r in listed("npd-categories") if r["ID"] == self.sheet["RecipeCategoryID"])
+        with self.assertRaisesRegex(HTTPException, "cannot change"):
+            masters.save("npd-categories", masters.Record(**{**used, "Code": "999"}), self.admin)
+
+    def test_signature_ignores_order_and_price_but_not_ratio_or_loss(self):
+        snapshot = {"items": [{"ParentID": "0", "ID": 1, "RawGradeID": 9, "Grade": "W320"}]}
+        moved = {"items": [{"ParentID": "0", "ID": 4, "RawGradeID": 9, "Grade": "W320"}]}
+        line = lambda kind, who, ratio, buffer, **more: dict(Kind=kind, GradePath=who if kind == "Raw" else None, IngredientID=who if kind != "Raw" else None, RatioPct=ratio, BufferRatio=buffer, **more)
+        first = recipe_codes.signature([line("Raw", "0/1", "95", "95"), line("Seasoning", 3, "5", "5.5", PriceID=1)], snapshot)
+        same = recipe_codes.signature([line("Seasoning", 3, "5.000000", "5.50000001"), line("Raw", "0/4", "95.0", "95"), line("Seasoning", 8, "0", "0")], moved)
+        self.assertEqual(first, same)
+        for changed in (line("Seasoning", 3, "5", "5.6"), line("Seasoning", 4, "5", "5.5"), line("Seasoning", 3, "5.1", "5.5")):
+            self.assertNotEqual(first, recipe_codes.signature([line("Raw", "0/1", "95", "95"), changed], snapshot))
+
+
+if __name__ == "__main__":
+    unittest.main()

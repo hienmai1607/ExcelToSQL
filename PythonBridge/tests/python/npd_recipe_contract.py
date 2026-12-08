@@ -59,6 +59,10 @@ class Recipes(unittest.TestCase):
   validate_submission(b)
   self.lines[-1].LossPct=D(96);c=self.calc();self.assertEqual(D(c['SeasoningLossPct']),120)
   with self.assertRaisesRegex(ValueError,'below 100%'):validate_submission(c)
+  # A 0% ingredient cannot be submitted, also when another level uses the same ingredient.
+  level=lambda ratio:{'Levels':[{'Ingredients':[{'IngredientID':7,'RatioPct':ratio}]}]}
+  for zero in ({**b,'Lines':[{'IngredientID':7,'RatioPct':'0','Description':'Wasabi'}]},{**b,'Lines':[{'IngredientID':7,'RatioPct':'2','Description':'Wasabi'}],'RecipeDetails':{'Nuts':[level('2'),level('0.000')]}}):
+   with self.assertRaisesRegex(ValueError,'0%: Wasabi'):validate_submission(zero)
  def test_changed_raw_proportions_only_warn(self):
   self.lines[0].RatioPct=D(50);self.lines[1].RatioPct=D(45)
   result=self.calc();self.assertTrue(result['GradeRatiosDiffer']);self.assertIn('TCB grade proportions are unchanged',result['Warnings'][0])

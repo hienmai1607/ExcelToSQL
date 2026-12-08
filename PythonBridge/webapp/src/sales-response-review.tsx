@@ -1,3 +1,4 @@
+import {seasoningPrice} from './npd-model';
 import {useCallback, useEffect, useState} from 'react';
 import {call, text, type Row} from './api';
 import {Badge, Modal, Notification} from './ui';
@@ -240,7 +241,13 @@ export function SalesReviewCell({review, onSaved}: {review?: SalesReview; onSave
                           <span>
                             {['Seasoning Ratio (%)', 'Seasoning price (USD/lbs)', 'Loss by weight (%)'][index]}
                           </span>
-                          <strong>{numbers(data.calculation?.[key])}</strong>
+                          <strong>
+                            {numbers(
+                              key === 'SeasoningUSDPerLb'
+                                ? seasoningPrice(data.calculation, key)
+                                : data.calculation?.[key]
+                            )}
+                          </strong>
                         </div>
                       ))}
                     </div>

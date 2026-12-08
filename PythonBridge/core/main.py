@@ -52,6 +52,7 @@ from db import (
 from cache import cached, invalidate
 from packaging_api import router as packaging_router
 from npd_api import router as npd_router
+from npd_masters_api import router as npd_masters_router
 from recipe_component_api import router as recipe_component_router
 from schemas import (
     ProductBatchRequest,
@@ -89,6 +90,7 @@ app.include_router(packaging_excel_router)
 app.include_router(packaging_master_excel_router)
 app.include_router(packaging_router)
 app.include_router(npd_router)
+app.include_router(npd_masters_router)
 from sales_response_review import router as sales_response_review_router
 app.include_router(sales_response_review_router)
 from packaging_config_api import router as packaging_config_router

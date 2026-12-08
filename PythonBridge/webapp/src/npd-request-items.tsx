@@ -6,7 +6,7 @@ import {IconButton} from './icons';
 import {Badge, Notification, Pager} from './ui';
 import {npd, recipeRequestState, type NPDRow} from './npd-model';
 
-const tabs = {all: 'All Fields', product: 'Product Info', requirements: 'Recipe Request', sheets: 'Recipe Sheets'};
+const tabs = {all: 'All Fields', product: 'Product Info', requirements: 'Recipe Request', sheets: 'Recipe Sheet'};
 type ItemTab = keyof typeof tabs;
 const fields = {
   ProductName: 'Product name',
@@ -149,7 +149,7 @@ export function RecipeRequestItems({
     const id = Number(allowDraftSheets ? item.LatestSheetID : item.ActiveSheetID);
     return {
       id,
-      label: id === Number(item.LatestSheetID) ? text(item.LatestSheetNumber) : id ? 'Approved sheet #' + id : '\u2014'
+      label: id === Number(item.LatestSheetID) ? text(item.LatestSheetNumber) : id ? 'Approved recipe #' + id : '\u2014'
     };
   }
   const value = (item: NPDRow, key: string) =>

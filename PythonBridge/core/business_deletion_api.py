@@ -103,6 +103,8 @@ def assert_no_references(cur,target,identity,locked=True,json_cache=None,identit
     for schema,table,column,referenced in references:
         # Type-order rows are the type's own multi-value attribute, not another
         # business record. They are the sole explicitly owned cleanup below.
+        # The NPD Code belongs to the vendor itself; ingredients that use the vendor still block deletion.
+        if target.table=='Vendor' and schema=='dbo' and table=='IngredientSupplier':continue
         if target.table=='PackagingType' and schema=='dbo' and table=='PackagingTypeOrder' and column=='PackagingTypeID':continue
         # A Mix parent owns its children and its snapshot; eligible_record checks each child itself.
         if target.table=='OpportunityItem' and schema=='dbo' and column=='ParentItemID' and table in ('OpportunityItem','OpportunityMixSnapshot'):continue
@@ -238,6 +240,8 @@ def delete_record(cur,entity,body,ctx):
         entity,body.ID,version,label,actor)
     if target.table=='PackagingType':
         cur.execute('DELETE dbo.PackagingTypeOrder WHERE PackagingTypeID=?',body.ID)
+    if target.table=='Vendor' and cur.execute("SELECT OBJECT_ID('dbo.IngredientSupplier','U')").fetchval():
+        cur.execute('DELETE dbo.IngredientSupplier WHERE VendorID=?',body.ID)
     if target.table=='OpportunityItem' and cur.execute("SELECT OBJECT_ID('dbo.OpportunityTCBVersion','U')").fetchval():
         # The automatic initial version is not history; remove it for the item and its Mix children.
         cur.execute("""DELETE dbo.OpportunityTCBVersion WHERE Version=1 AND SavedJSON=N'{}' AND ContextJSON IS NULL

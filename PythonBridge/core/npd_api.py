@@ -11,6 +11,8 @@ from pydantic import BaseModel,ConfigDict,Field,model_validator
 from auth import AccessContext,get_access_context
 from db import get_raw_cursor,bytes_to_b64
 from packaging_api import rv
+from ingredient_profile import INGREDIENT_INTERNAL_CODE,INGREDIENT_VENDOR,LIST_FILTER,LIST_SELECT,Profile as IngredientProfile,list_params,options,price_vendor,read_profile,require_profile,require_vendor,save_profile
+import recipe_codes
 from npd_recipes import RecipeLine,awarded_mt,document,evaluate,obj,quote_key,raw_grades,seasoning_inputs
 
 router=APIRouter(prefix='/api/npd',tags=['NPD'])
@@ -46,13 +48,13 @@ def one(cur,sql,*params):
     return rows[0]
 
 def ready(cur):
-    if not cur.execute("SELECT COL_LENGTH('dbo.NPDIngredient','GradeNature')").fetchval():
-        raise HTTPException(503,'Install NPD SQL migrations 154 through 157 before using this section.')
+    if not cur.execute("SELECT 1 FROM sys.computed_columns WHERE object_id=OBJECT_ID('dbo.NPDRecipeSheet') AND name='SheetNumber' AND definition NOT LIKE '%RecipeCode%' AND COL_LENGTH('dbo.NPDRecipeSheet','ReusedSheetID') IS NOT NULL").fetchval():
+        raise HTTPException(503,'Install NPD SQL migrations 154 through 157 and 167 through 171 before using this section.')
 
 @contextmanager
 def transaction(ctx,item_id=None):
     """NPD write transaction. Master and request-level writes hold the NPDWorkspace lock exclusively.
-    Recipe Sheet work passes its request item: it holds NPDWorkspace shared (so masters cannot change
+    Recipe Code work passes its request item: it holds NPDWorkspace shared (so masters cannot change
     mid-calculation) plus that item exclusively, so different items save in parallel. Locks are always
     taken workspace-first, which cannot deadlock."""
     with get_raw_cursor() as cur:
@@ -97,10 +99,13 @@ class Ingredient(MasterRecord):
     Origin:str=Field('',max_length=150)
     GradeNature:str|None=Field(None,max_length=150)
     BaseUoMID:int=Field(ge=1)
+    # Supplier, composition, allergens and specification; omitted = unchanged.
+    Profile:IngredientProfile|None=None
 
 class Price(MasterRecord):
     IngredientID:int=Field(ge=1)
-    VendorID:int=Field(ge=1)
+    # The vendor in Ingredients Master wins; needed only for an ingredient without one.
+    VendorID:int|None=Field(None,ge=1)
     CurrencyID:int=Field(ge=1)
     UnitPrice:Decimal=Field(ge=0,max_digits=19,decimal_places=6)
     PriceUoMID:int=Field(ge=1)
@@ -124,7 +129,7 @@ def mass(cur,identity):
 PRICE_SOURCE="""FROM dbo.NPDIngredientPrice p JOIN dbo.NPDIngredient i ON i.ID=p.IngredientID
  JOIN dbo.UoM b ON b.ID=i.BaseUoMID JOIN dbo.UoM u ON u.ID=p.PriceUoMID
  JOIN dbo.Vendor v ON v.ID=p.VendorID JOIN dbo.Currency c ON c.ID=p.CurrencyID"""
-PRICE_SELECT="""p.*,i.IngredientCode,i.Description,i.Origin,i.GradeNature,i.Status IngredientStatus,i.RowVersion IngredientVersion,
+PRICE_SELECT="""p.*,i.IngredientCode,"""+INGREDIENT_INTERNAL_CODE+""" InternalCode,i.Description,i.Origin,i.GradeNature,i.Status IngredientStatus,i.RowVersion IngredientVersion,
  b.UoMCode BaseUoM,b.BaseFactor,u.UoMCode PriceUnit,u.BaseFactor PriceUnitFactor,
  v.VendorName,v.Status VendorStatus,c.CurrencyCode"""
 
@@ -145,7 +150,7 @@ def lookups(ctx:AccessContext=Depends(get_access_context)):
         units=query(cur,"SELECT ID,UoMCode,UoMName,BaseFactor FROM dbo.UoM WHERE Status='Active' AND Category='Weight/Mass' ORDER BY UoMCode")
         vendors=query(cur,"SELECT ID,VendorName FROM dbo.Vendor WHERE Status='Active' ORDER BY VendorName")
         currencies=query(cur,"SELECT ID,CurrencyCode FROM dbo.Currency ORDER BY CurrencyCode")
-        ingredients=query(cur,'SELECT i.*,u.UoMCode BaseUoM FROM dbo.NPDIngredient i JOIN dbo.UoM u ON u.ID=i.BaseUoMID ORDER BY i.Description') if allowed(ctx,'ingredients') or allowed(ctx,'recipe-sheets') else []
+        ingredients=query(cur,'SELECT i.*,'+INGREDIENT_INTERNAL_CODE+' InternalCode,'+INGREDIENT_VENDOR+' SupplierID,(SELECT s.VendorName FROM dbo.Vendor s WHERE s.ID='+INGREDIENT_VENDOR+') SupplierName,u.UoMCode BaseUoM FROM dbo.NPDIngredient i JOIN dbo.UoM u ON u.ID=i.BaseUoMID ORDER BY i.Description') if allowed(ctx,'ingredients') or allowed(ctx,'recipe-sheets') else []
         members=eligible_members(cur)
         # Recipe level processes: Process Type Master, with Loss Process Master defaults (grade-specific or All grades).
         # LossPct is the Process Type's own default, used when no grade-specific or All grades row exists.
@@ -154,7 +159,7 @@ def lookups(ctx:AccessContext=Depends(get_access_context)):
           JOIN dbo.LossProcessMaster t ON t.ID=d.ProcessTypeID LEFT JOIN dbo.RawGrade g ON g.ID=d.RawGradeID
           WHERE d.Status='Active' AND t.Status='Active' AND (d.RawGradeID IS NULL OR g.Status='Active')""")
         return dict(units=units,vendors=vendors,currencies=currencies,ingredients=ingredients,members=members,processTypes=process_types,lossDefaults=loss_defaults,
-            defaultRecipes=default_recipes(cur),canSaveDefaultRecipes=can_save_default_recipes(ctx))
+            **recipe_codes.lookups(cur),defaultRecipes=default_recipes(cur),canSaveDefaultRecipes=can_save_default_recipes(ctx))
 
 def can_save_default_recipes(ctx):
     """Default Recipes affect everyone's new levels: NPD Managers and Admin only."""
@@ -225,40 +230,67 @@ def ensure_loss_default(cur,process_type_id,raw_grade_id,ctx):
     return cur.execute("INSERT dbo.GradeProcessLossMaster(RawGradeID,ProcessTypeID,LossPct,Status,CreatedBy) OUTPUT INSERTED.ID VALUES(?,?,?,'Active',?)",raw_grade_id,process_type_id,loss,ctx.user_id).fetchval()
 
 @router.get('/ingredients')
-def ingredients(page:int=Query(1,ge=1),page_size:int=Query(25,ge=1,le=500),search:str=Query('',max_length=200),status:Literal['','Active','Block']='',sort:str='[]',ctx:AccessContext=Depends(get_access_context)):
+def ingredients(page:int=Query(1,ge=1),page_size:int=Query(25,ge=1,le=500),search:str=Query('',max_length=200),status:Literal['','Active','Block']='',
+    group:str=Query('',max_length=20),qualification:str=Query('',max_length=20),allergen:str=Query('',max_length=20),certificate:str=Query('',max_length=20),sort:str='[]',ctx:AccessContext=Depends(get_access_context)):
     access(ctx,'ingredients')
     with get_raw_cursor() as cur:
-        ready(cur);pattern=search+'%'
+        ready(cur);require_profile(cur)
         from shared_master_views import order_by
-        source="FROM dbo.NPDIngredient i JOIN dbo.UoM u ON u.ID=i.BaseUoMID WHERE (i.Description LIKE ? OR i.IngredientCode LIKE ? OR i.Origin LIKE ?) AND (?='' OR i.Status=?)"
-        args=[pattern,pattern,pattern,status,status]
-        return dict(rows=query(cur,'SELECT i.*,u.UoMCode BaseUoM '+source+' ORDER BY '+order_by('ingredients',sort)+' OFFSET ? ROWS FETCH NEXT ? ROWS ONLY',*args,(page-1)*page_size,page_size),total=cur.execute('SELECT COUNT(*) '+source,*args).fetchval(),page=page)
+        source='WITH MasterRows AS ('+LIST_SELECT+' WHERE '+LIST_FILTER+') SELECT '
+        args=list_params(search,status,group,qualification,allergen,certificate)
+        return dict(rows=query(cur,source+'* FROM MasterRows ORDER BY '+order_by('ingredients',sort)+' OFFSET ? ROWS FETCH NEXT ? ROWS ONLY',*args,(page-1)*page_size,page_size),total=cur.execute(source+'COUNT(*) FROM MasterRows',*args).fetchval(),page=page)
+
+@router.get('/ingredients/options')
+def ingredient_options(ctx:AccessContext=Depends(get_access_context)):
+    access(ctx,'ingredients')
+    with get_raw_cursor() as cur:
+        ready(cur);require_profile(cur);return options(cur)
 
 @router.post('/ingredients')
 def ingredient_save(body:Ingredient,ctx:AccessContext=Depends(get_access_context)):
     access(ctx,'ingredients',True)
     with transaction(ctx) as cur:
         mass(cur,body.BaseUoMID)
+        if cur.execute('SELECT ID FROM dbo.NPDIngredient WITH(UPDLOCK,HOLDLOCK) WHERE Description=? AND ID<>?',body.Description,body.ID or 0).fetchone():
+            raise ValueError('Description '+body.Description+' is already used by another ingredient.')
+        # Every ingredient has a profile, which holds its No.
+        if not body.ID and not body.Profile:body.Profile=IngredientProfile()
         if body.ID:
             old=one(cur,'SELECT * FROM dbo.NPDIngredient WITH(UPDLOCK,HOLDLOCK) WHERE ID=?',body.ID);expected(old,body.RowVersion)
             if old['BaseUoMID']!=body.BaseUoMID and cur.execute('SELECT TOP(1) ID FROM dbo.NPDIngredientPrice WHERE IngredientID=?',body.ID).fetchone():
                 raise ValueError('Base UoM is fixed after pricing is maintained. Create a new ingredient for another base.')
-            cur.execute('UPDATE dbo.NPDIngredient SET Description=?,Origin=?,GradeNature=?,BaseUoMID=?,Status=?,UpdatedBy=?,UpdatedAt=SYSUTCDATETIME() WHERE ID=?',body.Description,body.Origin,body.GradeNature if body.GradeNature is not None else old['GradeNature'],body.BaseUoMID,body.Status,ctx.user_id,body.ID);identity=body.ID
+            # A profile-only edit leaves this row (and the version Recipe Code captured) alone.
+            same=(old['Description'],old['Origin'],old['BaseUoMID'],old['Status'])==(body.Description,body.Origin,body.BaseUoMID,body.Status) and body.GradeNature in (None,old['GradeNature'])
+            if not (body.Profile and same):cur.execute('UPDATE dbo.NPDIngredient SET Description=?,Origin=?,GradeNature=?,BaseUoMID=?,Status=?,UpdatedBy=?,UpdatedAt=SYSUTCDATETIME() WHERE ID=?',body.Description,body.Origin,body.GradeNature if body.GradeNature is not None else old['GradeNature'],body.BaseUoMID,body.Status,ctx.user_id,body.ID)
+            identity=body.ID
         else:identity=cur.execute('INSERT dbo.NPDIngredient(Description,Origin,GradeNature,BaseUoMID,Status,CreatedBy) OUTPUT INSERTED.ID VALUES(?,?,?,?,?,?)',body.Description,body.Origin,body.GradeNature or '',body.BaseUoMID,body.Status,ctx.user_id).fetchval()
-        row=one(cur,'SELECT * FROM dbo.NPDIngredient WHERE ID=?',identity);audit(cur,'Ingredient',identity,'Save',row,ctx);return {'row':row}
+        if body.Profile:require_profile(cur);save_profile(cur,identity,body.Profile,ctx)
+        if body.Status=='Active':require_vendor(cur,identity)
+        row=one(cur,'SELECT * FROM dbo.NPDIngredient WHERE ID=?',identity)
+        profile=read_profile(cur,identity) if body.Profile else None
+        audit(cur,'Ingredient',identity,'Save',{**row,'Profile':profile} if body.Profile else row,ctx);return {'row':row,'profile':profile}
+
+@router.get('/ingredients/profiles')
+def ingredient_profiles(ids:list[int]=Query(min_length=1,max_length=500),ctx:AccessContext=Depends(get_access_context)):
+    """Profiles of a recipe's ingredients, with the names of allergens, certificates and documents."""
+    access(ctx,'ingredients')
+    with get_raw_cursor() as cur:
+        ready(cur);require_profile(cur)
+        return dict(options=options(cur),rows=[dict(ID=i,profile=read_profile(cur,i)) for i in dict.fromkeys(ids)])
 
 @router.get('/ingredients/{identity}')
 def ingredient_read(identity:int,ctx:AccessContext=Depends(get_access_context)):
     access(ctx,'ingredients')
     with get_raw_cursor() as cur:
-        ready(cur);return {'row':one(cur,'SELECT * FROM dbo.NPDIngredient WHERE ID=?',identity)}
+        ready(cur);require_profile(cur)
+        return {'row':one(cur,'SELECT * FROM dbo.NPDIngredient WHERE ID=?',identity),'profile':read_profile(cur,identity)}
 
 @router.get('/ingredient-prices')
 def prices(page:int=Query(1,ge=1),page_size:int=Query(25,ge=1,le=500),search:str=Query('',max_length=200),status:Literal['','Active','Block']='',sort:str='[]',ctx:AccessContext=Depends(get_access_context)):
     access(ctx,'ingredient-prices')
     with get_raw_cursor() as cur:
         from shared_master_views import order_by
-        ready(cur);pattern=search+'%';source=PRICE_SOURCE+" WHERE (i.Description LIKE ? OR i.IngredientCode LIKE ? OR v.VendorName LIKE ?) AND (?='' OR p.Status=?)";args=[pattern,pattern,pattern,status,status]
+        ready(cur);pattern=search+'%';source=PRICE_SOURCE+" WHERE (i.Description LIKE ? OR "+INGREDIENT_INTERNAL_CODE+" LIKE ? OR v.VendorName LIKE ?) AND (?='' OR p.Status=?)";args=[pattern,pattern,pattern,status,status]
         return dict(rows=query(cur,'SELECT '+PRICE_SELECT+' '+source+' ORDER BY '+order_by('ingredient-prices',sort)+' OFFSET ? ROWS FETCH NEXT ? ROWS ONLY',*args,(page-1)*page_size,page_size),total=cur.execute('SELECT COUNT(*) '+source,*args).fetchval(),page=page)
 
 from shared_master_views import SharedExport,export_view
@@ -276,9 +308,11 @@ def price_save(body:Price,ctx:AccessContext=Depends(get_access_context)):
     with transaction(ctx) as cur:
         mass(cur,body.PriceUoMID)
         one(cur,"SELECT ID FROM dbo.NPDIngredient WHERE ID=? AND Status='Active'",body.IngredientID)
-        one(cur,"SELECT ID FROM dbo.Vendor WHERE ID=? AND Status='Active'",body.VendorID)
+        old=one(cur,'SELECT * FROM dbo.NPDIngredientPrice WHERE ID=?',body.ID) if body.ID else None
+        if old:expected(old,body.RowVersion)
+        body.VendorID=price_vendor(cur,body.IngredientID,body.VendorID,old and old['VendorID'],body.Status=='Block')
+        if body.Status=='Active' and not cur.execute("SELECT ID FROM dbo.Vendor WHERE ID=? AND Status='Active'",body.VendorID).fetchone():raise ValueError('The vendor of this price is blocked or missing.')
         one(cur,"SELECT ID FROM dbo.Currency WHERE ID=?",body.CurrencyID)
-        if body.ID:expected(one(cur,'SELECT * FROM dbo.NPDIngredientPrice WHERE ID=?',body.ID),body.RowVersion)
         if body.Status=='Active' and cur.execute("""SELECT TOP(1) ID FROM dbo.NPDIngredientPrice WITH(UPDLOCK,HOLDLOCK)
           WHERE IngredientID=? AND VendorID=? AND Status='Active' AND ID<>?
            AND (QuantityTo IS NULL OR QuantityTo>?) AND (? IS NULL OR QuantityFrom<?)
@@ -415,7 +449,7 @@ def request_items(request_id:int,ctx:AccessContext=Depends(get_access_context)):
           latest.Status LatestSheetStatus,latest.ApprovalStatus LatestSheetApprovalStatus,latest.SalesReviewStatus LatestSheetSalesReviewStatus,
           latest.ApprovedAt LatestSheetApprovedAt,approver.UserName LatestSheetApprovedByName,
           approved.ID ApprovedSheetID,approved.SheetNumber ActiveSheetNumber,
-          (SELECT s.ID,s.SheetNumber,s.Revision,s.Status,s.ApprovalStatus,s.SalesReviewStatus,s.CreatedAt,s.UpdatedAt,s.SubmittedAt,s.ApprovedAt,
+          (SELECT s.ID,s.SheetNumber,s.RecipeCode,s.Revision,s.Status,s.ApprovalStatus,s.SalesReviewStatus,s.CreatedAt,s.UpdatedAt,s.SubmittedAt,s.ApprovedAt,
              COALESCE(JSON_VALUE(created.SnapshotJSON,'$.PIC'),pic.UserName) PIC,
              reviewer.UserName ApprovedByName,CAST(CASE WHEN s.ID=i.ActiveSheetID AND i.IsLinked=1 AND s.ApprovalStatus='Approved' THEN 1 ELSE 0 END AS BIT) IsCurrentApproved
            FROM dbo.NPDRecipeSheet s LEFT JOIN dbo.Users reviewer ON reviewer.ID=s.ApprovedBy
@@ -463,29 +497,34 @@ def assign(item_id:int,body:Assignment,ctx:AccessContext=Depends(get_access_cont
         row=one(cur,'SELECT * FROM dbo.NPDRecipeRequestItem WITH(UPDLOCK,HOLDLOCK) WHERE ID=?',item_id);expected(row,body.RowVersion)
         if not row['IsOpen'] or not row['IsLinked']:raise HTTPException(409,'Closed or approved request items cannot be reassigned. Start a new recipe revision first.')
         if body.PICUserID not in {r['ID'] for r in eligible_members(cur)}:
-            raise ValueError('Choose an active NPD member with Recipe Sheet edit access.')
+            raise ValueError('Choose an active NPD member with Recipe Code edit access.')
         if cur.execute("SELECT ID FROM dbo.NPDRecipeSheet WHERE RequestItemID=? AND (ApprovalStatus='Pending' OR SalesReviewStatus='Pending')",item_id).fetchone():raise HTTPException(409,'Resolve the pending manager or Sales review before reassigning this item.')
         cur.execute('UPDATE dbo.NPDRecipeRequestItem SET PICUserID=?,AssignedBy=?,AssignedAt=SYSUTCDATETIME() WHERE ID=?',body.PICUserID,ctx.user_id,item_id)
         result=one(cur,'SELECT * FROM dbo.NPDRecipeRequestItem WHERE ID=?',item_id);audit(cur,'RequestItem',item_id,'Assign',result,ctx);return {'row':result}
 
-SHEET_SOURCE="""FROM dbo.NPDRecipeSheet s JOIN dbo.NPDRecipeRequestItem i ON i.ID=s.RequestItemID
- JOIN dbo.NPDRecipeRequest h ON h.ID=i.RequestID LEFT JOIN dbo.Users pic ON pic.ID=i.PICUserID
- LEFT JOIN dbo.Users approver ON approver.ID=s.ApprovedBy"""
-SHEET_SELECT="""s.*,i.OpportunityItemID,i.PICUserID,pic.UserName PIC,approver.UserName ApprovedByName,
+# A recipe without a request (RequestItemID NULL, migration 170) belongs to its creator and has no product, quantity or prices.
+SHEET_SOURCE="""FROM dbo.NPDRecipeSheet s LEFT JOIN dbo.NPDRecipeRequestItem i ON i.ID=s.RequestItemID
+ LEFT JOIN dbo.NPDRecipeRequest h ON h.ID=i.RequestID LEFT JOIN dbo.Users pic ON pic.ID=CASE WHEN s.RequestItemID IS NULL THEN s.CreatedBy ELSE i.PICUserID END
+ LEFT JOIN dbo.Users approver ON approver.ID=s.ApprovedBy
+ LEFT JOIN dbo.NPDRecipe recipe ON recipe.ID=s.RecipeID LEFT JOIN dbo.RecipeCategory category ON category.ID=recipe.CategoryID"""
+SHEET_SELECT="""s.*,recipe.CategoryID RecipeCategoryID,category.CategoryName RecipeCategory,recipe.Description NPDDescription,category.Status RecipeCategoryStatus,i.OpportunityItemID,pic.ID PICUserID,pic.UserName PIC,CASE WHEN s.ApprovalStatus='Approved' THEN approver.UserName END ApprovedByName,
  h.RequestNumber,h.RequestDue,i.ProductCode,i.ProductName,i.WeightGrams,i.AnnualUnit,i.EstPctAwarded,
- i.GradeSnapshot,i.LaunchingDate,i.SpecialComments,i.ActiveSheetID,i.IsOpen,i.IsLinked"""
+ COALESCE(i.GradeSnapshot,s.ManualGrades) GradeSnapshot,i.LaunchingDate,i.SpecialComments,i.ActiveSheetID,
+ CAST(CASE WHEN s.RequestItemID IS NULL THEN 1 ELSE i.IsOpen END AS BIT) IsOpen,CAST(CASE WHEN s.RequestItemID IS NULL THEN 1 ELSE i.IsLinked END AS BIT) IsLinked"""
+
+def manual(row):return 'RequestItemID' in row and row['RequestItemID'] is None
 
 def sheet_row(cur,identity):
     row=one(cur,'SELECT '+SHEET_SELECT+' '+SHEET_SOURCE+' WHERE s.ID=?',identity)
-    if row.get('ExchangeRateVNDPerUSD') is None:
+    if row.get('ExchangeRateVNDPerUSD') is None and not manual(row):
         row['ExchangeRateVNDPerUSD']=one(cur,'SELECT '+OPPORTUNITY_SELECT+' '+OPPORTUNITY_SOURCE+' WHERE i.ID=?',row['OpportunityItemID'])['ExchangeRateVNDPerUSD']
     return row
 
 def owner(ctx,item):
     access(ctx,'recipe-sheets',True)
     if not item.get('IsLinked',True):raise HTTPException(409,'The recipe link is closed. Create a new Recipe Request.')
-    if not item.get('PICUserID'):raise HTTPException(409,'Assign an NPD member before creating a recipe sheet.')
-    if not ctx.is_admin and item['PICUserID']!=ctx.user_id:raise HTTPException(403,'Only the assigned NPD member can edit this recipe sheet.')
+    if not item.get('PICUserID'):raise HTTPException(409,'Assign an NPD member before creating a Recipe Sheet.')
+    if not ctx.is_admin and item['PICUserID']!=ctx.user_id:raise HTTPException(403,'Only the assigned NPD member can edit this recipe.')
     if not item.get('IsOpen') and not item.get('ActiveSheetID'):raise HTTPException(409,'This request item is closed. Create a new request.')
 
 def all_prices(cur,lines=None):
@@ -504,9 +543,13 @@ def all_prices(cur,lines=None):
     return rows
 
 def calculation(cur,row,lines,status,exchange_rate=None,details=None,prices_required=True):
-    opportunity=one(cur,'SELECT '+OPPORTUNITY_SELECT+' '+OPPORTUNITY_SOURCE+' WHERE i.ID=?',row['OpportunityItemID'])
-    opportunity['ExchangeRateVNDPerUSD']=exchange_rate if exchange_rate is not None else row.get('ExchangeRateVNDPerUSD') or opportunity['ExchangeRateVNDPerUSD']
-    ingredients=query(cur,"SELECT i.ID,i.IngredientCode,i.Description,i.GradeNature,i.Origin,i.Status,i.RowVersion IngredientVersion FROM dbo.NPDIngredient i JOIN dbo.UoM u ON u.ID=i.BaseUoMID WHERE u.Status='Active' AND u.Category='Weight/Mass' AND u.BaseFactor>0")
+    priced=not manual(row)
+    if priced:
+        opportunity=one(cur,'SELECT '+OPPORTUNITY_SELECT+' '+OPPORTUNITY_SOURCE+' WHERE i.ID=?',row['OpportunityItemID'])
+        opportunity['ExchangeRateVNDPerUSD']=exchange_rate if exchange_rate is not None else row.get('ExchangeRateVNDPerUSD') or opportunity['ExchangeRateVNDPerUSD']
+    else:
+        opportunity={};lines=[RecipeLine(**l.model_dump(include={'Kind','GradePath','IngredientID','RatioPct','LossPct','BufferRatioPct','IngredientNote','Note'})) for l in lines]
+    ingredients=query(cur,"SELECT i.ID,i.IngredientCode,i.Description,i.GradeNature,i.Origin,i.Status,i.RowVersion IngredientVersion,"+INGREDIENT_VENDOR+" SupplierID FROM dbo.NPDIngredient i JOIN dbo.UoM u ON u.ID=i.BaseUoMID WHERE u.Status='Active' AND u.Category='Weight/Mass' AND u.BaseFactor>0")
     from recipe_levels import RecipeDetails,flatten
     captured=details if details is not None else obj(row.get('CalculationJSON')).get('RecipeDetails')
     level_issues=[]
@@ -516,13 +559,19 @@ def calculation(cur,row,lines,status,exchange_rate=None,details=None,prices_requ
         if chosen and len(query(cur,'SELECT ID FROM dbo.LossProcessMaster WHERE ID IN (SELECT CAST(value AS INT) FROM OPENJSON(?))',json.dumps(sorted(chosen))))!=len(chosen):
             raise ValueError('Choose Process Types from Process Type Master.')
         lines,level_issues=flatten(captured,row['GradeSnapshot'],lines,ready=status!='Draft')
-    result=evaluate(lines,row,all_prices(cur,lines),opportunity,ready=status!='Draft',ingredients=ingredients,vendors=query(cur,"SELECT ID,VendorName,Status FROM dbo.Vendor"),prices_required=prices_required)
+    vendors=query(cur,"SELECT ID,VendorName,Status FROM dbo.Vendor")
+    if priced:
+        # A direct ingredient price also uses the vendor in Ingredients Master.
+        active={v['ID'] for v in vendors if v['Status']=='Active'};master={i['ID']:i['SupplierID'] for i in ingredients if i['SupplierID']}
+        lines=[l.model_copy(update={'DirectVendorID':master[l.IngredientID] if master[l.IngredientID] in active else None})
+            if l.Kind=='Seasoning' and l.IngredientID in master and (l.PriceMode=='Direct' or l.DirectPricePerKg is not None) else l for l in lines]
+    result=evaluate(lines,row,all_prices(cur,lines) if priced else [],opportunity,ready=status!='Draft',ingredients=ingredients,vendors=vendors,prices_required=prices_required,priced=priced)
     if captured is not None:
         result['RecipeDetails']=captured.model_dump(mode='json')
         result['Issues']=level_issues+result['Issues']
         grades={g['GradePath']:Decimal(g['RatioPct']) for g in raw_grades(row['GradeSnapshot'])}
         total=sum((grades[n.GradePath] for n in captured.Nuts),Decimal(0))
-        differs=bool(total and any(abs(n.BlendRatioPct-grades[n.GradePath]/total*100)>Decimal('.000001') for n in captured.Nuts))
+        differs=bool(priced and total and any(abs(n.BlendRatioPct-grades[n.GradePath]/total*100)>Decimal('.000001') for n in captured.Nuts))
         result['GradeRatiosDiffer']=differs
         result['Warnings']=['Nut blend proportions differ from Product Grades. TCB grade proportions are unchanged; review them separately.'] if differs else []
     return result
@@ -530,39 +579,212 @@ def calculation(cur,row,lines,status,exchange_rate=None,details=None,prices_requ
 @router.get('/sheets')
 def sheet_list(page:int=Query(1,ge=1),page_size:int=Query(25,ge=1,le=200),search:str=Query('',max_length=200),ctx:AccessContext=Depends(get_access_context),pic:str='',status:Literal['','Draft','Price Ready','Final','Pending','Approved','Returned']='',sort:str=''):
     access(ctx,'recipe-sheets')
-    columns={'SheetNumber':'s.ID','RequestNumber':'h.ID','ProductCode':'i.ProductCode','ProductName':'i.ProductName','PIC':'pic.UserName','Status':'s.Status','ApprovalStatus':'s.ApprovalStatus','Revision':'s.Revision','ApprovedByName':'approver.UserName'}
+    columns={'ID':'s.ID','SheetNumber':'s.ID','RecipeCode':'s.RecipeCode','RecipeCategory':'category.CategoryName','NPDDescription':'recipe.Description','RequestNumber':'h.ID','ProductCode':'i.ProductCode','ProductName':'i.ProductName','PIC':'pic.UserName','Status':'s.Status','ApprovalStatus':'s.ApprovalStatus','Revision':'s.Revision','ApprovedByName':'approver.UserName'}
     order='s.ID DESC'
     if sort:
         try:
             rules=json.loads(sort)
             if not isinstance(rules,list) or not 1<=len(rules)<=len(columns):raise ValueError()
-            if len({r['column'] for r in rules})!=len(rules):raise ValueError()
+            if len({columns.get(r['column']) for r in rules})!=len(rules):raise ValueError()
             if any(r['column'] not in columns or r['direction'] not in ('asc','desc') for r in rules):raise ValueError()
             order=','.join(columns[r['column']]+' '+r['direction'].upper() for r in rules)
-            if not any(r['column']=='SheetNumber' for r in rules):order+=',s.ID DESC'
+            if not any(columns[r['column']]=='s.ID' for r in rules):order+=',s.ID DESC'
         except (ValueError,TypeError,KeyError):raise HTTPException(422,'Choose valid Recipe Sheet sort columns and directions.')
     if len(pic)>200:raise HTTPException(422,'PIC filter is too long.')
     with get_raw_cursor() as cur:
-        ready(cur);pattern=search+'%';source=SHEET_SOURCE+' WHERE (s.SheetNumber LIKE ? OR h.RequestNumber LIKE ? OR i.ProductCode LIKE ? OR i.ProductName LIKE ?)'
-        params=4*[pattern]
+        ready(cur);pattern=search+'%';source=SHEET_SOURCE+' WHERE s.RequestItemID IS NOT NULL AND (s.SheetNumber LIKE ? OR s.RecipeCode LIKE ? OR recipe.Description LIKE ? OR h.RequestNumber LIKE ? OR i.ProductCode LIKE ? OR i.ProductName LIKE ?)'
+        params=6*[pattern]
         if pic:source+=' AND pic.UserName LIKE ?';params.append(pic+'%')
         if status:
             source+=' AND '+('s.ApprovalStatus' if status in ('Pending','Approved','Returned') else 's.Status')+'=?';params.append(status)
         if not ctx.is_admin and not ctx.scopes&{'NPD','NPDManager'}:source+=" AND s.ApprovalStatus='Approved'"
         return dict(rows=query(cur,'SELECT '+SHEET_SELECT+' '+source+' ORDER BY '+order+' OFFSET ? ROWS FETCH NEXT ? ROWS ONLY',*params,(page-1)*page_size,page_size),total=cur.execute('SELECT COUNT(*) '+source,*params).fetchval())
 
+CODE_COLUMNS={'RecipeCode':'s.RecipeCode','RecipeCategory':'category.CategoryName','NPDDescription':'recipe.Description','PIC':'pic.UserName','ApprovalStatus':'s.ApprovalStatus','ApprovedByName':'approver.UserName','SheetCount':'used.SheetCount'}
+
+@router.get('/sheets/codes')
+def code_list(page:int=Query(1,ge=1),page_size:int=Query(25,ge=1,le=200),search:str=Query('',max_length=200),pic:str=Query('',max_length=200),status:Literal['','Draft','Pending','Approved','Returned']='',sort:str='',ctx:AccessContext=Depends(get_access_context)):
+    """One row per Recipe Code version, without request or price data. Its ID is the record that defines the recipe: the approved one first.
+
+    A new version without a request keeps its source's code until it is changed, so each one being worked on has its own row."""
+    access(ctx,'recipe-sheets')
+    order='s.RecipeCode DESC,s.ID DESC'
+    if sort:
+        try:
+            rules=json.loads(sort)
+            if not isinstance(rules,list) or len({r['column'] for r in rules})!=len(rules) or not rules or any(r['direction'] not in ('asc','desc') for r in rules):raise ValueError()
+            order=','.join(CODE_COLUMNS[r['column']]+' '+r['direction'].upper() for r in rules)+',s.ID DESC'
+        except (ValueError,TypeError,KeyError):raise HTTPException(422,'Choose valid Recipe Code sort columns and directions.')
+    internal=ctx.is_admin or bool(ctx.scopes&{'NPD','NPDManager'})
+    with get_raw_cursor() as cur:
+        ready(cur);pattern=search+'%'
+        codes="""WITH Codes AS (SELECT s.ID,ROW_NUMBER() OVER(PARTITION BY s.RecipeCode,CASE WHEN s.RequestItemID IS NULL AND s.ApprovalStatus<>'Approved' THEN s.ID ELSE 0 END
+           ORDER BY CASE s.ApprovalStatus WHEN 'Approved' THEN 0 ELSE 1 END,s.ReusedSheetID,s.ID) n FROM dbo.NPDRecipeSheet s WHERE s.RecipeCode IS NOT NULL
+            AND NOT EXISTS(SELECT 1 FROM dbo.NPDRecipeSheet c WHERE c.ID=s.ReusedSheetID AND c.RequestItemID IS NULL AND c.ApprovalStatus<>'Approved')) """
+        source=SHEET_SOURCE+""" JOIN Codes ON Codes.ID=s.ID AND Codes.n=1
+          CROSS APPLY (SELECT COUNT(*) SheetCount FROM dbo.NPDRecipeSheet u WHERE u.RecipeCode=s.RecipeCode AND u.RequestItemID IS NOT NULL AND (s.RequestItemID IS NOT NULL OR s.ApprovalStatus='Approved' OR u.ReusedSheetID=s.ID) AND (?=1 OR u.ApprovalStatus='Approved')) used
+          WHERE (s.RecipeCode LIKE ? OR recipe.Description LIKE ?)"""
+        params=[int(internal),pattern,pattern]
+        if pic:source+=' AND pic.UserName LIKE ?';params.append(pic+'%')
+        if status:source+=' AND s.ApprovalStatus=?';params.append(status)
+        if not internal:source+=" AND s.ApprovalStatus='Approved'"
+        rows=query(cur,codes+"""SELECT s.ID,s.RecipeCode,category.CategoryName RecipeCategory,recipe.Description NPDDescription,pic.UserName PIC,s.ApprovalStatus,CASE WHEN s.ApprovalStatus='Approved' THEN approver.UserName END ApprovedByName,used.SheetCount,
+          s.LinesJSON,COALESCE(i.GradeSnapshot,s.ManualGrades) GradeSnapshot """+source+' ORDER BY '+order+' OFFSET ? ROWS FETCH NEXT ? ROWS ONLY',*params,(page-1)*page_size,page_size)
+        for r in rows:
+            used={l['GradePath'] for l in obj(r.pop('LinesJSON'),[]) if l['Kind']=='Raw'}
+            r['Nuts']=', '.join(g['Description'] for g in raw_grades(r.pop('GradeSnapshot')) if g['GradePath'] in used)
+        return dict(rows=rows,total=cur.execute(codes+'SELECT COUNT(*) '+source,*params).fetchval())
+
+@router.get('/sheets/sources')
+def sheet_sources(search:str=Query('',max_length=200),item_id:int|None=Query(None,ge=1),ctx:AccessContext=Depends(get_access_context)):
+    """Approved recipes to copy a nut from; with item_id, the Recipe Codes that request item can select: approved ones, and those created without a request that its sheet will get approved."""
+    access(ctx,'recipe-sheets',True)
+    pattern='%'+''.join('['+c+']' if c in '[%_' else c for c in search.strip())+'%'
+    with get_raw_cursor() as cur:
+        ready(cur)
+        rows=query(cur,"""WITH Codes AS (SELECT s.ID,ROW_NUMBER() OVER(PARTITION BY COALESCE(s.RecipeCode,s.SheetNumber),CASE s.ApprovalStatus WHEN 'Approved' THEN 0 ELSE s.ID END ORDER BY s.ReusedSheetID,s.ID) n FROM dbo.NPDRecipeSheet s
+           WHERE s.ApprovalStatus='Approved' OR ?=1 AND s.RequestItemID IS NULL AND NOT EXISTS(SELECT 1 FROM dbo.NPDRecipeSheet o WHERE o.RecipeSignature=s.RecipeSignature AND o.ApprovalStatus='Approved'))
+          SELECT TOP(500) """+SHEET_SELECT+' '+SHEET_SOURCE+""" JOIN Codes ON Codes.ID=s.ID AND Codes.n=1
+          WHERE (COALESCE(s.RecipeCode,s.SheetNumber) LIKE ? OR recipe.Description LIKE ? OR i.ProductName LIKE ?) AND (?=0 OR s.RecipeCode IS NOT NULL AND category.Status='Active')
+          ORDER BY CASE WHEN s.RecipeCode IS NULL THEN 1 ELSE 0 END,recipe.Description,s.RecipeVersion DESC,s.ID DESC""",int(item_id is not None),pattern,pattern,pattern,int(item_id is not None))
+        if item_id:
+            target=recipe_codes.grades(one(cur,'SELECT GradeSnapshot FROM dbo.NPDRecipeRequestItem WHERE ID=?',item_id)['GradeSnapshot']);parents=grade_parents(cur)
+            rows=[r for r in rows if reuse_paths(r,target,parents)]
+        return {'rows':[dict(ID=r['ID'],ApprovalStatus=r['ApprovalStatus'],SheetNumber=r['RecipeCode'] or r['SheetNumber'],RecipeCategory=r['RecipeCategory'],NPDDescription=r['NPDDescription'] or r['ProductName'],
+            Grades=raw_grades(r['GradeSnapshot']),Lines=obj(r['LinesJSON'],[]),RecipeDetails=obj(r['CalculationJSON']).get('RecipeDetails')) for r in rows[:50]],'total':len(rows)}
+
+def grade_parents(cur):return dict(tuple(r) for r in cur.execute('SELECT ID,ParentGradeID FROM dbo.RawGrade').fetchall())
+
+def reuse_paths(source,target,parents):
+    used=[l['GradePath'] for l in obj(source['LinesJSON'],[]) if l['Kind']=='Raw']
+    return recipe_codes.match_nuts(used,recipe_codes.grades(source['GradeSnapshot']),target,parents)
+
 @router.get('/sheets/{sheet_id}')
 def sheet_read(sheet_id:int,ctx:AccessContext=Depends(get_access_context)):
     access(ctx,'recipe-sheets')
     with get_raw_cursor() as cur:
         ready(cur);row=sheet_row(cur,sheet_id)
-        if not ctx.is_admin and not ctx.scopes&{'NPD','NPDManager'} and row['ApprovalStatus']!='Approved':raise HTTPException(403,'Only approved recipe sheets are available outside NPD.')
-        return {'row':row,'lines':obj(row['LinesJSON'],[]),'calculation':obj(row['CalculationJSON'])}
+        if not ctx.is_admin and not ctx.scopes&{'NPD','NPDManager'} and row['ApprovalStatus']!='Approved':raise HTTPException(403,'Only approved recipes are available outside NPD.')
+        match=recipe_codes.duplicate(cur,row,row['RecipeID'],row['RecipeSignature']) if row['RecipeSignature'] and row['ApprovalStatus']!='Approved' and not row['ReusedSheetID'] else None
+        # Recipe Sheets that use this Recipe Code. One created without a request and not yet approved is used only by the sheets that selected it.
+        sheets=[] if not row['RecipeCode'] else query(cur,"SELECT TOP(50) ID,SheetNumber,ApprovalStatus FROM dbo.NPDRecipeSheet WHERE RecipeCode=? AND RequestItemID IS NOT NULL AND (?=0 OR ReusedSheetID=?) AND (?=1 OR ApprovalStatus='Approved') ORDER BY ID DESC",
+            row['RecipeCode'],int(manual(row) and row['ApprovalStatus']!='Approved'),sheet_id,int(ctx.is_admin or bool(ctx.scopes&{'NPD','NPDManager'})))
+        source=open_code(cur,row)
+        return {'linkedCode':{k:source[k] for k in ('ID','PICUserID','PIC','ApprovalStatus')} if source else None,'row':row,'lines':obj(row['LinesJSON'],[]),'calculation':obj(row['CalculationJSON']),'duplicate':match,'sheets':sheets}
 
 class NewSheet(BaseModel):
     model_config=ConfigDict(extra='forbid')
     CreationKey:UUID
     RowVersion:str
+    # Select this Recipe Code instead of creating a new one.
+    ReuseSheetID:int|None=Field(None,ge=1)
+
+class ReuseSheet(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    RowVersion:str
+    # Null stops reusing: the recipe can then be edited, and a change gets its own version or Recipe Code.
+    ReuseSheetID:int|None=Field(None,ge=1)
+
+def approved_code(cur,identity):
+    source=one(cur,'SELECT '+SHEET_SELECT+' '+SHEET_SOURCE+' WHERE s.ID=?',identity)
+    if source['ApprovalStatus']!='Approved' or not source['RecipeCode']:raise HTTPException(409,'Choose an approved Recipe Code. Refresh the list.')
+    return source
+
+def open_code(cur,row):
+    """The Recipe Code without a request that this sheet selected, while it is not approved yet."""
+    source=sheet_row(cur,row['ReusedSheetID']) if row['ReusedSheetID'] else None
+    return source if source and manual(source) and source['ApprovalStatus']!='Approved' else None
+
+def use_recipe(cur,row,source,lines,details,reused=None):
+    """Put a recipe, without its prices, on a working sheet. The sheet takes its Recipe Code and version."""
+    from recipe_levels import RecipeDetails
+    result=calculation(cur,{**row,'CalculationJSON':None},[RecipeLine(**l) for l in lines],'Draft',None,RecipeDetails(**details) if details else None,prices_required=False)
+    saved=[{k:v for k,v in line.items() if k in RecipeLine.model_fields} for line in result['Lines']]
+    cur.execute("UPDATE dbo.NPDRecipeSheet SET Status='Draft',ApprovalStatus='Draft',SalesReviewStatus='Not submitted',ReviewComment=NULL,LinesJSON=?,CalculationJSON=?,RecipeID=?,RecipeVersion=?,RecipeCode=?,RecipeSignature=?,ReusedSheetID=? WHERE ID=?",
+        document(saved),document(result),source['RecipeID'],source['RecipeVersion'],source['RecipeCode'],recipe_codes.signature(result['Lines'],row['GradeSnapshot']),reused,row['ID'])
+    # A number this sheet had to itself is released.
+    if row['RecipeID'] and not cur.execute('SELECT TOP(1) ID FROM dbo.NPDRecipeSheet WHERE RecipeID=?',row['RecipeID']).fetchone():
+        cur.execute('DELETE dbo.NPDRecipe WHERE ID=?',row['RecipeID'])
+
+def reuse(cur,row,identity):
+    source=sheet_row(cur,identity)
+    if not manual(source) or not source['RecipeCode']:source=approved_code(cur,identity)
+    elif source['ApprovalStatus']!='Approved':official_duplicate(cur,source)
+    if source['RecipeCategoryStatus']!='Active':raise ValueError('The Category of '+source['RecipeCode']+' is blocked.')
+    paths=reuse_paths(source,recipe_codes.grades(row['GradeSnapshot']),grade_parents(cur))
+    if not paths:raise ValueError('The nut types of '+source['RecipeCode']+' do not match this request item.')
+    use_recipe(cur,row,source,*recipe_codes.composition(source,paths),reused=source['ReusedSheetID'] or source['ID'])
+
+def official_duplicate(cur,source):
+    match=recipe_codes.duplicate(cur,source,source['RecipeID'],source['RecipeSignature'])
+    if match and match['Official']:raise HTTPException(409,recipe_codes.duplicate_message(match))
+
+def update_linked(cur,code_id,ctx):
+    """Copy a saved Recipe Code without a request to the open sheets that selected it. They keep their own prices and return to Draft."""
+    source=sheet_row(cur,code_id);parents=grade_parents(cur)
+    price=set(RecipeLine.model_fields)-{'Kind','GradePath','IngredientID','RatioPct','LossPct','BufferRatioPct'}
+    key=lambda line:(line['Kind'],line['GradePath'] if line['Kind']=='Raw' else line['IngredientID'])
+    for (identity,) in cur.execute("SELECT s.ID FROM dbo.NPDRecipeSheet s JOIN dbo.NPDRecipeRequestItem i ON i.ID=s.RequestItemID WHERE s.ReusedSheetID=? AND i.IsLinked=1 AND s.ApprovalStatus IN ('Draft','Returned')",code_id).fetchall():
+        row=sheet_row(cur,identity);paths=reuse_paths(source,recipe_codes.grades(row['GradeSnapshot']),parents)
+        if not paths:raise HTTPException(409,'Recipe Sheet '+row['SheetNumber']+' uses this Recipe Code, and its product does not have these nut types.')
+        lines,details=recipe_codes.composition(source,paths)
+        prices={key(line):{k:v for k,v in line.items() if k in price} for line in obj(row['LinesJSON'],[])}
+        use_recipe(cur,row,source,[{**line,**prices.get(key(line),{})} for line in lines],details,reused=code_id)
+        cur.execute('UPDATE dbo.NPDRecipeSheet SET UpdatedBy=?,UpdatedAt=SYSUTCDATETIME() WHERE ID=?',ctx.user_id,identity)
+        audit(cur,'Sheet',identity,'RecipeCodeChanged',sheet_row(cur,identity),ctx)
+
+@router.post('/sheets/{sheet_id}/reuse')
+def sheet_reuse(sheet_id:int,body:ReuseSheet,ctx:AccessContext=Depends(get_access_context)):
+    with transaction(ctx,sheet_item(sheet_id)) as cur:
+        row=sheet_row(cur,sheet_id)
+        if manual(row):raise HTTPException(409,'Only a Recipe Sheet can select a Recipe Code.')
+        # A manager may also apply another Recipe Code to a submitted sheet: it goes back to Draft for its prices.
+        sheet_editor(ctx,row);expected(row,body.RowVersion)
+        if row['ApprovalStatus']=='Pending' and not body.ReuseSheetID:raise HTTPException(409,'Return the sheet before editing its recipe as a new version.')
+        recipe_codes.lock(cur)
+        if body.ReuseSheetID:reuse(cur,row,body.ReuseSheetID)
+        else:cur.execute('UPDATE dbo.NPDRecipeSheet SET ReusedSheetID=NULL WHERE ID=?',sheet_id)
+        cur.execute('UPDATE dbo.NPDRecipeSheet SET UpdatedBy=?,UpdatedAt=SYSUTCDATETIME() WHERE ID=?',ctx.user_id,sheet_id)
+        result=sheet_row(cur,sheet_id)
+        for code_id in {row['ReusedSheetID'],result['ReusedSheetID']}:recipe_codes.follow(cur,code_id,ctx)
+        audit(cur,'Sheet',sheet_id,'Reuse' if body.ReuseSheetID else 'StopReuse',result,ctx);return {'row':result}
+
+class NewRecipe(BaseModel):
+    """A Recipe Code without a request: a Category, NPD Description and nuts, or a new version of an approved one."""
+    model_config=ConfigDict(extra='forbid')
+    CreationKey:UUID
+    RecipeCategoryID:int|None=Field(None,ge=1)
+    NPDDescription:str|None=Field(None,max_length=300)
+    RawGradeIDs:list[int]=Field(default_factory=list,max_length=50)
+    SourceSheetID:int|None=Field(None,ge=1)
+
+@router.post('/sheets')
+def recipe_create(body:NewRecipe,ctx:AccessContext=Depends(get_access_context)):
+    access(ctx,'recipe-sheets',True)
+    with transaction(ctx) as cur:
+        replay=query(cur,'SELECT ID,RequestItemID,CreatedBy FROM dbo.NPDRecipeSheet WHERE CreationKey=?',str(body.CreationKey))
+        if replay:
+            if replay[0]['RequestItemID'] or replay[0]['CreatedBy']!=ctx.user_id:raise HTTPException(409,'Creation key belongs to another recipe.')
+            return {'row':sheet_row(cur,replay[0]['ID'])}
+        source=approved_code(cur,body.SourceSheetID) if body.SourceSheetID else None
+        if source:
+            nuts=recipe_codes.grades(source['GradeSnapshot']);paths={l['GradePath']:nuts.get(l['GradePath']) for l in obj(source['LinesJSON'],[]) if l['Kind']=='Raw'}
+            if not all(isinstance(i,int) for i in paths.values()):raise ValueError('The nuts of '+source['RecipeCode']+' are not linked to Raw Grade Master. Create a new Recipe Code instead.')
+            snapshot=recipe_codes.nut_snapshot(cur,list(paths.values()))
+            lines,details=recipe_codes.composition(source,{p:'0/'+str(i) for p,i in paths.items()})
+        else:
+            snapshot=recipe_codes.nut_snapshot(cur,body.RawGradeIDs)
+            lines=[dict(Kind='Raw',GradePath=g['GradePath'],RatioPct=g['RatioPct'],LossPct='0') for g in raw_grades(snapshot)]
+            details=dict(Nuts=[dict(GradePath=l['GradePath'],BlendRatioPct=l['RatioPct'],Levels=[{}]) for l in lines])
+        identity=cur.execute('INSERT dbo.NPDRecipeSheet(CreationKey,Revision,LinesJSON,CreatedBy,SeasoningLossPct,ManualGrades) OUTPUT INSERTED.ID VALUES(?,1,?,?,0,?)',str(body.CreationKey),document(lines),ctx.user_id,document(snapshot)).fetchval()
+        row=sheet_row(cur,identity)
+        if source:use_recipe(cur,row,source,lines,details)
+        else:
+            from recipe_levels import RecipeDetails
+            result=calculation(cur,row,[RecipeLine(**l) for l in lines],'Draft',None,RecipeDetails(**details))
+            cur.execute('UPDATE dbo.NPDRecipeSheet SET CalculationJSON=? WHERE ID=?',document(result),identity)
+            recipe_codes.assign(cur,row,body.RecipeCategoryID,recipe_codes.choice(dict(NPDDescription=body.NPDDescription))[1],recipe_codes.signature(result['Lines'],row['GradeSnapshot']),ctx)
+        result=sheet_row(cur,identity);audit(cur,'Sheet',identity,'Create',result,ctx);return {'row':result}
 
 @router.post('/request-items/{item_id}/sheets')
 def sheet_create(item_id:int,body:NewSheet,ctx:AccessContext=Depends(get_access_context)):
@@ -573,7 +795,7 @@ def sheet_create(item_id:int,body:NewSheet,ctx:AccessContext=Depends(get_access_
             if replay[0]['RequestItemID']!=item_id:raise HTTPException(409,'Creation key belongs to another item.')
             return {'row':sheet_row(cur,replay[0]['ID'])}
         expected(item,body.RowVersion)
-        if cur.execute("SELECT ID FROM dbo.NPDRecipeSheet WHERE RequestItemID=? AND (ApprovalStatus<>'Approved' OR SalesReviewStatus='Pending')",item_id).fetchone():raise HTTPException(409,'Continue the existing draft or returned recipe sheet for this item.')
+        if cur.execute("SELECT ID FROM dbo.NPDRecipeSheet WHERE RequestItemID=? AND (ApprovalStatus<>'Approved' OR SalesReviewStatus='Pending')",item_id).fetchone():raise HTTPException(409,'Continue the existing draft or returned Recipe Sheet for this item.')
         prior=query(cur,'SELECT TOP(1) * FROM dbo.NPDRecipeSheet WHERE RequestItemID=? ORDER BY Revision DESC',item_id)
         lines=obj(prior[0]['LinesJSON'],[]) if prior else [dict(Kind='Raw',GradePath=g['GradePath'],RatioPct=g['RatioPct'],LossPct='0',IngredientID=None,PriceID=None) for g in raw_grades(item['GradeSnapshot'])]
         if not lines:raise ValueError('The request needs captured Level 1 grades before creating a sheet.')
@@ -582,6 +804,9 @@ def sheet_create(item_id:int,body:NewSheet,ctx:AccessContext=Depends(get_access_
         identity=cur.execute('INSERT dbo.NPDRecipeSheet(CreationKey,RequestItemID,Revision,LinesJSON,CreatedBy,SeasoningLossPct,ExchangeRateVNDPerUSD) OUTPUT INSERTED.ID VALUES(?,?,?,?,?,?,?)',str(body.CreationKey),item_id,(prior[0]['Revision']+1) if prior else 1,document(lines),ctx.user_id,0,exchange_rate).fetchval()
         if prior and obj(prior[0]['CalculationJSON']).get('RecipeDetails'):
             cur.execute('UPDATE dbo.NPDRecipeSheet SET CalculationJSON=? WHERE ID=?',document({'RecipeDetails':obj(prior[0]['CalculationJSON'])['RecipeDetails']}),identity)
+        # The copy starts as the same Recipe Code and version; saving a change moves it to the next version.
+        if prior:cur.execute('UPDATE s SET RecipeID=o.RecipeID,RecipeVersion=o.RecipeVersion,RecipeCode=o.RecipeCode,RecipeSignature=o.RecipeSignature FROM dbo.NPDRecipeSheet s JOIN dbo.NPDRecipeSheet o ON o.ID=? WHERE s.ID=?',prior[0]['ID'],identity)
+        if body.ReuseSheetID:recipe_codes.lock(cur);reuse(cur,sheet_row(cur,identity),body.ReuseSheetID)
         result=sheet_row(cur,identity);audit(cur,'Sheet',identity,'Create',result,ctx);return {'row':result}
 
 from recipe_levels import RecipeDetails as RecipeDetailsDocument
@@ -592,45 +817,74 @@ class SheetSave(BaseModel):
     Status:Literal['Draft','Price Ready','Final']='Draft'
     Lines:list[RecipeLine]=Field(min_length=1,max_length=300)
     RecipeDetails:RecipeDetailsDocument|None=None
+    # Together they identify the recipe; omitted = unchanged.
+    RecipeCategoryID:int|None=Field(None,ge=1)
+    NPDDescription:str|None=Field(None,max_length=300)
     ExchangeRateVNDPerUSD:Decimal|None=Field(None,gt=0,max_digits=19,decimal_places=6)
     # Accepted for older clients; the server always derives loss from ingredient rows.
     SeasoningLossPct:Decimal|None=None
 
 def sheet_editor(ctx,row):
+    if manual(row) and row['ApprovalStatus']=='Pending':raise HTTPException(409,'A Recipe Sheet with this Recipe Code is waiting for approval. Return that sheet before changing the recipe.')
     if row['ApprovalStatus']=='Pending':
         manager(ctx);access(ctx,'recipe-sheets',True)
     else:owner(ctx,row)
     if row['ApprovalStatus']=='Approved':raise HTTPException(409,'Approved sheets are locked. Create a new revision.')
 
+def take_nuts(cur,row,body):
+    """NPD chooses the nuts of a recipe without a request; a request's nuts never change."""
+    if not manual(row):return
+    if body.Status!='Draft':raise HTTPException(422,'A Recipe Code has no status or prices of its own. They belong to its Recipe Sheets.')
+    paths=[n.GradePath for n in body.RecipeDetails.Nuts] if body.RecipeDetails else [l.GradePath for l in body.Lines if l.Kind=='Raw']
+    try:ids=[int((p or '').removeprefix('0/')) for p in paths]
+    except ValueError:raise HTTPException(422,'Choose nut types or grades from Raw Grade Master.') from None
+    try:row['GradeSnapshot']=document(recipe_codes.nut_snapshot(cur,ids,recipe_codes.grades(row['GradeSnapshot']).values()))
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
-def store_sheet(cur,row,body,result,ctx,pending=False):
+def set_code(cur,row,result,ctx,body=None,official=False):
+    """Number the recipe, or check that a reused one is unchanged. Returns the matching recipe, if any."""
+    content=recipe_codes.signature(result['Lines'],row['GradeSnapshot'])
+    if not row['ReusedSheetID']:return recipe_codes.assign(cur,row,*recipe_codes.choice(row,body),content,ctx,official)
+    source=open_code(cur,row) if official else None
+    if source:official_duplicate(cur,source)
+    if content!=row['RecipeSignature'] or recipe_codes.choice(row,body)!=recipe_codes.choice(row):
+        raise HTTPException(409,'This item reuses Recipe Code '+row['RecipeCode']+': its ingredients, ratios and losses are locked. Choose Edit as new version to change them.')
+
+def store_sheet(cur,row,body,result,ctx,pending=False,official=False):
+    match=set_code(cur,row,result,ctx,body,official)
     saved=[{k:v for k,v in line.items() if k in RecipeLine.model_fields} for line in result['Lines']]
-    cur.execute("UPDATE dbo.NPDRecipeSheet SET Status=?,ApprovalStatus=?,SalesReviewStatus='Not submitted',LinesJSON=?,CalculationJSON=?,SeasoningLossPct=?,ExchangeRateVNDPerUSD=?,ReviewComment=NULL,UpdatedBy=?,UpdatedAt=SYSUTCDATETIME() WHERE ID=?",body.Status,'Pending' if pending else 'Draft',document(saved),document(result),Decimal(result['SeasoningLossPct']).quantize(Decimal('.000000000001')),result['ExchangeRateVNDPerUSD'],ctx.user_id,row['ID'])
+    cur.execute("UPDATE dbo.NPDRecipeSheet SET Status=?,ApprovalStatus=?,SalesReviewStatus='Not submitted',LinesJSON=?,CalculationJSON=?,SeasoningLossPct=?,ExchangeRateVNDPerUSD=?,ManualGrades=?,ReviewComment=NULL,UpdatedBy=?,UpdatedAt=SYSUTCDATETIME() WHERE ID=?",body.Status,'Pending' if pending else 'Draft',document(saved),document(result),Decimal(result['SeasoningLossPct']).quantize(Decimal('.000000000001')),result['ExchangeRateVNDPerUSD'],row['GradeSnapshot'] if manual(row) else None,ctx.user_id,row['ID'])
     audit(cur,'Sheet',row['ID'],'SaveReview' if pending else 'Save',result,ctx)
-    return saved
+    if manual(row):update_linked(cur,row['ID'],ctx)
+    else:recipe_codes.follow(cur,row['ReusedSheetID'],ctx)
+    return saved,match
 
 
 @router.post('/sheets/{sheet_id}/preview')
 def sheet_preview(sheet_id:int,body:SheetSave,ctx:AccessContext=Depends(get_access_context)):
     with get_raw_cursor() as cur:
-        ready(cur);row=sheet_row(cur,sheet_id);sheet_editor(ctx,row);expected(row,body.RowVersion)
+        ready(cur);row=sheet_row(cur,sheet_id);sheet_editor(ctx,row);expected(row,body.RowVersion);take_nuts(cur,row,body)
         # Saving and previewing accept missing prices; Submit for approval requires them.
-        try:return {'calculation':calculation(cur,row,body.Lines,body.Status,body.ExchangeRateVNDPerUSD,body.RecipeDetails,prices_required=False)}
+        try:result=calculation(cur,row,body.Lines,body.Status,body.ExchangeRateVNDPerUSD,body.RecipeDetails,prices_required=False)
         except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+        if row['ReusedSheetID']:return {'calculation':result,'duplicate':None}
+        recipe=recipe_codes.find(cur,*recipe_codes.choice(row,body))
+        return {'calculation':result,'duplicate':recipe_codes.duplicate(cur,row,recipe,recipe_codes.signature(result['Lines'],row['GradeSnapshot']))}
 
 def sheet_item(sheet_id):
-    """A sheet's request item, read before locking; it never changes after the sheet is created."""
+    """A sheet's request item (None without a request), read before locking; it never changes after the sheet is created."""
     with get_raw_cursor() as cur:
-        item=cur.execute('SELECT RequestItemID FROM dbo.NPDRecipeSheet WHERE ID=?',sheet_id).fetchval()
+        item=cur.execute('SELECT RequestItemID FROM dbo.NPDRecipeSheet WHERE ID=?',sheet_id).fetchone()
     if item is None:raise HTTPException(404,'NPD record was not found. Refresh the list.')
-    return item
+    return item[0]
 
 @router.post('/sheets/{sheet_id}')
 def sheet_save(sheet_id:int,body:SheetSave,ctx:AccessContext=Depends(get_access_context)):
     with transaction(ctx,sheet_item(sheet_id)) as cur:
         row=sheet_row(cur,sheet_id)
         cur.execute('SELECT ID FROM dbo.NPDRecipeRequestItem WITH(UPDLOCK,HOLDLOCK) WHERE ID=?',row['RequestItemID']).fetchone()
-        row=sheet_row(cur,sheet_id);sheet_editor(ctx,row);expected(row,body.RowVersion)
+        row=sheet_row(cur,sheet_id);sheet_editor(ctx,row);expected(row,body.RowVersion);take_nuts(cur,row,body)
+        if row['ReusedSheetID']:recipe_codes.lock(cur)
         pending=row['ApprovalStatus']=='Pending'
         if pending and body.Status=='Draft':raise HTTPException(422,'A submitted sheet must remain Price Ready or Final.')
         # Prices may be completed later, but a submitted (Pending) sheet must stay fully priced.
@@ -638,8 +892,8 @@ def sheet_save(sheet_id:int,body:SheetSave,ctx:AccessContext=Depends(get_access_
         if pending:
             from npd_recipes import validate_submission
             validate_submission(result)
-        saved=store_sheet(cur,row,body,result,ctx,pending)
-        return {'row':sheet_row(cur,sheet_id),'calculation':result,'lines':saved}
+        saved,match=store_sheet(cur,row,body,result,ctx,pending)
+        return {'row':sheet_row(cur,sheet_id),'calculation':result,'lines':saved,'duplicate':match}
 
 class Review(BaseModel):
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
@@ -681,7 +935,11 @@ def publish(cur,row,result,ctx):
     value=obj(item['TCBCostInfo'])
     previous_loss=Decimal(str((value.get('NPDRecipe') or {}).get('SeasoningLossPct') or 0))
     value['NPDRecipe']={k:result[k] for k in ('SeasoningRatio','SeasoningUSDPerLb','SeasoningCostBasis','ExchangeRateVNDPerUSD','GradeRatiosDiffer','Warnings')}
-    value['NPDRecipe'].update(ApplicableGradePaths=result['ApplicableGradePaths'],SheetID=row['ID'],SheetNumber=row['SheetNumber'],Revision=row['Revision'],WeightGrams=row['WeightGrams'],ApprovedBy=row.get('ApprovedByName') or ctx.username)
+    # TCB gets the price of the seasoning alone and multiplies it by the ratio. Items accepted earlier keep their captured basis.
+    ratio=Decimal(str(result['SeasoningRatio']))
+    if result['SeasoningCostBasis']=='FinishedProduct' and ratio:
+        value['NPDRecipe'].update(SeasoningUSDPerLb=str((Decimal(str(result['SeasoningUSDPerLb']))/ratio*100).quantize(Decimal('.000000000001'))),SeasoningCostBasis='Ingredient')
+    value['NPDRecipe'].update(ApplicableGradePaths=result['ApplicableGradePaths'],SheetID=row['ID'],SheetNumber=row['SheetNumber'],RecipeCode=row['RecipeCode'],Revision=row['Revision'],WeightGrams=row['WeightGrams'],ApprovedBy=row.get('ApprovedByName') or ctx.username)
     component=one(cur,"SELECT ID FROM dbo.RecipeComponent WHERE SystemKey='Seasoning'")
     value['NPDRecipe'].update(SeasoningLossPct=str(Decimal(result['SeasoningLossPct']).quantize(Decimal('.01'))),SeasoningComponentID=component['ID'])
     value['NPDRecipe']['CapturedGrades']=obj(row['GradeSnapshot'])['items']
@@ -707,15 +965,18 @@ def sheet_review(sheet_id:int,body:Review,ctx:AccessContext=Depends(get_access_c
         row=sheet_row(cur,sheet_id)
         cur.execute('SELECT ID FROM dbo.NPDRecipeRequestItem WITH(UPDLOCK,HOLDLOCK) WHERE ID=?',row['RequestItemID']).fetchone()
         row=sheet_row(cur,sheet_id);expected(row,body.RowVersion)
+        if manual(row):raise HTTPException(409,'A Recipe Code is approved with its Recipe Sheet. Select it in a Recipe Sheet, then submit that sheet.')
+        if row['ReusedSheetID']:recipe_codes.lock(cur)
         if body.Action=='Submit':
             owner(ctx,row)
             if row['ApprovalStatus'] not in ('Draft','Returned') or row['Status']=='Draft':raise HTTPException(409,'Save a Price Ready or Final sheet before submitting.')
             result=calculation(cur,row,[RecipeLine(**r) for r in obj(row['LinesJSON'],[])],row['Status'])
             validate_submission(result)
             cur.execute("UPDATE dbo.NPDRecipeSheet SET ApprovalStatus='Pending',SalesReviewStatus='Not submitted',CalculationJSON=?,SubmittedBy=?,SubmittedAt=SYSUTCDATETIME(),ReviewComment=NULL WHERE ID=?",document(result),ctx.user_id,sheet_id)
+            set_code(cur,row,result,ctx,official=True)
         else:
             manager(ctx)
-            if row['ApprovalStatus']!='Pending':raise HTTPException(409,'Only a submitted recipe sheet can be reviewed.')
+            if row['ApprovalStatus']!='Pending':raise HTTPException(409,'Only a submitted recipe can be reviewed.')
             if body.Action=='Return':
                 if not body.Comment:raise ValueError('Enter a reason when returning a sheet.')
                 cur.execute("UPDATE dbo.NPDRecipeSheet SET ApprovalStatus='Returned',ReviewComment=? WHERE ID=?",body.Comment,sheet_id)
@@ -727,7 +988,7 @@ def sheet_review(sheet_id:int,body:Review,ctx:AccessContext=Depends(get_access_c
                     if body.Changes.Status=='Draft':raise HTTPException(422,'Only a Price Ready or Final sheet can be approved.')
                     result=calculation(cur,row,body.Changes.Lines,body.Changes.Status,body.Changes.ExchangeRateVNDPerUSD,body.Changes.RecipeDetails)
                     validate_submission(result)
-                    store_sheet(cur,row,body.Changes,result,ctx,pending=True)
+                    store_sheet(cur,row,body.Changes,result,ctx,pending=True,official=True)
                     row=sheet_row(cur,sheet_id)
                 else:
                     result=calculation(cur,row,[RecipeLine(**r) for r in obj(row['LinesJSON'],[])],row['Status'])
@@ -735,6 +996,8 @@ def sheet_review(sheet_id:int,body:Review,ctx:AccessContext=Depends(get_access_c
                     previous=obj(row['CalculationJSON'])
                     if previous.get('SeasoningCostBasis')!='FinishedProduct':raise HTTPException(409,'Recipe calculation changed. Refresh pricing and review the updated recipe before approving.')
                     if quote_key(result)!=quote_key(previous):raise HTTPException(409,'An ingredient price, master or exchange rate changed. Refresh pricing and review the updated recipe before approving.')
-                cur.execute("UPDATE dbo.NPDRecipeSheet SET ApprovalStatus='Approved',CalculationJSON=?,ApprovedBy=?,ApprovedAt=SYSUTCDATETIME(),ReviewComment=?,SalesReviewStatus='Pending',SalesReviewedBy=NULL,SalesReviewedAt=NULL,SalesReviewComment=NULL WHERE ID=?",document(result),ctx.user_id,body.Comment,sheet_id)
+                    set_code(cur,row,result,ctx,official=True)
+                cur.execute("UPDATE dbo.NPDRecipeSheet SET ApprovalStatus='Approved',CalculationJSON=?,ApprovedBy=?,ApprovedAt=SYSUTCDATETIME(),ReviewComment=?,SalesReviewStatus=?,SalesReviewedBy=NULL,SalesReviewedAt=NULL,SalesReviewComment=NULL WHERE ID=?",document(result),ctx.user_id,body.Comment,'Pending',sheet_id)
                 cur.execute('UPDATE dbo.NPDRecipeRequestItem SET IsOpen=1 WHERE ID=?',row['RequestItemID'])
+        recipe_codes.follow(cur,row['ReusedSheetID'],ctx)
         result=sheet_row(cur,sheet_id);audit(cur,'Sheet',sheet_id,body.Action,result,ctx);return {'row':result}

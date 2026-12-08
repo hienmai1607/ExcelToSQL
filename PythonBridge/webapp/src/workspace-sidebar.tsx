@@ -74,7 +74,15 @@ export function navigationGroups(session: Session) {
           label: 'Recipe Sheets',
           icon: 'calculator',
           allowed: has('NPD', 'NPDManager', 'Opportunity')
-        }
+        },
+        {
+          key: 'recipe-codes',
+          label: 'Recipe Code',
+          icon: 'notes',
+          allowed: has('NPD', 'NPDManager', 'Opportunity')
+        },
+        {key: 'npd-categories', label: 'NPD Category', icon: 'grade', allowed: has('NPD', 'NPDManager')},
+        {key: 'ingredient-groups', label: 'Ingredient Group', icon: 'grade', allowed: has('NPD', 'NPDManager')}
       ]
     },
     {

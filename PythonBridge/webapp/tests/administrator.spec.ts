@@ -91,9 +91,9 @@ test('Administrator group and all four pages are Admin-only', async ({page}, inf
     group = nav.getByRole('region', {name: 'Administrator'});
   await expect(group).toBeVisible();
   await expect(nav.getByRole('region')).toHaveCount(6);
-  // 29: the Recipe Components page was removed (components are a fixed system catalog); Packaging Configs
-  // was added. Page buttons only: each page also has a favourites star and each group a fold toggle.
-  await expect(nav.locator('.nav-item > button:first-child')).toHaveCount(29);
+  // 32: the Recipe Components page was removed (components are a fixed system catalog); Packaging Configs,
+  // Recipe Code, NPD Category and Ingredient Group were added. Page buttons only: each page also has a favourites star and each group a fold toggle.
+  await expect(nav.locator('.nav-item > button:first-child')).toHaveCount(32);
   for (const title of ['User role', 'User master', 'Market Master', 'Currency Master']) {
     await nav.getByRole('button', {name: title, exact: true}).click();
     await expect(page.getByRole('heading', {name: title, exact: true})).toBeVisible();

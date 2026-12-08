@@ -11,7 +11,7 @@ const grades = {
 const ingredient = {
   ID: 1,
   RowVersion: rv,
-  IngredientCode: 'ING-1',
+  InternalCode: 'ING-1',
   Description: 'Salt',
   GradeNature: 'Fine powder',
   Origin: 'Vietnam',
@@ -56,6 +56,11 @@ const fixed = [
   {Kind: 'Raw', GradePath: '0/1', RatioPct: '57', LossPct: '0', IngredientID: null, PriceID: null},
   {Kind: 'Raw', GradePath: '0/2', RatioPct: '38', LossPct: '0', IngredientID: null, PriceID: null}
 ];
+/** The recipe is edited in this popup; the Recipe Sheet itself edits prices. */
+async function recipeCode(page: Page) {
+  await page.getByRole('button', {name: 'Create Recipe Code', exact: true}).click();
+  return page.getByRole('dialog', {name: 'Recipe Code for RCP-1', exact: true});
+}
 test('Recipe Sheets matches transaction lists and filters PIC and Status before paging', async ({page}, info) => {
   await setup(page, 'manager');
   const queries: URLSearchParams[] = [];
@@ -69,6 +74,8 @@ test('Recipe Sheets matches transaction lists and filters PIC and Status before 
             ...item,
             ID: 21,
             SheetNumber: 'RCP-1',
+            RecipeCategoryID: 1,
+            NPDDescription: 'QA recipe',
             RequestNumber: 'RRQ-1',
             Status: 'Price Ready',
             ApprovalStatus: 'Pending',
@@ -121,6 +128,8 @@ async function setup(page: Page, role = 'member', approval = 'Draft') {
     ExchangeRateVNDPerUSD: '26500',
     RowVersion: rv,
     SheetNumber: 'RCP-1',
+    RecipeCategoryID: 1,
+    NPDDescription: 'QA recipe',
     RequestNumber: 'RRQ-1',
     Revision: 1,
     RequestItemID: 11,
@@ -213,7 +222,8 @@ async function setup(page: Page, role = 'member', approval = 'Draft') {
           members: [{ID: 2, UserName: 'npd.member'}]
         }
       });
-    if (path === '/api/npd/ingredients/1') return route.fulfill({json: {row: ingredient}});
+    if (path === '/api/npd/ingredients/1')
+      return route.fulfill({json: {row: ingredient, profile: {RowVersion: rv, SupplierID: 5, SupplierCode: 'QAS'}}});
     if (path === '/api/npd/ingredients')
       return route.fulfill({json: body ? {row: {...ingredient, ...body}} : {rows: [ingredient], total: 1}});
     if (path === '/api/npd/requests') return route.fulfill({json: body ? {row: request} : {rows: [request], total: 1}});
@@ -265,13 +275,14 @@ test('assigned NPD edits ratios, keeps raw identities and submits a saved sheet'
   await page.getByRole('button', {name: 'RCP-1', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'RCP-1', exact: true});
   await expect(dialog.getByLabel('Approval status: Draft', {exact: true})).toHaveText('Approval: Draft');
-  await expect(dialog.getByLabel('Ratio line 1')).toHaveValue('57.00');
-  await expect(dialog.getByLabel('Ratio line 1')).toBeEnabled();
+  await expect(dialog.getByLabel('Ratio line 1', {exact: true}).first()).toHaveText('57.00');
   await expect(dialog.getByRole('button', {name: 'Remove ingredient line 1', exact: true})).toHaveCount(0);
-  await expect(dialog.getByRole('button', {name: 'Remove ingredient line 3', exact: true})).toBeVisible();
+  await expect(dialog.getByRole('button', {name: 'Remove ingredient line 3', exact: true})).toHaveCount(0);
   await expect(dialog.getByLabel('Ingredient description line 1', {exact: true})).toHaveCount(0);
-  await expect(dialog.getByLabel('Price (USD/KG) line 1', {exact: true})).toBeEnabled();
-  await expect(dialog.getByRole('button', {name: 'Edit ingredient line 3', exact: true})).toBeVisible();
+  // Price Ready prices the seasoning only.
+  await expect(dialog.getByLabel('Price (USD/KG) line 1', {exact: true})).toHaveCount(0);
+  await expect(dialog.getByLabel('Vendor line 1', {exact: true})).toHaveCount(0);
+  await expect(dialog.getByRole('button', {name: 'Edit ingredient line 3', exact: true})).toHaveCount(0);
   await expect(dialog.locator('footer').getByLabel('Loss by weight (%)', {exact: true})).toHaveText('0.56%');
   await expect(dialog.locator('footer input')).toHaveCount(0);
   await expect(dialog.locator('.npd-sheet-header').getByLabel('Loss by weight (%)', {exact: true})).toHaveCount(0);
@@ -284,15 +295,19 @@ test('assigned NPD edits ratios, keeps raw identities and submits a saved sheet'
   for (const name of ['Price (VND/KG)', 'Price (USD/KG)', 'Ingredient Loss (%)', 'Buffer Ratio (%)', 'Total Qty (KG)'])
     await expect(table.getByRole('columnheader', {name, exact: true})).toBeVisible();
 
-  await dialog.getByLabel('Ratio line 1').fill('55');
   await expect(dialog.getByRole('button', {name: 'Submit for approval'})).toBeDisabled();
-  await dialog.getByLabel('Ratio line 1').fill('57');
-  await dialog.getByRole('button', {name: 'Save sheet', exact: true}).click();
+  // The popup saves the recipe together with the sheet's unsaved values.
+  const recipe = await recipeCode(page);
+  await expect(recipe.getByRole('button', {name: 'Submit for approval'})).toHaveCount(0);
+  await recipe.getByLabel('Ratio line 1').fill('55');
+  await recipe.getByLabel('Ratio line 1').fill('57');
+  await recipe.getByRole('button', {name: 'Save recipe', exact: true}).click();
+  await expect(recipe).toHaveCount(0);
   expect(calls.find(c => c.path === '/api/npd/sheets/21')?.body.ExchangeRateVNDPerUSD).toBe('25000');
   expect(calls.find(c => c.path === '/api/npd/sheets/21')?.body).not.toHaveProperty('SeasoningLossPct');
   await expect(dialog.getByRole('button', {name: 'Submit for approval'})).toBeEnabled();
   await dialog.getByRole('button', {name: 'Submit for approval'}).click();
-  await expect(dialog.getByLabel('Ratio line 1')).toBeDisabled();
+  await expect(dialog.getByRole('button', {name: 'Create Recipe Code', exact: true})).toHaveCount(0);
   expect(calls.find(c => c.path.endsWith('/review'))?.body.Action).toBe('Submit');
   for (const width of [1920, 1366]) {
     await page.setViewportSize({width, height: 1000});
@@ -333,20 +348,18 @@ test('manager modifies a submitted recipe and approves its current edits without
   await page.getByRole('navigation').getByRole('button', {name: 'Recipe Sheets', exact: true}).click();
   await page.getByRole('button', {name: 'RCP-1', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'RCP-1', exact: true});
-  await expect(dialog.getByLabel('Ratio line 1')).toBeEnabled();
+  await expect(dialog.getByRole('button', {name: 'Create Recipe Code', exact: true})).toBeEnabled();
   await expect(dialog.getByRole('button', {name: 'Save changes', exact: true})).toBeVisible();
   await expect(dialog.getByRole('button', {name: 'Submit for approval', exact: true})).toHaveCount(0);
-  await dialog.getByLabel('Ratio line 1').fill('56');
-  await dialog.getByLabel('Ratio line 2').fill('39');
   await dialog.getByLabel('Price line 3', {exact: true}).selectOption('direct');
   await dialog.getByLabel('Price (USD/KG) line 3', {exact: true}).fill('12');
   await dialog.getByLabel('Note line 3', {exact: true}).fill('Manager adjusted price');
-  await dialog.getByLabel('Sheet status', {exact: true}).selectOption('Final');
+  await dialog.getByLabel('Recipe status', {exact: true}).selectOption('Final');
   await dialog.getByLabel('Review note', {exact: true}).fill('Approved with changes');
   await expect(dialog.getByRole('button', {name: 'Return', exact: true})).toBeDisabled();
   await dialog.getByRole('button', {name: 'Approve recipe', exact: true}).click();
   await expect(dialog.getByLabel('Approval status: Approved', {exact: true})).toBeVisible();
-  await expect(dialog.getByLabel('Ratio line 1')).toBeDisabled();
+  await expect(dialog.getByRole('button', {name: 'Create Recipe Code', exact: true})).toHaveCount(0);
   const review = calls.find(c => c.path.endsWith('/review'))!.body;
   expect(review).toMatchObject({
     Action: 'Approve',
@@ -355,7 +368,7 @@ test('manager modifies a submitted recipe and approves its current edits without
   });
   expect(review.Changes.Lines[2]).toMatchObject({DirectPricePerKg: '12', Note: 'Manager adjusted price'});
   expect(calls.filter(c => c.path === '/api/npd/sheets/21')).toHaveLength(0);
-  await expect(dialog.getByText('PIC: npd.member', {exact: true})).toBeVisible();
+  await expect(dialog.locator('.npd-record-facts').getByText('npd.member', {exact: true})).toBeVisible();
 });
 
 test('PIC cannot modify a submitted recipe', async ({page}) => {
@@ -363,7 +376,8 @@ test('PIC cannot modify a submitted recipe', async ({page}) => {
   await page.getByRole('navigation').getByRole('button', {name: 'Recipe Sheets', exact: true}).click();
   await page.getByRole('button', {name: 'RCP-1', exact: true}).click();
   const sheet = page.getByRole('dialog', {name: 'RCP-1', exact: true});
-  await expect(sheet.getByLabel('Ratio line 1')).toBeDisabled();
+  await expect(sheet.getByLabel('Ratio line 1', {exact: true}).first()).toHaveText('57.00');
+  await expect(sheet.getByRole('button', {name: 'Create Recipe Code', exact: true})).toHaveCount(0);
   await expect(sheet.getByRole('button', {name: 'Save changes', exact: true})).toHaveCount(0);
   await expect(sheet.getByRole('button', {name: 'Approve recipe', exact: true})).toHaveCount(0);
 });
@@ -374,12 +388,54 @@ test('ingredient master uses compact fields and the same save endpoint', async (
   await page.getByRole('button', {name: 'Edit ingredient 1', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'Edit ingredient', exact: true});
   await dialog.getByLabel('Origin', {exact: true}).fill('Thailand');
-  const description = await dialog.getByLabel('Description', {exact: true}).boundingBox(),
+  const grade = await dialog.getByLabel('Grade/ type/ nature', {exact: true}).boundingBox(),
     origin = await dialog.getByLabel('Origin', {exact: true}).boundingBox();
-  expect(description!.y).toBe(origin!.y);
+  expect(grade!.y).toBe(origin!.y);
   await page.screenshot({path: info.outputPath('npd-master.png')});
   await dialog.getByRole('button', {name: 'Save master'}).click();
   expect(calls.find(c => c.path === '/api/npd/ingredients')?.body.Origin).toBe('Thailand');
+});
+test('pricing shows the ingredient vendor without a choice; KG is the default unit', async ({page}) => {
+  const calls = await setup(page, 'member');
+  await page.route('**/api/npd/lookups', async route =>
+    route.fulfill({
+      json: {
+        units: [
+          {ID: 27, UoMCode: 'oz'},
+          {ID: 23, UoMCode: 'KG'}
+        ],
+        vendors: [{ID: 1, VendorName: 'Vendor 1'}],
+        currencies: [{ID: 2, CurrencyCode: 'USD'}],
+        ingredients: [
+          {...ingredient, SupplierID: 5, SupplierName: 'Flavour House'},
+          {...ingredient, ID: 2, Description: 'Oil'}
+        ],
+        members: []
+      }
+    })
+  );
+  await page.reload();
+  const signIn = page.getByRole('button', {name: 'Sign in', exact: true}),
+    menu = page.getByRole('navigation').getByRole('button', {name: 'Ingredient Pricing', exact: true});
+  await expect(signIn.or(menu).first()).toBeVisible();
+  if (await signIn.isVisible()) await signIn.click();
+  await menu.click();
+  await page.getByRole('button', {name: /^New ingredient pric/i}).click();
+  const dialog = page.getByRole('dialog', {name: 'New ingredient pricing', exact: true}),
+    vendor = dialog.getByLabel('Vendor', {exact: true});
+  await expect(dialog.getByLabel('Price unit', {exact: true})).toHaveValue('23');
+  // Without a vendor in Ingredients Master it is chosen here.
+  await dialog.getByLabel('Ingredient', {exact: true}).selectOption('2');
+  await vendor.selectOption('1');
+  await dialog.getByLabel('Ingredient', {exact: true}).selectOption('1');
+  await expect(vendor).toHaveValue('Flavour House');
+  await expect(vendor).not.toBeEditable();
+  await dialog.getByLabel('Currency', {exact: true}).selectOption('2');
+  await dialog.getByLabel('Price', {exact: true}).fill('3');
+  await dialog.getByRole('button', {name: 'Save master', exact: true}).click();
+  await expect
+    .poll(() => calls.find(c => c.path === '/api/npd/ingredient-prices' && c.body)?.body)
+    .toMatchObject({IngredientID: 1, VendorID: null, PriceUoMID: 23});
 });
 test('Sales views Recipe Request items inline without manual request creation', async ({page}, info) => {
   const calls = await setup(page, 'sales');
@@ -409,12 +465,12 @@ test('Sales views Recipe Request items inline without manual request creation', 
   );
 });
 
-test('Recipe Request item list keeps request editing and assigned Recipe Sheet access', async ({page}) => {
+test('Recipe Request item list keeps request editing and assigned Recipe Code access', async ({page}) => {
   await setup(page, 'manager');
   await page.getByRole('navigation').getByRole('button', {name: 'Recipe Requests', exact: true}).click();
   await page.getByRole('button', {name: 'View items for RRQ-1', exact: true}).click();
   const list = page.getByRole('region', {name: 'Items for RRQ-1', exact: true});
-  await list.getByRole('button', {name: 'Recipe Sheets', exact: true}).click();
+  await list.getByRole('button', {name: 'Recipe Sheet', exact: true}).click();
   await list.getByRole('button', {name: 'RCP-1', exact: true}).click();
   const sheet = page.getByRole('dialog', {name: 'RCP-1', exact: true});
   await expect(sheet.getByText('npd.member', {exact: false}).first()).toBeVisible();
@@ -444,6 +500,8 @@ test('a first Draft sheet appears in request version history without an approved
                 ID: 21,
                 Revision: 1,
                 SheetNumber: 'RCP-1',
+                RecipeCategoryID: 1,
+                NPDDescription: 'QA recipe',
                 Status: 'Draft',
                 ApprovalStatus: 'Draft',
                 IsCurrentApproved: false
@@ -460,7 +518,7 @@ test('a first Draft sheet appears in request version history without an approved
   await expect(request.getByRole('button', {name: 'Open RCP-1', exact: true})).toHaveCount(0);
   const versions = request.getByRole('table', {name: 'Recipe Sheet versions for PRD-1', exact: true});
   await expect(versions.locator('tbody tr')).toHaveCount(1);
-  await expect(versions.getByText('Current approved sheet', {exact: true})).toHaveCount(0);
+  await expect(versions.getByText('Current approved recipe', {exact: true})).toHaveCount(0);
   await page.screenshot({path: info.outputPath('recipe-request-version-history.png')});
   await versions.getByRole('button', {name: 'View Recipe Sheet RCP-1 version 1', exact: true}).click();
   await expect(
@@ -556,14 +614,14 @@ test('rejected PIC assignment keeps item rows and the proposed PIC visible', asy
     route.fulfill({json: {rows: [{...item, PICUserID: null, PIC: null}]}})
   );
   await page.route('**/api/npd/request-items/11/assign', route =>
-    route.fulfill({status: 409, json: {detail: 'Return the submitted sheet before reassigning this item.'}})
+    route.fulfill({status: 409, json: {detail: 'Return the submitted recipe before reassigning this item.'}})
   );
   await page.getByRole('navigation').getByRole('button', {name: 'Recipe Requests', exact: true}).click();
   await page.getByRole('button', {name: 'View items for RRQ-1', exact: true}).click();
   const list = page.getByRole('region', {name: 'Items for RRQ-1', exact: true});
   await list.getByRole('combobox', {name: 'Assign PIC for PRD-1', exact: true}).selectOption('2');
   await list.getByRole('button', {name: 'Save PIC for PRD-1', exact: true}).click();
-  await expect(page.getByRole('alert')).toContainText('Return the submitted sheet');
+  await expect(page.getByRole('alert')).toContainText('Return the submitted recipe');
   await expect(list.getByRole('combobox', {name: 'Assign PIC for PRD-1', exact: true})).toHaveValue('2');
   await expect(list.getByRole('button', {name: 'Open Recipe Request item PRD-1', exact: true})).toBeVisible();
 });
@@ -612,7 +670,11 @@ test('ingredient loss immediately updates buffered quantity and blocks submissio
   await page.getByRole('navigation').getByRole('button', {name: 'Recipe Sheets', exact: true}).click();
   await page.getByRole('button', {name: 'RCP-1', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'RCP-1', exact: true});
-  await dialog.getByLabel('Loss line 3', {exact: true}).fill('96');
+  const recipe = await recipeCode(page);
+  await recipe.getByLabel('Loss line 3', {exact: true}).fill('96');
+  await expect(recipe.getByLabel('Total Buffer Ratio', {exact: true})).toHaveText('220.00%');
+  await recipe.getByRole('button', {name: 'Save recipe', exact: true}).click();
+  await expect(recipe).toHaveCount(0);
   await expect(dialog.getByLabel('Loss by weight (%)', {exact: true})).toHaveText('120.00%');
   await expect(dialog.getByRole('button', {name: 'Submit for approval', exact: true})).toBeDisabled();
   const row = dialog.getByRole('table', {name: 'Recipe ingredients', exact: true}).locator('tbody tr').nth(2);
@@ -642,7 +704,7 @@ test('direct ingredient prices convert either currency, save, reopen and return 
   await expect(usd()).toHaveValue('21.20');
   await usd().fill('12');
   await expect(vnd()).toHaveValue('300000.00');
-  await dialog.getByRole('button', {name: 'Save sheet', exact: true}).click();
+  await dialog.getByRole('button', {name: 'Save recipe', exact: true}).click();
   const saved = calls.find(c => c.path === '/api/npd/sheets/21')!.body.Lines[2];
   expect(saved).toMatchObject({DirectPriceCurrency: 'USD', DirectPricePerKg: '12', PriceID: null});
   await dialog
@@ -657,7 +719,7 @@ test('direct ingredient prices convert either currency, save, reopen and return 
   await page.screenshot({path: info.outputPath('npd-direct-price.png')});
   await dialog.getByLabel('Price line 3', {exact: true}).selectOption('');
   await expect(dialog.getByLabel('Price line 3', {exact: true})).toHaveValue('');
-  await dialog.getByRole('button', {name: 'Save sheet', exact: true}).click();
+  await dialog.getByRole('button', {name: 'Save recipe', exact: true}).click();
   await expect
     .poll(() => calls.filter(c => c.path === '/api/npd/sheets/21').at(-1)?.body.Lines[2])
     .toMatchObject({DirectPricePerKg: null, DirectPriceCurrency: null});
@@ -704,8 +766,7 @@ test('recipe reference layout keeps metadata, notes, total ratio and seven summa
     'Vendor',
     'Price (VND/KG)',
     'Price (USD/KG)',
-    'Note',
-    'Actions'
+    'Note'
   ]);
   await expect(table.getByText('USD/lbs', {exact: false})).toHaveCount(0);
   await expect(table.locator('tbody tr').nth(2).locator('td').nth(7)).toHaveText('5.56');
@@ -715,8 +776,12 @@ test('recipe reference layout keeps metadata, notes, total ratio and seven summa
   await expect(dialog.getByLabel('Ingredient description line 1', {exact: true})).toHaveCount(0);
   await dialog.getByLabel('Note line 1', {exact: true}).fill('Inspect nuts');
   await dialog.getByLabel('Note line 3', {exact: true}).fill('Fine grind');
+  await dialog.getByLabel('Recipe status', {exact: true}).selectOption('Final');
   await dialog.getByLabel('Price (USD/KG) line 1', {exact: true}).fill('12');
-  await dialog.getByRole('button', {name: 'Save sheet', exact: true}).click();
+  // Going back to Price Ready hides the nut price but keeps it.
+  await dialog.getByLabel('Recipe status', {exact: true}).selectOption('Price Ready');
+  await expect(dialog.getByLabel('Price (USD/KG) line 1', {exact: true})).toHaveCount(0);
+  await dialog.getByRole('button', {name: 'Save recipe', exact: true}).click();
   const saved = calls.filter(c => c.path === '/api/npd/sheets/21').at(-1)!.body.Lines;
   expect(saved[0]).toMatchObject({Note: 'Inspect nuts', DirectPricePerKg: '12'});
   expect(saved[2].Note).toBe('Fine grind');
@@ -737,7 +802,7 @@ test('recipe reference layout keeps metadata, notes, total ratio and seven summa
     'Seasoning price ($/lbs)',
     'Seasoning Ratio'
   ]);
-  await dialog.getByLabel('Sheet status', {exact: true}).selectOption('Final');
+  await dialog.getByLabel('Recipe status', {exact: true}).selectOption('Final');
   expect(await summaries()).toEqual([
     'Cost of FG ($/kg)',
     'Cost of FG with Buffer ($/kg)',
@@ -832,8 +897,7 @@ test('a new ingredient price immediately populates its quote and can be saved on
       }
     });
   });
-  await sheet.getByLabel('Ratio line 3', {exact: true}).fill('6');
-  await sheet.getByLabel('Ratio line 3', {exact: true}).fill('5');
+  await sheet.getByLabel('Exchange rate (VND / USD)', {exact: true}).fill('26500.5');
   await sheet.getByLabel('Price line 3', {exact: true}).selectOption('direct');
   await sheet.getByRole('button', {name: 'Add new ingredient price line 3', exact: true}).click();
   const add = page.getByRole('dialog', {name: 'New ingredient pricing', exact: true});
@@ -846,7 +910,7 @@ test('a new ingredient price immediately populates its quote and can be saved on
   await expect(sheet.getByLabel('Price (USD/KG) line 3', {exact: true})).toHaveText('12.00');
   await expect(sheet.getByLabel('Price line 3', {exact: true})).toHaveValue('317');
   await expect(sheet.getByLabel('Price line 3', {exact: true}).locator('option:checked')).toContainText('#317');
-  await sheet.getByRole('button', {name: 'Save sheet', exact: true}).click();
+  await sheet.getByRole('button', {name: 'Save recipe', exact: true}).click();
   expect(calls.filter(call => call.path === '/api/npd/sheets/21').at(-1)!.body.Lines[2].PriceID).toBe(317);
 });
 
@@ -869,6 +933,8 @@ test('selected pricing outside the quantity tier explains the reason and retains
           ...item,
           ID: 21,
           SheetNumber: 'RCP-1',
+          RecipeCategoryID: 1,
+          NPDDescription: 'QA recipe',
           RequestNumber: 'RRQ-1',
           Revision: 1,
           AnnualUnit: '100000',
@@ -997,19 +1063,26 @@ test('missing applicable pricing defaults to Direct, while Auto locks both price
   await expect(vnd).toBeEnabled();
   await usd.fill('12');
   await expect(vnd).toHaveValue('318000.00');
-  await sheet.getByLabel('Ratio line 3', {exact: true}).fill('6');
+  // A typed price survives a recipe change; Auto then uses the master quote.
+  let recipe = await recipeCode(page);
+  await recipe.getByLabel('Ratio line 3', {exact: true}).fill('6');
+  await recipe.getByRole('button', {name: 'Save recipe', exact: true}).click();
+  await expect(recipe).toHaveCount(0);
   await expect(usd).toHaveValue('12.00');
-  await sheet.getByLabel('Ingredient line 3', {exact: true}).selectOption('1');
+  await source.selectOption('');
   await expect(source).toHaveValue('');
   await expect(usd).toHaveText('10.00');
   await expect(usd).toHaveJSProperty('tagName', 'OUTPUT');
   await expect(vnd).toHaveJSProperty('tagName', 'OUTPUT');
-  await sheet.getByLabel('Ratio line 3', {exact: true}).fill('5');
+  recipe = await recipeCode(page);
+  await recipe.getByLabel('Ratio line 3', {exact: true}).fill('5');
+  await recipe.getByRole('button', {name: 'Save recipe', exact: true}).click();
+  await expect(recipe).toHaveCount(0);
   await expect(source).toHaveValue('direct');
   await expect(usd).toBeEnabled();
   await expect(usd).toHaveValue('');
   await usd.fill('9');
-  await sheet.getByRole('button', {name: 'Save sheet', exact: true}).click();
+  await sheet.getByRole('button', {name: 'Save recipe', exact: true}).click();
   expect(calls.filter(c => c.path === '/api/npd/sheets/21').at(-1)!.body.Lines[2]).toMatchObject({
     PriceMode: 'Direct',
     DirectPricePerKg: '9',
@@ -1022,16 +1095,14 @@ test('percentage formatting keeps full precision in saved ratios and quantities'
   const calls = await setup(page);
   await page.getByRole('navigation').getByRole('button', {name: 'Recipe Sheets', exact: true}).click();
   await page.getByRole('button', {name: 'RCP-1', exact: true}).click();
-  const sheet = page.getByRole('dialog', {name: 'RCP-1', exact: true}),
+  const sheet = await recipeCode(page),
     ratio = sheet.getByLabel('Ratio line 3', {exact: true});
   await ratio.fill('5.123456');
   await sheet.getByLabel('Note line 3', {exact: true}).focus();
   await expect(ratio).toHaveValue('5.12');
-  await sheet.getByRole('button', {name: 'Save sheet', exact: true}).click();
+  await sheet.getByRole('button', {name: 'Save recipe', exact: true}).click();
   expect(calls.filter(c => c.path === '/api/npd/sheets/21').at(-1)!.body.Lines[2].RatioPct).toBe('5.123456');
-  await ratio.focus();
-  await expect(ratio).toHaveValue('5.12');
-  await expect(ratio).toHaveAttribute('title', '5.123456');
+  await expect(page.getByLabel('Ratio line 3', {exact: true})).toHaveText('5.12');
 });
 
 test('price sources and vendors use single rows with a sortable multi-vendor quote picker', async ({page}, info) => {
@@ -1112,7 +1183,7 @@ test('price sources and vendors use single rows with a sortable multi-vendor quo
   await sheet.getByLabel('Vendor line 3', {exact: true}).selectOption('1');
   await expect(row.getByRole('button', {name: 'Edit Vendor master', exact: true})).toBeVisible();
   await sheet.getByLabel('Price (USD/KG) line 3', {exact: true}).fill('9.123456');
-  await sheet.getByRole('button', {name: 'Save sheet', exact: true}).click();
+  await sheet.getByRole('button', {name: 'Save recipe', exact: true}).click();
   expect(calls.filter(c => c.path === '/api/npd/sheets/21').at(-1)!.body.Lines[2]).toMatchObject({
     DirectVendorID: 1,
     DirectPricePerKg: '9.123456',
@@ -1181,17 +1252,22 @@ test('NPD grade removal updates recipe MOQ and restores the captured share', asy
   await page.getByRole('navigation').getByRole('button', {name: 'Recipe Sheets', exact: true}).click();
   await page.getByRole('button', {name: 'RCP-1', exact: true}).click();
   const sheet = page.getByRole('dialog', {name: 'RCP-1', exact: true});
-  await sheet.getByRole('button', {name: 'Remove grade Almonds', exact: true}).click();
+  let recipe = await recipeCode(page);
+  await recipe.getByRole('button', {name: 'Remove grade Almonds', exact: true}).click();
+  await expect(recipe.getByRole('button', {name: 'Remove grade Almonds', exact: true})).toHaveCount(0);
+  await expect(recipe.getByRole('button', {name: 'Remove grade Cashews', exact: true})).toBeDisabled();
+  await recipe.getByLabel('Ratio line 1', {exact: true}).fill('95');
+  await recipe.getByRole('button', {name: 'Save recipe', exact: true}).click();
+  await expect(recipe).toHaveCount(0);
   await expect(sheet.locator('.npd-sheet-header').getByText('6.000', {exact: true})).toBeVisible();
-  await expect(sheet.getByRole('button', {name: 'Remove grade Almonds', exact: true})).toHaveCount(0);
-  await expect(sheet.getByRole('button', {name: 'Remove grade Cashews', exact: true})).toBeDisabled();
-  await sheet.getByLabel('Ratio line 1', {exact: true}).fill('95');
-  await sheet.getByRole('button', {name: 'Save sheet', exact: true}).click();
   const saved = calls.filter(c => c.path === '/api/npd/sheets/21').at(-1)!.body;
   expect(saved.Lines.filter((l: RecipeLine) => l.Kind === 'Raw').map((l: RecipeLine) => l.GradePath)).toEqual(['0/1']);
-  await sheet.getByLabel('Restore captured grade', {exact: true}).selectOption('0/2');
-  await expect(sheet.getByRole('button', {name: 'Remove grade Almonds', exact: true})).toBeEnabled();
-  await expect(sheet.getByLabel('Ratio line 2', {exact: true})).toHaveValue('0.00');
+  recipe = await recipeCode(page);
+  await recipe.getByLabel('Restore captured grade', {exact: true}).selectOption('0/2');
+  await expect(recipe.getByRole('button', {name: 'Remove grade Almonds', exact: true})).toBeEnabled();
+  await expect(recipe.getByLabel('Ratio line 2', {exact: true})).toHaveValue('0.00');
+  await recipe.getByRole('button', {name: 'Save recipe', exact: true}).click();
+  await expect(recipe).toHaveCount(0);
   await expect(sheet.locator('.npd-sheet-header').getByText('10.000', {exact: true})).toBeVisible();
 });
 
@@ -1224,6 +1300,8 @@ test('request detail keeps a compact header and version metadata with inline cre
               {
                 ID: 21,
                 SheetNumber: 'RCP-1',
+                RecipeCategoryID: 1,
+                NPDDescription: 'QA recipe',
                 Revision: 1,
                 PIC: 'npd.member',
                 Status: 'Price Ready',
@@ -1246,7 +1324,7 @@ test('request detail keeps a compact header and version metadata with inline cre
   await expect(versions.getByText('npd.member', {exact: true})).toBeVisible();
   await expect(versions.locator('.npd-version-date').first()).toContainText('2026');
   await expect(dialog.getByRole('button', {name: 'Open RCP-1', exact: true})).toHaveCount(0);
-  await expect(dialog.getByRole('button', {name: 'Add new Recipe Sheet for PRD-1', exact: true})).toBeDisabled();
+  await expect(dialog.getByRole('button', {name: 'New Recipe Sheet for PRD-1', exact: true})).toBeDisabled();
   for (const width of [1920, 1440]) {
     await page.setViewportSize({width, height: 1000});
     const header = dialog.locator('.npd-item-header');
@@ -1263,11 +1341,11 @@ test('request detail keeps a compact header and version metadata with inline cre
     route.fulfill({json: {rows: [{...item, HasWorkingSheet: false, IsLinked: true, SheetVersions: []}]}})
   );
   await page.getByRole('button', {name: 'RRQ-1', exact: true}).click();
-  await expect(dialog.getByText('No Recipe Sheets yet.', {exact: true})).toBeVisible();
-  await expect(dialog.getByRole('button', {name: 'Add new Recipe Sheet for PRD-1', exact: true})).toBeEnabled();
+  await expect(dialog.getByText('No Recipe Sheet yet.', {exact: true})).toBeVisible();
+  await expect(dialog.getByRole('button', {name: 'New Recipe Sheet for PRD-1', exact: true})).toBeEnabled();
 });
 
-test('Recipe Sheet creates on VM HTTP without crypto.randomUUID', async ({page}) => {
+test('Recipe Code creates on VM HTTP without crypto.randomUUID', async ({page}) => {
   await page.addInitScript(() =>
     Object.defineProperty(window.crypto, 'randomUUID', {value: undefined, configurable: true})
   );
@@ -1282,8 +1360,12 @@ test('Recipe Sheet creates on VM HTTP without crypto.randomUUID', async ({page})
   });
   await page.getByRole('navigation').getByRole('button', {name: 'Recipe Requests', exact: true}).click();
   await page.getByRole('button', {name: 'RRQ-1', exact: true}).click();
-  await page.getByRole('button', {name: 'Add new Recipe Sheet for PRD-1', exact: true}).click();
+  await page.getByRole('button', {name: 'New Recipe Sheet for PRD-1', exact: true}).click();
+  const create = page.getByRole('dialog', {name: 'New Recipe Sheet', exact: true});
+  await expect(create.getByRole('table', {name: 'Reusable Recipe Codes', exact: true})).toBeVisible();
+  await create.getByRole('button', {name: 'Create new Recipe Code', exact: true}).click();
   await expect(page.getByRole('dialog', {name: 'RCP-1', exact: true})).toBeVisible();
+  await expect(page.getByRole('dialog', {name: 'Recipe Code for RCP-1', exact: true})).toBeVisible();
   expect(bodies).toHaveLength(1);
   expect(bodies[0].CreationKey).toMatch(/^[0-9a-f-]{36}$/i);
 });
@@ -1405,24 +1487,124 @@ test('Recipe item layout filters and sorts all items before paging and saves sep
   expect(saved.recipe_requests.header).toBeUndefined();
 });
 
-test('Recipe Sheet recalculates automatically after edits without a Calculate pricing button', async ({page}) => {
+test('Recipe Code recalculates automatically after edits without a Calculate pricing button', async ({page}) => {
   const calls = await setup(page);
   await page.getByRole('navigation').getByRole('button', {name: 'Recipe Sheets', exact: true}).click();
   await page.getByRole('button', {name: 'RCP-1', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'RCP-1', exact: true});
-  await expect(dialog.getByLabel('Ratio line 1')).toHaveValue('57.00');
+  await expect(dialog.getByLabel('Ratio line 1', {exact: true}).first()).toHaveText('57.00');
   await expect(dialog.getByRole('button', {name: 'Calculate pricing', exact: true})).toHaveCount(0);
   const previews = () => calls.filter(c => c.path === '/api/npd/sheets/21/preview');
+  await dialog.getByLabel('Recipe status', {exact: true}).selectOption('Final');
+  await page.waitForTimeout(800);
   const before = previews().length;
   // Several keystrokes are debounced into one preview carrying the final value.
-  await dialog.getByLabel('Ratio line 1').click();
-  await dialog.getByLabel('Ratio line 1').press('Control+A');
-  await dialog.getByLabel('Ratio line 1').pressSequentially('56', {delay: 20});
+  const price = dialog.getByLabel('Price (USD/KG) line 1', {exact: true});
+  await price.click();
+  await price.press('Control+A');
+  await price.pressSequentially('56', {delay: 20});
   await expect.poll(() => previews().length).toBe(before + 1);
-  expect(previews().at(-1)!.body.Lines[0].RatioPct).toBe('56');
+  expect(previews().at(-1)!.body.Lines[0].DirectPricePerKg).toBe('56');
   await page.waitForTimeout(600);
   expect(previews().length).toBe(before + 1);
   await dialog.getByLabel('Exchange rate (VND / USD)').fill('27000');
   await expect.poll(() => previews().length).toBe(before + 2);
   expect(previews().at(-1)!.body.ExchangeRateVNDPerUSD).toBe('27000');
+});
+
+test('ingredient checks warn before approval without blocking it', async ({page}) => {
+  const calls = await setup(page, 'manager', 'Pending');
+  await page.route('**/api/npd/ingredients/profiles?**', route =>
+    route.fulfill({
+      json: {
+        options: {
+          allergens: [],
+          certificates: [{Code: 'HALAL', Name: 'Halal'}],
+          documents: [],
+          expiryWarningDays: 60
+        },
+        rows: [
+          {
+            ID: 1,
+            profile: {
+              AllergenStatus: 'Not reviewed',
+              Qualification: 'Obsolete',
+              Certificates: [{CertType: 'HALAL', CertStatus: 'Certified', ExpiryDate: '2020-01-01'}]
+            }
+          }
+        ]
+      }
+    })
+  );
+  await page.getByRole('navigation').getByRole('button', {name: 'Recipe Sheets', exact: true}).click();
+  await page.getByRole('button', {name: 'RCP-1', exact: true}).click();
+  const dialog = page.getByRole('dialog', {name: 'RCP-1', exact: true}),
+    checks = dialog.locator('.npd-checks');
+  await expect(checks.locator('summary')).toHaveText(
+    'Check ingredients before approval: 1 with allergens not reviewed · 1 expired certificate · 1 Obsolete'
+  );
+  await checks.locator('summary').click();
+  await expect(checks.getByRole('listitem')).toHaveText(
+    'Salt: allergens not reviewed; expired: Halal; qualification Obsolete'
+  );
+  await dialog.getByRole('button', {name: 'Approve recipe', exact: true}).click();
+  await expect.poll(() => calls.find(c => c.path.endsWith('/review'))?.body.Action).toBe('Approve');
+});
+
+test('ingredients are searched by name, Internal code or vendor', async ({page}) => {
+  await setup(page);
+  await page.route('**/api/npd/lookups', route =>
+    route.fulfill({
+      json: {
+        units: [{ID: 23, UoMCode: 'KG'}],
+        vendors: [],
+        currencies: [{ID: 1, CurrencyCode: 'USD'}],
+        members: [],
+        ingredients: Array.from({length: 12}, (_, i) => ({
+          ...ingredient,
+          ID: i + 1,
+          Description: i === 4 ? 'Wasabi' : 'Flavour ' + (i + 1),
+          InternalCode: 'RM.FLV-' + (100 + i),
+          SupplierID: i + 1,
+          SupplierName: i === 4 ? 'Flavour House' : 'Other'
+        }))
+      }
+    })
+  );
+  await page.getByRole('navigation').getByRole('button', {name: 'Ingredient Pricing', exact: true}).click();
+  await page.getByRole('button', {name: /^New ingredient pric/i}).click();
+  const select = page
+    .getByRole('dialog', {name: 'New ingredient pricing', exact: true})
+    .getByLabel('Ingredient', {exact: true});
+  for (const query of ['flavour house', 'FLV-104', 'wasabi']) {
+    await select.focus();
+    await page.keyboard.press('Enter');
+    const panel = page.locator('.select-search');
+    await panel.getByRole('combobox').fill(query);
+    await expect(panel.getByRole('option')).toHaveText(['WasabiRM.FLV-104 · Flavour House']);
+    await page.keyboard.press('Enter');
+    await expect(select).toHaveValue('5');
+    await select.selectOption('1');
+  }
+});
+
+test('Category and NPD Description are required and a duplicate official recipe is shown', async ({page}) => {
+  const calls = await setup(page);
+  await page.route('**/api/npd/sheets/21/preview', route =>
+    route.fulfill({
+      json: {
+        calculation: {Lines: [], Issues: [], Warnings: []},
+        duplicate: {RecipeCode: '10001.01', NPDDescription: 'Honey roasted', Official: true}
+      }
+    })
+  );
+  await page.getByRole('navigation').getByRole('button', {name: 'Recipe Sheets', exact: true}).click();
+  await page.getByRole('button', {name: 'RCP-1', exact: true}).click();
+  const sheet = page.getByRole('dialog', {name: 'RCP-1', exact: true});
+  await expect(sheet.getByText('official Recipe Code 10001.01 (Honey roasted)', {exact: false})).toBeVisible();
+  const recipe = await recipeCode(page);
+  await recipe.getByLabel('NPD Description', {exact: true}).fill(' ');
+  await recipe.getByRole('button', {name: 'Save recipe', exact: true}).click();
+  await expect(recipe.getByText('Choose a Category and enter the NPD Description.', {exact: true})).toBeVisible();
+  expect(calls.filter(c => c.path === '/api/npd/sheets/21')).toHaveLength(0);
 });

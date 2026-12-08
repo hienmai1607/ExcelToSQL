@@ -60,6 +60,8 @@ async function setup(page: Page, mixed = false, options: {defaults?: any[]; mana
     ID: 21,
     RowVersion: 'AAAAAAAAAAE=',
     SheetNumber: 'RCP-LEVELS',
+    RecipeCategoryID: 1,
+    NPDDescription: 'QA recipe',
     RequestNumber: 'RRQ-1',
     Revision: 1,
     RequestItemID: 11,
@@ -128,13 +130,13 @@ async function setup(page: Page, mixed = false, options: {defaults?: any[]; mana
         ingredients: [
           {
             ID: 1,
-            IngredientCode: 'ING-OIL',
+            InternalCode: 'ING-OIL',
             Description: 'Sunflower oil',
             GradeNature: 'Refined',
             Origin: 'Vietnam',
             Status: 'Active'
           },
-          {ID: 2, IngredientCode: 'ING-SALT', Description: 'Salt', Status: 'Active'}
+          {ID: 2, InternalCode: 'ING-SALT', Description: 'Salt', Status: 'Active'}
         ],
         processTypes: [
           {ID: 7, ProcessType: 'Oil Roasting', Status: 'Active'},
@@ -183,14 +185,24 @@ async function setup(page: Page, mixed = false, options: {defaults?: any[]; mana
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
   await page.getByRole('navigation').getByRole('button', {name: 'Recipe Sheets', exact: true}).click();
   await page.getByRole('button', {name: 'RCP-LEVELS', exact: true}).click();
+  // The recipe is edited in the Recipe Code popup; the Recipe Sheet edits prices.
+  if (
+    await page
+      .getByRole('button', {name: 'Create Recipe Code', exact: true})
+      .waitFor({timeout: 3000})
+      .then(
+        () => true,
+        () => false
+      )
+  )
+    await page.getByRole('button', {name: 'Create Recipe Code', exact: true}).click();
   return writes;
 }
 test('Details levels feed a read-only Full ratio with shared ingredient pricing and reopen intact', async ({
   page
 }, info) => {
   const writes = await setup(page),
-    sheet = page.getByRole('dialog', {name: 'RCP-LEVELS', exact: true});
-  await sheet.getByRole('tab', {name: 'Details', exact: true}).click();
+    sheet = page.getByRole('dialog', {name: 'Recipe Code for RCP-LEVELS', exact: true});
   await expect(sheet.getByLabel('Nut recipe', {exact: true})).toBeVisible();
   await expect(sheet.getByLabel('Process type 0/1 Level 1', {exact: true})).toHaveValue('');
   await expect(sheet.getByRole('button', {name: 'Remove nut from sheet', exact: true})).toHaveCount(0);
@@ -236,34 +248,40 @@ test('Details levels feed a read-only Full ratio with shared ingredient pricing 
     ).toBe(true);
   }
   await sheet.screenshot({path: info.outputPath('recipe-details.png')});
-  await expect(sheet.getByRole('columnheader', {name: 'Ingredient Code', exact: true})).toHaveCount(2);
+  await expect(sheet.getByRole('columnheader', {name: 'Internal code', exact: true})).toHaveCount(2);
   await expect(sheet.getByRole('cell', {name: 'ING-OIL', exact: true})).toHaveCount(2);
-  await sheet.getByRole('tab', {name: 'Full view', exact: true}).click();
-  await expect(sheet.getByPlaceholder('Manual ingredient description')).toHaveCount(0);
-  await expect(sheet.getByRole('table', {name: 'Recipe ingredients', exact: true}).locator('tbody tr')).toHaveCount(2);
-  await expect(sheet.getByLabel('Ratio line 1', {exact: true})).toHaveText('93.12');
-  await expect(sheet.getByLabel('Ratio line 2', {exact: true})).toHaveText('6.88');
-  await expect(sheet.getByRole('button', {name: 'Add seasoning ingredient', exact: true})).toHaveCount(0);
-  // Pricing refreshes automatically after edits; without a master quote the line becomes a Direct price.
-  await expect(sheet.locator('input[aria-label="Price (USD/KG) line 2"]')).toBeVisible();
-  await sheet.getByLabel('Price (USD/KG) line 2', {exact: true}).fill('2');
-  await sheet.getByRole('button', {name: 'Save sheet', exact: true}).click();
-  await expect.poll(() => writes.length).toBe(1);
-  expect(writes[0].RecipeDetails.Nuts[0].Levels).toHaveLength(2);
-  expect(writes[0].Lines.filter((r: RecipeLine) => r.IngredientID === 1)).toHaveLength(1);
-  await sheet
+  // The Recipe Code has the Details entry only.
+  await expect(sheet.getByRole('tab')).toHaveCount(0);
+  await expect(sheet.getByRole('table', {name: 'Recipe ingredients', exact: true})).toHaveCount(0);
+  await sheet.getByRole('button', {name: 'Save recipe', exact: true}).click();
+  await expect(sheet).toHaveCount(0);
+  // Back in the sheet, a line without a master quote becomes a Direct price.
+  const priced = page.getByRole('dialog', {name: 'RCP-LEVELS', exact: true});
+  await expect(priced.getByPlaceholder('Manual ingredient description')).toHaveCount(0);
+  await expect(priced.getByRole('table', {name: 'Recipe ingredients', exact: true}).locator('tbody tr')).toHaveCount(2);
+  await expect(priced.getByLabel('Ratio line 1', {exact: true})).toHaveText('93.12');
+  await expect(priced.getByLabel('Ratio line 2', {exact: true})).toHaveText('6.88');
+  await expect(priced.getByRole('button', {name: 'Add seasoning ingredient', exact: true})).toHaveCount(0);
+  await expect(priced.locator('input[aria-label="Price (USD/KG) line 2"]')).toBeVisible();
+  await priced.getByLabel('Price (USD/KG) line 2', {exact: true}).fill('2');
+  await priced.getByRole('button', {name: 'Save recipe', exact: true}).click();
+  await expect.poll(() => writes.length).toBe(2);
+  expect(writes[1].RecipeDetails.Nuts[0].Levels).toHaveLength(2);
+  expect(writes[1].Lines.filter((r: RecipeLine) => r.IngredientID === 1)).toHaveLength(1);
+  await priced
     .getByRole('button', {name: /^Close /})
     .first()
     .click();
   await page.getByRole('button', {name: 'RCP-LEVELS', exact: true}).click();
-  await sheet.getByRole('tab', {name: 'Details', exact: true}).click();
-  await expect(sheet.getByLabel('Output name 0/1 Level 1', {exact: true})).toHaveValue('Oil roasted Cashews');
+  await priced.getByRole('tab', {name: 'Details', exact: true}).click();
+  await expect(priced.getByLabel('Output name 0/1 Level 1', {exact: true})).toHaveText('Oil roasted Cashews');
+  await expect(priced.locator('.recipe-level-card :is(input, select, .icon-button)')).toHaveCount(0);
+  await expect(priced.getByRole('button', {name: 'Copy recipe to Cashews', exact: true})).toHaveCount(0);
 });
 
 test('nut dropdown preserves separate outputs and keeps nut information inline', async ({page}) => {
   await setup(page, true);
-  const sheet = page.getByRole('dialog', {name: 'RCP-LEVELS', exact: true});
-  await sheet.getByRole('tab', {name: 'Details', exact: true}).click();
+  const sheet = page.getByRole('dialog', {name: 'Recipe Code for RCP-LEVELS', exact: true});
   const picker = sheet.getByLabel('Nut recipe', {exact: true});
   await expect(picker.locator('option')).toHaveCount(3);
   await sheet.getByLabel('Output name 0/1 Level 1', {exact: true}).fill('Roasted Cashews');
@@ -321,12 +339,9 @@ test('level process losses compound through later levels in Full view', () => {
   ]);
   expect(full[2].BufferRatioPct).toBe('6');
 });
-test('Process Type applies its Loss default and Full view buffers can be overridden and reset', async ({
-  page
-}, info) => {
+test('Process Type applies its Loss default and the Recipe Sheet shows the buffers read-only', async ({page}, info) => {
   const writes = await setup(page),
-    sheet = page.getByRole('dialog', {name: 'RCP-LEVELS', exact: true});
-  await sheet.getByRole('tab', {name: 'Details', exact: true}).click();
+    sheet = page.getByRole('dialog', {name: 'Recipe Code for RCP-LEVELS', exact: true});
   const type = sheet.getByLabel('Process type 0/1 Level 1', {exact: true});
   await expect(type.locator('option')).toHaveText(['No process', 'Oil Roasting', 'Seasoning', 'Sorting']);
   // Exact nut grade default wins over All grades and other grades.
@@ -354,23 +369,16 @@ test('Process Type applies its Loss default and Full view buffers can be overrid
   expect(header.loss.left).toBeGreaterThan(header.type.left);
   expect(Math.abs(header.type.top - header.loss.top)).toBeLessThan(4);
   await sheet.screenshot({path: info.outputPath('recipe-level-process.png')});
-  await sheet.getByRole('tab', {name: 'Full view', exact: true}).click();
-  await expect(sheet.getByLabel('Loss line 1', {exact: true})).toHaveText('5.00');
-  await expect(sheet.getByLabel('Loss line 2', {exact: true})).toHaveText('5.00');
-  await expect(sheet.getByLabel('Buffer ratio line 1', {exact: true})).toHaveValue('94.74');
-  await sheet.getByLabel('Buffer ratio line 2', {exact: true}).fill('12');
-  await expect(sheet.locator('td.npd-buffer-manual')).toHaveCount(1);
-  await sheet.screenshot({path: info.outputPath('recipe-full-buffer.png')});
-  await sheet.getByRole('button', {name: 'Save sheet', exact: true}).click();
+  await sheet.getByRole('button', {name: 'Save recipe', exact: true}).click();
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0].RecipeDetails.Nuts[0].Levels.map((l: any) => [l.ProcessTypeID, l.ProcessName, l.LossPct])).toEqual([
     [7, 'Oil Roasting', '5'],
     [8, 'Seasoning', '0']
   ]);
-  expect(writes[0].Lines.find((r: RecipeLine) => r.IngredientID === 1).BufferRatioPct).toBe('12');
-  await sheet.getByRole('button', {name: 'Reset buffer line 2', exact: true}).click();
-  await expect(sheet.locator('td.npd-buffer-manual')).toHaveCount(0);
-  await expect(sheet.getByLabel('Buffer ratio line 2', {exact: true})).toHaveValue('10.53');
+  const priced = page.getByRole('dialog', {name: 'RCP-LEVELS', exact: true});
+  await expect(priced.getByLabel('Loss line 1', {exact: true})).toHaveText('5.00');
+  await expect(priced.getByLabel('Loss line 2', {exact: true})).toHaveText('5.00');
+  await expect(priced.locator('input[aria-label^="Buffer ratio"]')).toHaveCount(0);
 });
 test('line losses follow the level unless overridden; Line 1 overrides compound later material', () => {
   const lvl = (
@@ -413,8 +421,7 @@ test('Details shows a Loss column per line that follows the level until edited, 
   page
 }, info) => {
   const writes = await setup(page),
-    sheet = page.getByRole('dialog', {name: 'RCP-LEVELS', exact: true});
-  await sheet.getByRole('tab', {name: 'Details', exact: true}).click();
+    sheet = page.getByRole('dialog', {name: 'Recipe Code for RCP-LEVELS', exact: true});
   const table = sheet.getByRole('table', {name: 'Cashews Level 1 ingredients', exact: true});
   await expect(table.getByRole('columnheader', {name: 'Loss (%)', exact: true})).toBeVisible();
   await sheet.getByLabel('Process type 0/1 Level 1', {exact: true}).selectOption('7');
@@ -434,18 +441,18 @@ test('Details shows a Loss column per line that follows the level until edited, 
   await expect(nutLoss).toHaveValue('8.00');
   await expect(oilLoss).toHaveValue('20.00');
   await sheet.screenshot({path: info.outputPath('recipe-line-loss.png')});
-  await sheet.getByRole('button', {name: 'Save sheet', exact: true}).click();
+  await sheet.getByRole('button', {name: 'Save recipe', exact: true}).click();
   await expect.poll(() => writes.length).toBe(1);
   const level = writes[0].RecipeDetails.Nuts[0].Levels[0];
   expect([level.LossPct, level.BaseLossPct ?? null, level.Ingredients[0].LossPct]).toEqual(['8', null, '20']);
+  await page.getByRole('button', {name: 'Create Recipe Code', exact: true}).click();
   await sheet.getByRole('button', {name: 'Reset Line loss 0/1 Level 1 line 2', exact: true}).click();
   await expect(oilLoss).toHaveValue('8.00');
   await expect(table.locator('td.npd-buffer-manual')).toHaveCount(0);
 });
 test('a Process Type without grade rows uses its own Process Type Master Loss %', async ({page}) => {
   await setup(page);
-  const sheet = page.getByRole('dialog', {name: 'RCP-LEVELS', exact: true});
-  await sheet.getByRole('tab', {name: 'Details', exact: true}).click();
+  const sheet = page.getByRole('dialog', {name: 'Recipe Code for RCP-LEVELS', exact: true});
   await sheet.getByLabel('Process type 0/1 Level 1', {exact: true}).selectOption('10');
   await expect(sheet.getByLabel('Process loss 0/1 Level 1', {exact: true})).toHaveValue('0.30');
 });
@@ -463,8 +470,7 @@ const roastingDefault = {
 };
 test('choosing a Process Type fills an empty level from its Default Recipe', async ({page}, info) => {
   await setup(page, false, {defaults: [roastingDefault]});
-  const sheet = page.getByRole('dialog', {name: 'RCP-LEVELS', exact: true});
-  await sheet.getByRole('tab', {name: 'Details', exact: true}).click();
+  const sheet = page.getByRole('dialog', {name: 'Recipe Code for RCP-LEVELS', exact: true});
   await sheet.getByLabel('Process type 0/1 Level 1', {exact: true}).selectOption('7');
   await expect(page.getByRole('dialog', {name: 'Apply default recipe', exact: true})).toHaveCount(0);
   await expect(sheet.getByLabel('Ingredient 0/1 Level 1 line 2', {exact: true})).toHaveValue('1');
@@ -479,8 +485,7 @@ test('choosing a Process Type fills an empty level from its Default Recipe', asy
 });
 test('an existing level asks before replacing its lines with the Default Recipe', async ({page}) => {
   await setup(page, false, {defaults: [roastingDefault]});
-  const sheet = page.getByRole('dialog', {name: 'RCP-LEVELS', exact: true});
-  await sheet.getByRole('tab', {name: 'Details', exact: true}).click();
+  const sheet = page.getByRole('dialog', {name: 'Recipe Code for RCP-LEVELS', exact: true});
   await sheet.getByRole('button', {name: 'Add ingredient', exact: true}).click();
   await sheet.getByLabel('Ingredient 0/1 Level 1 line 2', {exact: true}).selectOption('2');
   await sheet.getByLabel('Ingredient ratio 0/1 Level 1 line 2', {exact: true}).fill('7');
@@ -503,8 +508,7 @@ test('an existing level asks before replacing its lines with the Default Recipe'
 test('NPD Managers save the level lines as the Process Type Default Recipe', async ({page}, info) => {
   const saved: any[] = [];
   await setup(page, false, {manager: true, saved});
-  const sheet = page.getByRole('dialog', {name: 'RCP-LEVELS', exact: true});
-  await sheet.getByRole('tab', {name: 'Details', exact: true}).click();
+  const sheet = page.getByRole('dialog', {name: 'Recipe Code for RCP-LEVELS', exact: true});
   await expect(sheet.getByRole('button', {name: /^Save default recipe/})).toHaveCount(0);
   await sheet.getByLabel('Process type 0/1 Level 1', {exact: true}).selectOption('7');
   await sheet.getByRole('button', {name: 'Add ingredient', exact: true}).click();
@@ -528,9 +532,7 @@ test('NPD Managers save the level lines as the Process Type Default Recipe', asy
   await sheet.getByLabel('Process type 0/1 Level 2', {exact: true}).selectOption('7');
   await expect(sheet.getByLabel('Ingredient ratio 0/1 Level 2 line 2', {exact: true})).toHaveValue('4.00');
 });
-test('the nut grade own Default Recipe wins over the All grades one, and Full view puts loss columns after Ratio', async ({
-  page
-}) => {
+test('the nut grade own Default Recipe wins over the All grades one', async ({page}) => {
   const cashews = {
     ID: 98,
     ProcessTypeID: 7,
@@ -540,8 +542,7 @@ test('the nut grade own Default Recipe wins over the All grades one, and Full vi
     Items: [{IngredientID: 2, RatioPct: '2'}]
   };
   await setup(page, false, {defaults: [roastingDefault, cashews]});
-  const sheet = page.getByRole('dialog', {name: 'RCP-LEVELS', exact: true});
-  await sheet.getByRole('tab', {name: 'Details', exact: true}).click();
+  const sheet = page.getByRole('dialog', {name: 'Recipe Code for RCP-LEVELS', exact: true});
   await sheet.getByLabel('Process type 0/1 Level 1', {exact: true}).selectOption('7');
   await expect(sheet.getByLabel('Ingredient 0/1 Level 1 line 2', {exact: true})).toHaveValue('2');
   await expect(sheet.getByLabel('Ingredient 0/1 Level 1 line 3', {exact: true})).toHaveCount(0);
@@ -549,26 +550,6 @@ test('the nut grade own Default Recipe wins over the All grades one, and Full vi
   // Removing the line returns its share to line 1.
   await sheet.getByRole('button', {name: 'Remove ingredient 0/1 Level 1 line 2', exact: true}).click();
   await expect(sheet.getByLabel('Base ratio 0/1 Level 1', {exact: true})).toHaveText('100.00');
-  await sheet.getByRole('tab', {name: 'Full view', exact: true}).click();
-  await expect(
-    sheet.getByRole('table', {name: 'Recipe ingredients', exact: true}).getByRole('columnheader')
-  ).toHaveText([
-    'No.',
-    'Code',
-    'Ingredient',
-    'Grade/ type/ nature',
-    'Origin',
-    'Ratio (%)',
-    'Ingredient Loss (%)',
-    'Buffer Ratio (%)',
-    'Total Qty (KG)',
-    '#',
-    'Vendor',
-    'Price (VND/KG)',
-    'Price (USD/KG)',
-    'Note',
-    'Actions'
-  ]);
 });
 
 test('Final Process lists each nut last-level inputs with a rolled-up output cost and combined ingredients', () => {
@@ -629,8 +610,7 @@ test('Final Process lists each nut last-level inputs with a rolled-up output cos
 
 test('Final Process tab shows the previous output and last-level ingredients like Full view', async ({page}) => {
   await setup(page);
-  const sheet = page.getByRole('dialog', {name: 'RCP-LEVELS', exact: true});
-  await sheet.getByRole('tab', {name: 'Details', exact: true}).click();
+  let sheet = page.getByRole('dialog', {name: 'Recipe Code for RCP-LEVELS', exact: true});
   await sheet.getByLabel('Output name 0/1 Level 1', {exact: true}).fill('Oil roasted Cashews');
   await sheet.getByRole('button', {name: 'Add ingredient', exact: true}).click();
   await sheet.getByLabel('Ingredient 0/1 Level 1 line 2', {exact: true}).selectOption('1');
@@ -639,6 +619,9 @@ test('Final Process tab shows the previous output and last-level ingredients lik
   await sheet.locator('.recipe-level-card').nth(1).getByRole('button', {name: 'Add ingredient', exact: true}).click();
   await sheet.getByLabel('Ingredient 0/1 Level 2 line 2', {exact: true}).selectOption('1');
   await sheet.getByLabel('Ingredient ratio 0/1 Level 2 line 2', {exact: true}).fill('3');
+  await sheet.getByRole('button', {name: 'Save recipe', exact: true}).click();
+  await expect(sheet).toHaveCount(0);
+  sheet = page.getByRole('dialog', {name: 'RCP-LEVELS', exact: true});
   await sheet.getByRole('tab', {name: 'Full view', exact: true}).click();
   // The ingredient price becomes editable once the automatic pricing preview finds no master quote.
   await expect(sheet.locator('input[aria-label="Price (USD/KG) line 2"]')).toBeVisible();

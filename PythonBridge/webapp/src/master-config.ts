@@ -232,15 +232,17 @@ const baseMasterConfig = {
     endpoint: 'vendor',
     columns: {
       VendorName: 'Vendor name',
+      NPDCode: 'NPD Code',
       Address: 'Address',
       CurrencyCode: 'Currency',
       Status: 'Status',
       ...audit
     } as Record<string, string>,
-    defaults: ['VendorName', 'Address', 'CurrencyCode', 'Status'],
+    defaults: ['VendorName', 'NPDCode', 'Address', 'CurrencyCode', 'Status'],
     filters: ['search', 'status', 'created_by'],
     fields: [
       {key: 'VendorName', label: 'Vendor name', required: true, max: 200},
+      {key: 'NPDCode', label: 'NPD Code', max: 10},
       {key: 'Address', label: 'Address', max: 500},
       {key: 'CurrencyID', label: 'Currency', kind: 'currency'}
     ] as Field[]

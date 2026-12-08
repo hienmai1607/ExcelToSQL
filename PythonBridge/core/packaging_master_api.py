@@ -126,10 +126,10 @@ def read(entity:Entity,page:int=Query(1,ge=1,le=1000000),page_size:int=Query(25,
   where="(?='' OR p.GradeName LIKE ? OR parent.GradeName LIKE ?) AND (? IS NULL OR p.Status=?) AND (? IS NULL OR p.CreatedBy=?)"
   params=[search,search+"%",search+"%",status,status,created_by,created_by]
  elif entity=="vendors":
-  source="dbo.Vendor p LEFT JOIN dbo.Currency vc ON vc.ID=p.CurrencyID"
-  select="p.*,vc.CurrencyCode"
-  where="(?='' OR p.VendorName LIKE ? OR p.Address LIKE ?) AND (? IS NULL OR p.Status=?) AND (? IS NULL OR p.CreatedBy=?)"
-  params=[search,search+"%",search+"%",status,status,created_by,created_by]
+  source="dbo.Vendor p LEFT JOIN dbo.Currency vc ON vc.ID=p.CurrencyID LEFT JOIN dbo.IngredientSupplier npd ON npd.VendorID=p.ID"
+  select="p.*,vc.CurrencyCode,npd.SupplierCode AS NPDCode"
+  where="(?='' OR p.VendorName LIKE ? OR p.Address LIKE ? OR npd.SupplierCode LIKE ?) AND (? IS NULL OR p.Status=?) AND (? IS NULL OR p.CreatedBy=?)"
+  params=[search,search+"%",search+"%",search+"%",status,status,created_by,created_by]
  elif entity in ("materials","raw-materials"):
   source="dbo.RawMaterial p LEFT JOIN dbo.RawGrade g ON g.ID=p.GradeID" if entity=="raw-materials" else "dbo.PackagingMaterial p LEFT JOIN dbo.PackagingType pt ON pt.ID=p.PackagingTypeID"
   select="p.*,g.GradeName" if entity=="raw-materials" else "p.*,CASE WHEN pt.ID IS NOT NULL THEN CASE WHEN pt.ParentTypeID IS NOT NULL THEN pt.PackagingType ELSE CONCAT(pt.PackagingOrder,N' / ',pt.PackagingType) END END AS PackagingType"

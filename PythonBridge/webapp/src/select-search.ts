@@ -2,6 +2,7 @@
 // list: type any part of a name or code, move with Up/Down, Enter or click to choose, Esc to close.
 // The real <select> stays in the page and keeps its value, events, validation and accessibility; the
 // panel only sets select.value and fires `change`, exactly as choosing from the native list would.
+// An option's data-code (codes, vendor) is searched too and shown in small text.
 // Choices shaped "CODE — Name" show the name first and the code in small text.
 // Touch screens keep the native picker, which is better there.
 
@@ -32,7 +33,7 @@ function choicesOf(select: HTMLSelectElement): Choice[] {
       index,
       text,
       name: split ? split[2] : text,
-      code: split ? split[1] : '',
+      code: o.dataset.code || (split ? split[1] : ''),
       disabled: o.disabled
     };
   });
@@ -41,7 +42,7 @@ function choicesOf(select: HTMLSelectElement): Choice[] {
 function matches(choice: Choice, query: string) {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  const text = choice.text.toLowerCase();
+  const text = (choice.text + ' ' + choice.code).toLowerCase();
   return q.split(/\s+/).every(part => text.includes(part));
 }
 

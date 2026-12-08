@@ -6,7 +6,7 @@ Downloads:
 - Ingredients_Master_Local_Update.xlsm
 - Ingredient_Pricing_Local_Update.xlsm
 
-Users with edit access receive the macro workbook. Users with display-only access keep the static current-view `.xlsx` export. The workbook preserves the current web column order, sort, search/status filters and page. Ingredients always shows Ingredient code as the first column.
+Users with edit access receive the macro workbook. Users with display-only access keep the static current-view `.xlsx` export. The workbook preserves the current web column order, sort, search/status filters and page. Ingredients always shows Internal code as the first column.
 
 Both files use the shared master workbook engine (templates/Packaging_Master_Local_Update.xlsm, module modPackagingMasterLocal) and its Controls sheet: Save, Refresh, Filter, Previous, Next and New record. Commands, colors, retry protection and the 500-row limit match [Packaging Material and Pricing](packaging-master-excel-workbench.md).
 
@@ -14,15 +14,35 @@ Both files use the shared master workbook engine (templates/Packaging_Master_Loc
 
 | Workbook | Required (*) | Optional editable | Display only |
 | --- | --- | --- | --- |
-| Ingredients | Description, Base UoM | Grade/ type/ nature, Origin, Status | Ingredient code (generated on save), audit fields |
-| Ingredient Pricing | Ingredient code, Vendor, Price, Currency, Price unit, Quantity from, Effective from | Quantity to, Effective to, Currency units per USD, Status | Ingredient description, Ingredient base UoM, audit fields |
+| Ingredients | Description | Base UoM (blank = KG), Grade/ type/ nature, Origin, Status and the profile columns below | Internal code, Certificates summary, Missing information, audit fields |
+| Ingredient Pricing | Ingredient (description), Price, Currency, Price unit, Quantity from, Effective from | Vendor (see below), Quantity to, Effective to, Currency units per USD, Status | Internal code, Ingredient base UoM, audit fields |
 
 - Base UoM and Price unit dropdowns list only active Weight/Mass units, as the web editor requires.
-- Ingredient code, Vendor and Currency must match existing master records. Pricing requires an active ingredient and vendor.
+- Ingredient, Vendor and Currency must match existing master records. Ingredients are chosen by their unique description. Pricing requires an active ingredient and vendor.
+- Pricing uses the vendor in Ingredients Master: leave Vendor blank. Another vendor is rejected. Enter one only for an ingredient that has none.
 - Quantities are in the ingredient base UoM. Quantity to is exclusive. Blank optional values remain null. Decimals are sent as text, so stored precision is kept.
 - Dates use YYYY-MM-DD or real Excel date cells. Bare date serials are rejected at the API.
 - Use Status = Block to block a record. There is no physical delete.
-- Additional Controls filters: Created by (both); Ingredient code, Currency code and Effective on (Pricing only).
+- Additional Controls filters: Created by (both); Ingredient (description or Internal code), Currency code and Effective on (Pricing only).
+
+## Ingredient profile columns
+
+Every editable ingredient field is visible, whatever the web layout; the description stays in view while scrolling. Cells are formatted as text, so codes keep leading zeros.
+
+- **Group, Vendor, Qualification, Hydrogenation and Y/N fields** are dropdowns.
+- **Allergens** is text: `None`, `Not reviewed`, or names separated by commas with an optional detail, e.g. `Milk, SO2 (Max 30 ppm)`. Unknown names and a cleared cell are rejected.
+- **New vendor name** adds the vendor to Vendors and uses it. Rows in one save may share the same new name.
+- **NPD Code** changes the code for all ingredients of that vendor. It cannot be cleared here.
+- An **Active** row needs a vendor with an NPD Code; otherwise that row is rejected.
+- **No** is the number in the Internal code. Blank on a new row takes the next number; the Message column shows the code.
+- **SAP name and code** have one pair of columns per factory.
+- **Certificates** have one expiry column each, as YYYY-MM-DD or a real date pasted from another workbook. Halal and Kosher also have status, agency, name and note; for the others, use the web form.
+- **Documents and markets** are text columns.
+- A row with more text than Excel can hold shows "Too long for Excel" in its longest fields. Those stay unchanged and are edited in the workbench.
+
+`_RowVersion` holds the ingredient and profile versions together. Only changed cells are sent, and a profile-only edit keeps the version captured by Recipe Codes. Workbooks downloaded earlier can still save description, grade, origin, base UoM and status.
+
+The template must be deployed with `core`: its macro now compares line breaks correctly, and the older one reports multi-line cells as edited.
 
 ## Rules and permissions
 

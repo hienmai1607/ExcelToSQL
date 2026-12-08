@@ -21,7 +21,7 @@ def validate_seasoning_scope(inputs,config,approved,requires=False):
     ids=seasoning_ids(config)
     for stage in inputs.get('ProcessLosses') or []:
         if any(c.get('MasterID') in ids for c in stage.get('Codes') or []) and not allows_seasoning(approved,stage['Path'],requires):
-            raise ValueError('Seasoning is allowed only on grades included in an approved Recipe Sheet; it cannot be assigned to All grades.')
+            raise ValueError('Seasoning is allowed only on grades included in an approved Recipe Code; it cannot be assigned to All grades.')
     # Legacy item-wide process assignments cannot express a seasoning grade scope.
     if any(c.get('MasterID') in ids for c in inputs.get('LossProcesses') or []):
         raise ValueError('Assign Seasoning to its confirmed grade in Process Loss, rather than an item-wide process.')

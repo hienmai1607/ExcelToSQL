@@ -4,6 +4,8 @@ export const workspacePages: Record<string, string> = {
   'ingredient-prices': 'Ingredient Pricing',
   'recipe-requests': 'Recipe Requests',
   'recipe-sheets': 'Recipe Sheets',
+  'npd-categories': 'NPD Category',
+  'ingredient-groups': 'Ingredient Group',
   'grade-densities': 'Grade Density Master',
   opportunities: 'Opportunities',
   customers: 'Customers',
@@ -28,6 +30,8 @@ export const workspacePages: Record<string, string> = {
   uoms: 'Units of Measure'
 };
 export function pageAccess(session: Session, page: string, edit = false) {
+  // Recipe Code shows the recipes of Recipe Sheets and shares their permission.
+  if (page === 'recipe-codes') page = 'recipe-sheets';
   if (page === 'containers' && !session.is_admin) return false;
   return (
     session.is_admin ||

@@ -36,6 +36,8 @@ export type Settings = {
       | 'grade-densities'
       | 'ingredients'
       | 'ingredient-prices'
+      | 'npd-categories'
+      | 'ingredient-groups'
       | 'recipe-components',
       MasterLayout
     >

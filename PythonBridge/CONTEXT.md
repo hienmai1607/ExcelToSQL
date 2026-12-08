@@ -3,19 +3,22 @@
 ## NPD language
 
 **Ingredient**:
-A seasoning input with an origin and a base unit of measure. Raw grades remain separate from ingredients.
+A seasoning input, including salt and oil: one material from one supplier, with an origin, a base unit of measure, allergens and a specification. Raw grades remain separate from ingredients.
 
 **Recipe Request**:
 A request to develop recipes for captured Opportunity items, with a due date and an assigned NPD person for each item.
 
 **Recipe Sheet**:
-A revision of one requested product recipe. Its fixed raw-grade identities come from the captured Level 1 Product Grades; NPD chooses their ratios and adds seasoning ingredients.
+Links one Recipe Request item to one Recipe Code (`RCP-…`). It holds the request details, exchange rate, vendors and prices.
+
+**Recipe Code**:
+A recipe version without request details or prices: nuts, ingredients, ratios and losses. Its code is the Category code, a 4-digit recipe number, a dot and a 2-digit version (`10001.01`); one Category and NPD Description is one recipe. Its fixed raw-grade identities come from the captured Level 1 Product Grades; NPD chooses their ratios and adds seasoning ingredients.
 
 **Seasoning price**:
 The loss-adjusted price per pound of the seasoning portion alone. The seasoning ratio describes its share of the finished recipe.
 
 **Recipe Component**:
-A named addition to the raw-material share, such as Salt, Oil or Seasoning. Process Types define which components are involved; each applicable component has a price per pound and a finished-recipe ratio.
+A named addition to the raw-material share. Seasoning is the only one in use and includes salt and oil; separate Salt and Oil components exist only in saved history.
 
 **Recipe confirmation**:
 The Product Grade or Opportunity snapshot setting that requires an approved NPD recipe. Its linked request captures and locks the grades and Recipe requirements.

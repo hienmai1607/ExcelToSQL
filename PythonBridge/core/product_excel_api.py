@@ -85,19 +85,21 @@ def header_styles(xml):
  for kind,color in (("required","FFFFF2CC"),("editable","FFDDEBF7"),("display","FFE7E6E6")):
   fill=append("fills",['<fill><patternFill patternType="solid"><fgColor rgb="'+color+'"/><bgColor indexed="64"/></patternFill></fill>'])
   ids[kind]=append("cellXfs",['<xf numFmtId="0" fontId="'+str(font)+'" fillId="'+str(fill)+'" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'])
+ ids["text"]=append("cellXfs",['<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'])
  return xml.encode("utf-8"),ids
-def sheet(rows,hidden_cols=(),hide_keys=False,filter_rows=False,styles=None):
+def sheet(rows,hidden_cols=(),hide_keys=False,filter_rows=False,styles=None,text_style=None,freeze_cols=0):
+ """text_style formats every data column as text, so typed codes and values stay exactly as entered."""
  root=ET.Element("worksheet",xmlns=NS)
  views=ET.SubElement(root,"sheetViews");view=ET.SubElement(views,"sheetView",workbookViewId="0")
- if hide_keys:ET.SubElement(view,"pane",ySplit="2",topLeftCell="A3",activePane="bottomLeft",state="frozen")
+ if hide_keys:ET.SubElement(view,"pane",**({"xSplit":str(freeze_cols)} if freeze_cols else {}),ySplit="2",topLeftCell=col(freeze_cols+1)+"3",activePane="bottomRight" if freeze_cols else "bottomLeft",state="frozen")
  cols=ET.SubElement(root,"cols")
  for n in range(1,max(map(len,rows))+1):
-  ET.SubElement(cols,"col",min=str(n),max=str(n),width="23",customWidth="1",**({"hidden":"1"} if n in hidden_cols else {}))
+  ET.SubElement(cols,"col",min=str(n),max=str(n),width="23",customWidth="1",**({"style":str(text_style)} if text_style is not None else {}),**({"hidden":"1"} if n in hidden_cols else {}))
  data=ET.SubElement(root,"sheetData")
  for ri,row in enumerate(rows,1):
   el=ET.SubElement(data,"row",r=str(ri),**({"hidden":"1"} if hide_keys and ri==2 else {}),**({"ht":"42","customHeight":"1"} if styles and ri==1 else {}))
   for ci,value in enumerate(row,1):
-   c=ET.SubElement(el,"c",r=col(ci)+str(ri),t="inlineStr",**({"s":str(styles[ci-1])} if styles and ri==1 else {}))
+   c=ET.SubElement(el,"c",r=col(ci)+str(ri),t="inlineStr",**({"s":str(styles[ci-1])} if styles and ri==1 else {"s":str(text_style)} if text_style is not None else {}))
    text=ET.SubElement(ET.SubElement(c,"is"),"t")
    text.set("{http://www.w3.org/XML/1998/namespace}space","preserve")
    text.text="" if value is None else str(value)

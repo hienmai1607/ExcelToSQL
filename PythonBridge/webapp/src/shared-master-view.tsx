@@ -7,7 +7,16 @@ import {ResizableTable, ColumnResizer, columnWidth} from './column-widths';
 import type {MasterLayout, MasterRule} from './master-config';
 import './masters.css';
 type Entity =
-  'ports' | 'loss-defaults' | 'loss-processes' | 'categories' | 'grade-densities' | 'ingredients' | 'ingredient-prices';
+  | 'ports'
+  | 'loss-defaults'
+  | 'loss-processes'
+  | 'categories'
+  | 'grade-densities'
+  | 'ingredients'
+  | 'ingredient-prices'
+  | 'npd-categories'
+  | 'ingredient-groups';
+const NPD: Entity[] = ['ingredients', 'ingredient-prices', 'npd-categories', 'ingredient-groups'];
 const LOCAL_TEMPLATES: Partial<Record<Entity, string>> = {
   ingredients: 'Ingredients_Master_Local_Update.xlsm',
   'ingredient-prices': 'Ingredient_Pricing_Local_Update.xlsm'
@@ -16,6 +25,10 @@ type Props = {
   recordField?: string;
   recordFieldLabel?: string;
   filterKeys?: string[];
+  /** Drop-down filters beyond Search and Status. */
+  extraFilters?: Record<string, {label: string; options: [string, string][]}>;
+  /** Columns users can add in Layout options but that start hidden. */
+  hiddenByDefault?: string[];
   entity: Entity;
   title: string;
   newLabel: string;
@@ -32,7 +45,9 @@ type Props = {
 export function SharedMasterView({
   recordField,
   recordFieldLabel,
-  filterKeys = ['search', 'status'],
+  extraFilters = {},
+  filterKeys = ['search', 'status', ...Object.keys(extraFilters)],
+  hiddenByDefault = [],
   entity,
   title,
   newLabel,
@@ -48,7 +63,7 @@ export function SharedMasterView({
 }: Props) {
   const {profile, ready, saving, save} = useProfile();
   const defaults = (): MasterLayout => ({
-    columns: Object.keys(columns).filter(c => c !== recordField),
+    columns: Object.keys(columns).filter(c => c !== recordField && !hiddenByDefault.includes(c)),
     sort: [{column: initialSort, direction: 'asc'}],
     filters: filterKeys,
     values: {},
@@ -70,11 +85,11 @@ export function SharedMasterView({
   useEffect(() => {
     if (ready) {
       const next = profile.settings.shared_masters?.[entity] ?? defaults();
-      const visible = next.columns.filter(c => c in columns),
+      const visible = next.columns.filter(c => c in columns && c !== recordField),
         sort = next.sort.filter(r => r.column in columns);
       setView({
         ...next,
-        columns: visible.length ? visible : Object.keys(columns),
+        columns: visible.length ? visible : defaults().columns,
         sort: sort.length ? sort : defaults().sort,
         column_widths: Object.fromEntries(
           Object.entries(next.column_widths ?? {}).filter(([key]) => key === '_Actions' || key in columns)
@@ -94,9 +109,7 @@ export function SharedMasterView({
       sort: JSON.stringify(view.sort),
       ...filters
     });
-    call<Page>(
-      (entity === 'ingredients' || entity === 'ingredient-prices' ? '/api/npd/' : '/api/') + entity + '?' + query
-    )
+    call<Page>((NPD.includes(entity) ? '/api/npd/' : '/api/') + entity + '?' + query)
       .then(result => {
         if (active) {
           setData(result);
@@ -147,20 +160,15 @@ export function SharedMasterView({
       const headers: Record<string, string> = {'Content-Type': 'application/json'},
         user = sessionStorage.getItem('bridge.testUser');
       if (user) headers['X-User-Name'] = user;
-      const response = await fetch(
-        (entity === 'ingredients' || entity === 'ingredient-prices' ? '/api/npd/' : '/api/') + entity + '/export',
-        {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers,
-          body: JSON.stringify({
-            columns: exportColumns,
-            rows: data.rows.map(row =>
-              exportColumns.map(column => (display ? display(row, column) : text(row[column])))
-            )
-          })
-        }
-      );
+      const response = await fetch((NPD.includes(entity) ? '/api/npd/' : '/api/') + entity + '/export', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers,
+        body: JSON.stringify({
+          columns: exportColumns,
+          rows: data.rows.map(row => exportColumns.map(column => (display ? display(row, column) : text(row[column]))))
+        })
+      });
       if (!response.ok) throw new Error('Excel export failed (' + response.status + ').');
       const url = URL.createObjectURL(await response.blob()),
         link = document.createElement('a');
@@ -176,6 +184,7 @@ export function SharedMasterView({
       setExporting(false);
     }
   }
+  const filterLabel = (key: string) => extraFilters[key]?.label ?? (key === 'search' ? 'Search' : 'Status');
   // Editors receive the macro-enabled Local Update workbook; read-only users keep the static export.
   const localFile = canWrite ? LOCAL_TEMPLATES[entity] : undefined;
   async function localTemplate() {
@@ -367,7 +376,7 @@ export function SharedMasterView({
                       setPage(1);
                     }}
                   />
-                  {key === 'search' ? 'Search' : 'Status'}
+                  {filterLabel(key)}
                 </label>
               ))}
             </fieldset>
@@ -407,8 +416,21 @@ export function SharedMasterView({
       >
         {view.filters.map(key => (
           <label key={key}>
-            {key === 'search' ? 'Search' : 'Status'}
-            {key === 'status' ? (
+            {filterLabel(key)}
+            {extraFilters[key] ? (
+              <select
+                aria-label={extraFilters[key].label}
+                value={view.values[key] ?? ''}
+                onChange={e => setView(v => ({...v, values: {...v.values, [key]: e.target.value}}))}
+              >
+                <option value="">All</option>
+                {extraFilters[key].options.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            ) : key === 'status' ? (
               <select
                 aria-label="Status"
                 value={view.values.status ?? ''}
@@ -421,7 +443,7 @@ export function SharedMasterView({
             ) : (
               <input
                 aria-label={
-                  ['ingredients', 'ingredient-prices'].includes(entity)
+                  NPD.includes(entity)
                     ? 'Search ' + title
                     : entity === 'grade-densities'
                       ? 'Search grade densities'
@@ -434,16 +456,18 @@ export function SharedMasterView({
                 maxLength={200}
                 placeholder={
                   entity === 'ingredients'
-                    ? 'Ingredient code or description starts with...'
+                    ? 'Name, code, SAP code, supplier or origin...'
                     : entity === 'ingredient-prices'
                       ? 'Ingredient or vendor starts with...'
-                      : entity === 'grade-densities'
-                        ? 'Search nuts or grades...'
-                        : entity === 'ports'
-                          ? 'Port, customer or market starts with...'
-                          : entity === 'categories'
-                            ? 'Category name starts with...'
-                            : 'Process type starts with...'
+                      : NPD.includes(entity)
+                        ? 'Code or description starts with...'
+                        : entity === 'grade-densities'
+                          ? 'Search nuts or grades...'
+                          : entity === 'ports'
+                            ? 'Port, customer or market starts with...'
+                            : entity === 'categories'
+                              ? 'Category name starts with...'
+                              : 'Process type starts with...'
                 }
                 value={view.values.search ?? ''}
                 onChange={e => setView(v => ({...v, values: {...v.values, search: e.target.value}}))}
@@ -536,7 +560,7 @@ export function SharedMasterView({
                         aria-label={recordLabel + ' ' + row.ID}
                         onClick={() => onEdit(row)}
                       >
-                        {recordField ? text(row[recordField]) : '#' + row.ID}
+                        {!recordField ? '#' + row.ID : row[recordField] ? text(row[recordField]) : 'No code'}
                       </button>
                     </td>
                     {view.columns.map(column => (

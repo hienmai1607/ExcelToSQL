@@ -28,7 +28,7 @@ npm.cmd run build          # tsc --noEmit + vite build -> webapp/dist (dist is c
 npm.cmd run dev            # http://127.0.0.1:5173/workbench/ against API on :8000
 npm.cmd run format         # Prettier (CI runs format:check); stylesheets are not formatted
 npx.cmd playwright test tests/npd.spec.ts            # one spec
-npx.cmd playwright test tests/npd.spec.ts -g "Recipe Sheets"   # one test
+npx.cmd playwright test tests/npd.spec.ts -g "Recipe Code"   # one test
 ```
 
 Playwright starts its own Vite dev server and mocks `/api/**` with `page.route`, so no API or DB is needed.
@@ -68,12 +68,13 @@ Apply SQL with `sqlcmd -S DESKTOP-5BGMJSC -E -C -d test -b -i <file>`. SQL contr
 - **Workflows.**
   - Packaging and Recipe responses go: team submission → manager approval → **Awaiting Sales** → Sales (original requester) Accept/Return.
   - Only Sales acceptance publishes to the Opportunity: a packaging family is published atomically, and an approved Recipe Sheet's seasoning is published to TCB.
+  - A Recipe Sheet (`RCP-…`) links a request item to a Recipe Code and holds the request details and prices; the Recipe Code page shows the recipe only. A Recipe Code can also be created without a request (`RequestItemID` NULL): no prices and no approval of its own; it is approved with the Recipe Sheets that select it (`docs/recipe-codes.md`).
   - Each Opportunity item can have only one open request of each kind.
 - **TCB** (`tcb_*.py`, `webapp/src/tcb-*.ts(x)`) costs an item from raw-grade prices, process loss, recipe components (Salt/Oil/Seasoning), packaging, pallet, shipment and FX. Each save also captures a version snapshot.
 
 ## Change conventions
 
-- **SQL migrations** are numbered sequentially in `sql/` (latest: `166_*`). They must be rerunnable (guarded `IF COL_LENGTH…`/`OBJECT_ID` checks, `SET XACT_ABORT ON`) and start by checking that their prerequisite migration has been applied.
+- **SQL migrations** are numbered sequentially in `sql/` (latest: `171_*`). They must be rerunnable (guarded `IF COL_LENGTH…`/`OBJECT_ID` checks, `SET XACT_ABORT ON`) and start by checking that their prerequisite migration has been applied.
 - **VM releases** bundle migration ranges into `sql/deploy/upgrade_<from>_to_<to>_vm.sql`, built by `scripts/Build-VMUpgrade*.ps1`, with a matching `docs/vm-upgrade-*.md`. Ship API and `webapp/dist` from the same commit. VM deployment is done by the user, not as part of a change.
 - **Each feature gets a doc in `docs/`** covering behaviour, the migration (or "no SQL migration required"), deployment steps and verification commands. Link it from the related doc or the README.
 - **Restart and refresh.** After API changes, restart uvicorn (the running process doesn't reload). After UI changes, run `npm.cmd run build`; users then hard-refresh.

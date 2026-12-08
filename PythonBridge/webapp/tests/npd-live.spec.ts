@@ -8,7 +8,7 @@ test('desktop NPD pages and Recipe Request items load without writing data', asy
   await page.addInitScript(() => sessionStorage.setItem('bridge.testUser', 'Admin'));
   await page.goto('./');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
-  for (const name of ['Ingredients Master', 'Ingredient Pricing', 'Recipe Sheets', 'Recipe Requests']) {
+  for (const name of ['Ingredients Master', 'Ingredient Pricing', 'Recipe Sheets', 'Recipe Code', 'Recipe Requests']) {
     await page.getByRole('navigation').getByRole('button', {name, exact: true}).click();
     await expect(page.getByRole('heading', {name, exact: true})).toBeVisible();
     await expect(
@@ -29,7 +29,7 @@ test('desktop NPD pages and Recipe Request items load without writing data', asy
   expect(failures).toEqual([]);
 });
 
-test('desktop Opportunity displays its linked Recipe Request and Recipe Sheet without writes', async ({page}, info) => {
+test('desktop Opportunity displays its linked Recipe Request and Recipe Code without writes', async ({page}, info) => {
   const failures: string[] = [],
     writes: string[] = [];
   page.on('response', r => {
@@ -54,7 +54,7 @@ test('desktop Opportunity displays its linked Recipe Request and Recipe Sheet wi
   const request = page.getByRole('dialog', {name: 'RRQ-0000000175', exact: true});
   await expect(request.getByRole('heading', {name: 'RRQ-0000000175', exact: true})).toBeVisible();
   const versions = request.getByRole('table', {name: 'Recipe Sheet versions for PRD-0000000646', exact: true});
-  await expect(versions.getByText('Current approved sheet', {exact: true})).toHaveCount(1);
+  await expect(versions.getByText('Current approved recipe', {exact: true})).toHaveCount(1);
   await expect(request.getByRole('button', {name: 'Open RCP-0000000175', exact: true})).toHaveCount(0);
   await expect(
     versions.getByRole('button', {name: 'View Recipe Sheet RCP-0000000175 version 1', exact: true})
@@ -75,7 +75,7 @@ test('desktop Opportunity displays its linked Recipe Request and Recipe Sheet wi
   expect(writes).toEqual([]);
 });
 
-test('desktop Recipe Sheet filters and Recipe workflow branch use saved records', async ({page}, info) => {
+test('desktop Recipe Code filters and Recipe workflow branch use saved records', async ({page}, info) => {
   const writes: string[] = [];
   page.on('request', r => {
     if (r.url().includes('/api/npd/') && r.method() === 'POST') writes.push(r.url());

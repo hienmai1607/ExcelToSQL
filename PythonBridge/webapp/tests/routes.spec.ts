@@ -119,11 +119,11 @@ test('an unknown Opportunity number explains and returns to the list', async ({p
   await expect.poll(() => pathOf(page)).toBe('/workbench/opportunities');
 });
 
-test('a Recipe Sheet link opens the sheet and closing it updates the address', async ({page}) => {
+test('a Recipe Code link opens the sheet and closing it updates the address', async ({page}) => {
   await setup(page, './recipe-sheets/RCP-0000027820');
   const dialog = page.getByRole('dialog', {name: 'RCP-0000027820', exact: true});
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', {name: 'Close recipe sheet', exact: true}).click();
+  await dialog.getByRole('button', {name: 'Close Recipe Sheet', exact: true}).click();
   await expect.poll(() => pathOf(page)).toBe('/workbench/recipe-sheets');
 });
 
@@ -131,7 +131,7 @@ test('a sheet opened on Recipe Requests has its own address there too', async ({
   await setup(page, './recipe-requests/RCP-0000027820');
   const dialog = page.getByRole('dialog', {name: 'RCP-0000027820', exact: true});
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', {name: 'Close recipe sheet', exact: true}).click();
+  await dialog.getByRole('button', {name: 'Close Recipe Sheet', exact: true}).click();
   await expect.poll(() => pathOf(page)).toBe('/workbench/recipe-requests');
 });
 

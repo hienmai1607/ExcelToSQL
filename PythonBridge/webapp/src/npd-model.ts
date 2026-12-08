@@ -71,12 +71,27 @@ export type RecipeCalculation = {
   Issues: string[];
   Warnings: string[];
 };
+/** Another recipe with the same ingredients, ratios and losses. Official (approved) ones block submission. */
+export type RecipeDuplicate = {
+  RecipeCode: string;
+  NPDDescription: string;
+  Official: boolean;
+  /** Another version of this same recipe. */
+  SameRecipe?: boolean;
+} | null;
+/** A Recipe Code created without a Recipe Request has no product, quantity or prices. */
+export const isManual = (row: NPDRow | null) => row?.RequestItemID === null;
 export type NPDLookups = {
   units: Row[];
   vendors: Row[];
   currencies: Row[];
   ingredients: NPDRow[];
   members: Row[];
+  recipeCategories?: {ID: number; CategoryCode: string; CategoryName: string; Status: string}[];
+  /** Recipes already numbered: the same Category and description share one Recipe Code. */
+  recipes?: {CategoryID: number; Description: string}[];
+  /** Active Raw Grade Master rows, named with their parents: Cashews / W320. */
+  nutGrades?: {ID: number; Name: string}[];
   processTypes?: Row[];
   lossDefaults?: Row[];
   defaultRecipes?: DefaultRecipe[];
@@ -94,7 +109,16 @@ export const npd = {
     ),
   save: (resource: string, body: unknown) => call<{row: NPDRow}>(`/api/npd/${resource}`, body),
   sheet: (id: number) =>
-    call<{row: NPDRow; lines: RecipeLine[]; calculation: RecipeCalculation}>(`/api/npd/sheets/${id}`),
+    call<{
+      row: NPDRow;
+      lines: RecipeLine[];
+      calculation: RecipeCalculation;
+      duplicate?: RecipeDuplicate;
+      /** Recipe Sheets that use this Recipe Code. */
+      sheets?: NPDRow[];
+      /** The Recipe Code created without a request that this sheet selected, until it is approved. */
+      linkedCode?: NPDRow | null;
+    }>(`/api/npd/sheets/${id}`),
   request: (id: number) => call<{row: NPDRow}>(`/api/npd/requests/${id}`),
   items: (id: number) => call<{rows: NPDRow[]}>(`/api/npd/requests/${id}/items`)
 };
@@ -129,6 +153,7 @@ export function masterBody(kind: string, values: Record<string, string>, row?: N
   for (const key of ['QuantityTo', 'EffectiveTo', 'ExchangeRateToUSD']) if (result[key] === '') result[key] = null;
   return result;
 }
+export const kgUnit = (units: Row[]) => String(units.find(u => String(u.UoMCode).toUpperCase() === 'KG')?.ID ?? '');
 export const seasoningLine = (): RecipeLine => ({
   Kind: 'Seasoning',
   GradePath: null,
@@ -238,3 +263,15 @@ export function recipeMT(row: Record<string, unknown>, lines: RecipeLine[]): num
     (((((Number(row.AnnualUnit) * Number(row.EstPctAwarded)) / 100) * Number(row.WeightGrams)) / 1000000) * share) / 100
   );
 }
+
+/** Price of the seasoning alone. The stored value is its cost per kg or lb of finished product, which TCB adds directly. */
+export const seasoningPrice = (
+  calculation: Partial<RecipeCalculation> | null | undefined,
+  key: 'SeasoningUSDPerKg' | 'SeasoningUSDPerLb'
+) => {
+  const value = calculation?.[key],
+    ratio = Number(calculation?.SeasoningRatio);
+  return value == null || calculation?.SeasoningCostBasis !== 'FinishedProduct' || !ratio
+    ? value
+    : String((Number(value) / ratio) * 100);
+};

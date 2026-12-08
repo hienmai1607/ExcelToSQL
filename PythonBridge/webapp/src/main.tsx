@@ -29,6 +29,7 @@ import {goTo, readRoute, useRoute} from './route';
 // Pages and large dialogs load on first use, keeping the first screen light. CSS stays in one bundle
 // (build.cssCodeSplit=false) so the stylesheet cascade order is unchanged.
 const NPDWorkspace = lazyComponent(() => import('./npd').then(m => m.NPDWorkspace));
+const NPDMasters = lazyComponent(() => import('./npd-masters').then(m => m.NPDMasters));
 const PackagingConfigs = lazyComponent(() => import('./packaging-configs').then(m => m.PackagingConfigs));
 const Administrator = lazyComponent(() => import('./administrator').then(m => m.Administrator));
 const ContainerMaster = lazyComponent(() => import('./container-master').then(m => m.ContainerMaster));
@@ -143,6 +144,9 @@ function App() {
               'ingredient-prices',
               'recipe-requests',
               'recipe-sheets',
+              'recipe-codes',
+              'npd-categories',
+              'ingredient-groups',
               'grade-densities',
               'containers',
               'requests',
@@ -201,8 +205,12 @@ function App() {
                           : 'currencies'
                   }
                 />
-              ) : ['ingredients', 'ingredient-prices', 'recipe-requests', 'recipe-sheets'].includes(tab) ? (
+              ) : ['ingredients', 'ingredient-prices', 'recipe-requests', 'recipe-sheets', 'recipe-codes'].includes(
+                  tab
+                ) ? (
                 <NPDWorkspace key={tab} page={tab} session={session} />
+              ) : tab === 'npd-categories' || tab === 'ingredient-groups' ? (
+                <NPDMasters key={tab} entity={tab} canWrite={pageAccess(session, tab, true)} />
               ) : tab === 'packaging-configs' ? (
                 <PackagingConfigs />
               ) : tab === 'containers' && session.is_admin ? (

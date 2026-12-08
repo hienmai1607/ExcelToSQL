@@ -52,7 +52,7 @@ test('retained complex review has complete Analysis and approved-only recipe lin
   await expect(req.getByRole('heading', {name: requestNumber!, exact: true})).toBeVisible({timeout: 30000});
   const versions = req.getByRole('table', {name: 'Recipe Sheet versions for PRD-0000000642', exact: true});
   await expect(versions.locator('tbody tr')).toHaveCount(2);
-  await expect(versions.getByText('Current approved sheet', {exact: true})).toHaveCount(1);
+  await expect(versions.getByText('Current approved recipe', {exact: true})).toHaveCount(1);
   await expect(versions.getByText('Draft', {exact: true})).toHaveCount(2);
   await req.screenshot({path: info.outputPath('recipe-versions.png')});
   await req.getByRole('button', {name: 'Close recipe request', exact: true}).click();

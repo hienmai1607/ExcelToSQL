@@ -20,8 +20,6 @@
 .npd-item-review{flex-wrap:wrap}.npd-pic-assignment{display:inline-flex;align-items:center;gap:5px}.npd-pic-assignment select{min-width:145px;max-width:210px;height:32px;padding:4px 8px;line-height:1.3;box-sizing:border-box}.npd-pic-assignment .icon-button{width:30px;height:30px;min-width:30px;padding:5px}
 
 /* Compact sheet header and spreadsheet-style ingredient rows. */
-.dialog.npd-sheet .npd-sheet-metadata{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(160px,1.3fr) minmax(100px,.8fr) minmax(100px,.8fr);gap:14px;padding:12px 14px;margin-bottom:14px}
-.npd-sheet-metadata>*{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .npd-sheet-header{display:grid;grid-template-columns:minmax(100px,.8fr) minmax(70px,.5fr) minmax(140px,1fr) minmax(100px,.7fr) minmax(145px,.9fr) minmax(120px,1.1fr);gap:14px;align-items:start;margin-bottom:18px}
 .dialog.npd-sheet .npd-sheet-header label{min-width:0}.npd-sheet-header output{display:block;padding:8px 0;font-size:14px;color:var(--text,var(--text))}
 .npd-sheet-header input,.npd-sheet-header select{min-width:0;width:100%;height:34px;padding:5px 8px;box-sizing:border-box}
@@ -39,7 +37,7 @@
 .npd-recipe-table .npd-price-placeholder{font-size:12px;color:var(--muted,var(--text-muted))}.npd-recipe-table .npd-effective-cost{font-weight:600}
 .npd-seasoning-row:nth-child(odd){background:var(--surface-alt)}.npd-table-actions{padding:10px 0;display:flex;justify-content:flex-start}.npd-table-actions button{font-size:13px;padding:6px 10px}
 .dialog.npd-sheet footer{align-items:center;gap:14px}.dialog.npd-sheet .npd-totals{gap:18px;align-items:flex-end}.npd-seasoning-loss{width:120px;min-width:0}.dialog.npd-sheet .npd-seasoning-loss input{width:100%;min-width:0;height:32px;padding:4px 8px;box-sizing:border-box}
-@media(max-width:1000px){.dialog.npd-sheet .npd-sheet-metadata{grid-template-columns:minmax(0,2fr) minmax(120px,1fr)}.npd-sheet-header{grid-template-columns:repeat(2,minmax(0,1fr))}.npd-sheet-header>label:last-child{grid-column:1/-1}.npd-table-heading{align-items:flex-start;flex-direction:column;gap:4px}.dialog.npd-sheet footer{flex-wrap:wrap}.dialog.npd-sheet .npd-totals{width:100%}}
+@media(max-width:1000px){.npd-sheet-header{grid-template-columns:repeat(2,minmax(0,1fr))}.npd-sheet-header>label:last-child{grid-column:1/-1}.npd-table-heading{align-items:flex-start;flex-direction:column;gap:4px}.dialog.npd-sheet footer{flex-wrap:wrap}.dialog.npd-sheet .npd-totals{width:100%}}
 
 .npd-seasoning-loss output{display:block;padding:6px 0;font-size:14px;color:var(--text,var(--text))}
 
@@ -63,9 +61,9 @@
 
 /* Recipe Sheets follows the transaction list layout. */
 .npd-sheets-page .section-heading h1{margin-right:8px}.npd-sheets-page .npd-sheet-filters{grid-template-columns:minmax(240px,2fr) minmax(150px,1fr) minmax(170px,1fr) auto auto;align-items:end}
-.npd-sheets-page .npd-record-list{min-width:0;overflow:hidden}.npd-sheets-page .npd-record-list table{width:100%;table-layout:fixed;min-width:1040px}
+.npd-sheets-page .npd-record-list{min-width:0;overflow:hidden}.npd-sheets-page .npd-record-list table{width:100%;table-layout:fixed;min-width:1080px}
 .npd-sheets-page .npd-record-list th{font-size:13px;text-transform:none;background:var(--surface-alt)}.npd-sheets-page .npd-record-list td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
-.npd-sheets-page .npd-record-list th:nth-child(1){width:13%}.npd-sheets-page .npd-record-list th:nth-child(2){width:13%}.npd-sheets-page .npd-record-list th:nth-child(3){width:12%}.npd-sheets-page .npd-record-list th:nth-child(4){width:25%}.npd-sheets-page .npd-record-list th:nth-child(5){width:8%}.npd-sheets-page .npd-record-list th:nth-child(6){width:9%}.npd-sheets-page .npd-record-list th:nth-child(7){width:8%}.npd-sheets-page .npd-record-list th:nth-child(8){width:5%}.npd-sheets-page .npd-record-list th:nth-child(9){width:7%}
+.npd-sheets-page .npd-record-list th:nth-child(1){width:12%}.npd-sheets-page .npd-record-list th:nth-child(2){width:8%}.npd-sheets-page .npd-record-list th:nth-child(3){width:15%}.npd-sheets-page .npd-record-list th:nth-child(4){width:11%}.npd-sheets-page .npd-record-list th:nth-child(5){width:11%}.npd-sheets-page .npd-record-list th:nth-child(6){width:11%}.npd-sheets-page .npd-record-list th:nth-child(7){width:6%}.npd-sheets-page .npd-record-list th:nth-child(8){width:8%}.npd-sheets-page .npd-record-list th:nth-child(9){width:8%}.npd-sheets-page .npd-record-list th:nth-child(10){width:5%}.npd-sheets-page .npd-record-list th:nth-child(11){width:5%}
 .npd-sheets-page .sort-heading{display:flex;align-items:center;gap:5px;max-width:100%;white-space:normal;text-align:left}.npd-sheets-page .sort-heading span{color:var(--accent,var(--primary-text))}
 @media(max-width:900px){.npd-sheets-page .npd-sheet-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:550px){.npd-sheets-page .npd-sheet-filters{grid-template-columns:1fr}}
 
@@ -119,7 +117,7 @@
 
 /* Recipe levels stay inside the existing full-size Sheet view. */
 .recipe-sheet-view-tabs,.recipe-nut-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
-.recipe-sheet-view-tabs button[aria-selected=true],.recipe-nut-tabs button[aria-selected=true]{background:var(--primary,var(--primary));color:var(--on-primary);border-color:var(--primary,var(--primary))}
+.dialog.npd-sheet .recipe-sheet-view-tabs button[aria-selected=true]:hover:not(:disabled),.recipe-sheet-view-tabs button[aria-selected=true],.recipe-nut-tabs button[aria-selected=true]{background:var(--primary,var(--primary));color:var(--on-primary);border-color:var(--primary,var(--primary))}
 .recipe-nut-heading{display:flex;align-items:center;gap:16px;margin:10px 0}.recipe-nut-heading h3{margin:0 auto 0 0}.recipe-nut-heading input{width:110px}
 .recipe-level-card{border:1px solid var(--border,var(--border));border-radius:8px;margin:12px 0;overflow:hidden;background:var(--surface,var(--surface))}
 .recipe-level-card>header{display:flex;align-items:center;gap:12px;padding:10px 12px;background:var(--surface-alt,var(--surface-sunken))}
@@ -146,14 +144,14 @@
 .dialog.npd-sheet .recipe-level-card thead th{background:var(--surface-alt)!important;color:var(--text-muted)}
 .recipe-level-title,.recipe-number-heading{display:flex;align-items:center;gap:6px;white-space:nowrap}
 
-.dialog.npd-sheet .recipe-level-card thead .icon-button{background:transparent;border-color:color-mix(in srgb, var(--surface) 50%, transparent);color:var(--on-primary);width:26px;min-width:26px;height:26px;padding:3px}
-.dialog.npd-sheet .recipe-level-card thead .icon-button:hover{background:color-mix(in srgb, var(--surface) 13%, transparent)}
+.dialog.npd-sheet .recipe-level-card thead .icon-button{background:var(--surface);border-color:var(--border-strong);color:var(--text);width:26px;min-width:26px;height:26px;padding:3px}
+.dialog.npd-sheet .recipe-level-card thead .icon-button:hover{background:var(--surface-sunken)}
 .recipe-details-actions:empty{display:none}
 
 .dialog.npd-sheet .recipe-level-card table{border-collapse:collapse}
 .dialog.npd-sheet .recipe-level-card th,.dialog.npd-sheet .recipe-level-card td{border-right:1px solid var(--border,var(--border));border-bottom:1px solid var(--border,var(--border))}
-.dialog.npd-sheet .recipe-level-card thead th{border-color:color-mix(in srgb, var(--surface) 25%, transparent)}
-.recipe-level-card .detail-col-number{width:80px}.recipe-level-card .detail-col-code{width:140px}.recipe-level-card .detail-col-ingredient{width:35%}.recipe-level-card .detail-col-origin{width:85px}.recipe-level-card .detail-col-ratio{width:110px}.recipe-level-card .detail-col-loss{width:130px}.recipe-level-card .detail-col-action{width:45px}
+.dialog.npd-sheet .recipe-level-card thead th{border-color:var(--border)}
+.recipe-level-card .detail-col-number{width:80px}.recipe-level-card .detail-col-code{width:140px}.recipe-level-card .detail-col-ingredient{width:35%}.recipe-level-card .detail-col-origin{width:85px}.recipe-level-card .detail-col-ratio{width:110px}.recipe-level-card .detail-col-loss{width:130px}.recipe-level-card .detail-col-action{width:48px}.dialog.npd-sheet .recipe-level-card td:last-child{text-overflow:clip}
 .dialog.npd-sheet .npd-recipe-table thead th{background:var(--surface-alt);border-color:var(--border);color:var(--text-muted)}
 
 /* Level process: Process Type and Loss sit beside Output name; Output name takes the remaining width. */
@@ -171,3 +169,83 @@
 .recipe-default-items{margin:8px 0 0;padding-left:20px;line-height:1.6}
 .recipe-default-saved{margin:0 0 8px;color:var(--muted)}
 .recipe-default-scope{border:0;padding:0;margin:10px 0 0;display:flex;gap:16px;flex-wrap:wrap}.recipe-default-scope legend{font-weight:600;margin-bottom:4px}.recipe-default-scope label{display:flex;align-items:center;gap:6px}
+
+.npd-recipe-identity{display:grid;grid-template-columns:minmax(160px,1fr) minmax(0,3fr);gap:14px;margin-bottom:14px}
+.npd-recipe-source{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;font-size:13px}.npd-recipe-source button,.npd-sheet-versions-heading button,.dialog.npd-sheet .recipe-nut-heading>button{padding:5px 10px;font-size:13px;white-space:nowrap}
+.dialog.npd-sheet .recipe-nut-heading>select{width:150px;height:32px;padding:4px 8px}
+/* Without a request there are no quantities, vendors or prices (columns 9 to 13). */
+.npd-unpriced col:nth-child(n+9):nth-child(-n+13),.npd-unpriced thead th:nth-child(n+9):nth-child(-n+13),.npd-unpriced tbody td:nth-child(n+9):nth-child(-n+13){display:none}
+.dialog.npd-sheet .npd-recipe-table.npd-unpriced{min-width:760px}
+.dialog.recipe-picker{max-width:min(1000px,94vw)}.dialog.recipe-new{max-width:560px}.recipe-picker table{width:100%}.recipe-picker td{font-size:13px;white-space:normal}.recipe-picker td:first-child{white-space:nowrap}
+.recipe-picker .npd-body>label,.recipe-new .npd-body>label{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}.recipe-new small{color:var(--text-muted)}
+.recipe-new-nuts{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}.recipe-new-nuts li{display:flex;align-items:center;gap:6px;padding:2px 4px 2px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px}
+/* Recipe Code: the recipe only, without request or price columns. */
+.npd-codes-page .npd-record-list table{min-width:1000px}.npd-codes-page .npd-record-list th:first-child{white-space:nowrap}.npd-codes-page .npd-record-list th:first-child>.sort-heading{display:inline-flex;width:auto}.npd-codes-page .npd-record-list th:first-child>.icon-button{margin-left:6px;vertical-align:middle}
+.npd-codes-page .npd-record-list th:nth-child(n){width:11%}.npd-codes-page .npd-record-list th:nth-child(3),.npd-codes-page .npd-record-list th:nth-child(4){width:20%}.npd-codes-page .npd-record-list th:nth-child(8){width:10%}.npd-codes-page .npd-record-list th:nth-child(1){width:15%;min-width:150px}.npd-codes-page .npd-record-list th:nth-child(5){width:8%}
+
+.npd-recipe-identity output{display:block;padding:6px 0;font-size:14px;color:var(--text)}
+/* Recipe Code and Recipe Sheet: one-line header and footer, so the recipe gets the space. */
+.dialog.npd-dialog.npd-sheet{max-height:98vh}
+.dialog.npd-sheet>header{padding:6px 16px}.dialog.npd-sheet>header h2{flex:none;font-size:20px}
+
+.dialog.npd-sheet>header>.icon-button:last-child{margin-left:0}.dialog.npd-sheet .npd-body{padding:10px 16px}
+.dialog.npd-sheet .npd-recipe-identity{display:flex;gap:16px;margin-bottom:8px}
+.dialog.npd-sheet .npd-recipe-identity label{flex-direction:row;align-items:center;gap:8px;white-space:nowrap}
+.dialog.npd-sheet .npd-recipe-identity label:last-child{flex:1}
+.dialog.npd-sheet .npd-recipe-identity :is(input,select){height:34px;padding:5px 8px}
+.dialog.npd-sheet .recipe-level-card{margin:8px 0}
+.dialog.npd-sheet footer{flex-wrap:nowrap;padding:6px 16px}
+.dialog.npd-sheet .npd-cost-summary{display:flex;gap:24px;width:auto;margin-right:auto}.dialog.npd-sheet .npd-cost-summary>span{flex-direction:row;align-items:baseline;gap:6px;white-space:nowrap}
+.dialog.npd-sheet .npd-actions{width:auto;margin:0;flex-wrap:nowrap}.dialog.npd-sheet .npd-actions button{padding:7px 16px}
+.dialog.npd-sheet>.view-trail{margin-top:0;padding:0 16px 4px}
+@media(max-width:900px){.dialog.npd-sheet .npd-recipe-identity,.dialog.npd-sheet footer{flex-wrap:wrap}}
+.dialog.npd-sheet footer:has(.npd-cost-summary){flex-wrap:nowrap}.dialog.npd-sheet .npd-cost-summary{flex:1;min-width:0;flex-wrap:wrap;gap:2px 24px}
+.dialog.npd-sheet .npd-recipe-identity{flex-wrap:wrap;align-items:center;gap:6px 20px}.npd-recipe-identity output,.npd-sheet-header output{padding:0}
+.npd-sheet-bar .npd-recipe-source{margin:0}.dialog.npd-sheet .npd-sheet-bar label:last-of-type{flex:none;max-width:100%}
+.npd-sheet-bar .recipe-sheet-view-tabs{margin:0 0 0 auto}.dialog.npd-sheet .recipe-sheet-view-tabs button{padding:5px 12px;font-size:13px}
+.dialog.npd-sheet .npd-sheet-header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 24px;margin-bottom:8px}.dialog.npd-sheet .npd-sheet-header label{flex-direction:row;min-height:34px;align-items:center;gap:8px;white-space:nowrap}
+.npd-sheet-header select{width:130px}.npd-sheet-header input{width:110px}.dialog.npd-sheet .npd-sheet-header label:last-child{flex:1 1 160px}
+.dialog.npd-sheet .npd-table-heading{display:none}.dialog.npd-sheet .npd-ingredients-section{padding:0;border:0;margin:0 0 8px}
+.dialog.npd-sheet .npd-body>label:has(textarea){flex-direction:row;align-items:center;gap:8px;white-space:nowrap}.dialog.npd-sheet .npd-body>label textarea{flex:1;min-height:34px;height:34px;padding:6px 8px}
+.recipe-details-view output{font-weight:400;color:var(--text)}.recipe-level-card td output,.npd-recipe-table td output{display:block;overflow:hidden;text-overflow:ellipsis}.recipe-level-card .npd-price-display,.recipe-nut-heading .npd-price-display{padding:0;border:0;background:none;box-shadow:none;text-align:left}
+@media(max-width:900px){.dialog.npd-sheet footer:has(.npd-cost-summary){flex-wrap:wrap}.dialog.npd-sheet>header{flex-wrap:wrap}}
+/* Record header: number over product, then labelled facts split by thin rules. */
+.dialog:is(.npd-sheet,.npd-request)>header{padding:8px 16px;gap:12px}
+.npd-record-title{flex:0 1 auto;min-width:130px}.dialog:is(.npd-sheet,.npd-request) .npd-record-title h2{margin:0;font-size:18px;line-height:1.3;white-space:nowrap}
+.npd-record-title p{margin:0;font-size:13px;line-height:1.4;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.npd-record-title p span{font-weight:600;color:var(--text)}
+.npd-record-facts{display:flex;flex:0 0 auto;margin:0 auto 0 8px}
+.npd-record-facts>div{padding:0 16px;border-left:1px solid var(--border)}
+.dialog:is(.npd-sheet,.npd-request) .npd-record-facts dt{margin:0;text-transform:none;letter-spacing:0;font-size:11px;line-height:16px;color:var(--text-muted);white-space:nowrap}
+.npd-record-facts dd{display:flex;align-items:center;gap:6px;height:24px;margin:0;font-size:13px;font-weight:600;color:var(--text);white-space:nowrap}
+.npd-record-facts .record-link{margin:0}.dialog:is(.npd-sheet,.npd-request) .npd-record-facts .icon-button{width:24px;min-width:24px;height:24px;min-height:24px;padding:4px;border-color:transparent;background:transparent;color:var(--text-muted)}.dialog:is(.npd-sheet,.npd-request) .npd-record-facts .icon-button:hover:not(:disabled){background:var(--surface-sunken);color:var(--primary-text)}
+@media(max-width:1000px){.dialog:is(.npd-sheet,.npd-request)>header{flex-wrap:wrap}.npd-record-facts{order:1;flex:1 0 100%;flex-wrap:wrap;margin:0}.npd-record-facts>div:first-child{padding-left:0;border:0}.npd-record-title{flex:1}}
+/* Recipe Request: one row per item above its Recipe Sheets. */
+.dialog.npd-request .npd-body{padding:10px 16px}.dialog.npd-dialog>.view-trail{margin-top:0;padding:0 16px 6px}.npd-request-note{max-width:340px;overflow:hidden;text-overflow:ellipsis}
+.dialog.npd-request .npd-request-item{margin:0 0 10px;padding:10px 12px}.dialog.npd-request .npd-request-item:last-child{margin-bottom:4px}
+.npd-request .npd-item-header{grid-template-columns:minmax(200px,1fr) auto auto auto auto;gap:24px}.dialog.npd-request .npd-item-header>label{gap:2px;white-space:nowrap}.npd-request .npd-item-header select{width:150px}
+.dialog.npd-request .npd-request-item details{margin-top:6px;padding-top:6px}.dialog.npd-request .npd-sheet-versions{margin-top:6px}
+.npd-request .npd-sheet-versions-heading{justify-content:flex-start;gap:4px}.npd-request .npd-sheet-versions-heading h4{flex:none;padding:7px 4px 7px 12px}
+.recipe-picker h3{margin:0 0 4px;font-size:14px}.recipe-picker-new{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px;padding:12px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface-alt)}.recipe-picker-new p{margin:0;color:var(--text-muted)}
+@media(max-width:1000px){.npd-request .npd-item-header{grid-template-columns:repeat(4,auto);justify-content:start}}@media(max-width:550px){.npd-request .npd-item-header{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Ingredients Master views of a recipe */
+.dialog.npd-sheet .recipe-nut-heading{flex-wrap:wrap;gap:8px 12px}.dialog.npd-sheet .recipe-nut-picker select{width:190px}
+.recipe-profile-tabs{margin-left:auto;flex-wrap:wrap}.dialog.npd-sheet .recipe-profile-tabs button{font-size:13px}
+.recipe-profile-summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:34px;font-size:13px}
+.recipe-profile-scroll{max-height:calc(100vh - 290px);min-height:120px;overflow:auto;border:1px solid var(--border);border-radius:8px}
+.dialog.npd-sheet .recipe-profiles{width:100%;min-width:0;border-collapse:separate;border-spacing:0}
+.dialog.npd-sheet .recipe-profiles :is(th,td){padding:6px 8px;border:0;border-bottom:1px solid var(--border);font-size:13px;text-align:left;vertical-align:top;white-space:normal;text-transform:none;letter-spacing:0}
+.dialog.npd-sheet .recipe-profiles tbody tr:last-child>*{border-bottom:0}
+.dialog.npd-sheet .recipe-profiles thead th{position:sticky;top:0;z-index:1;background:var(--surface-alt);color:var(--text-muted);font-size:12px;vertical-align:bottom}
+.dialog.npd-sheet .recipe-profiles tr>th:first-child{position:sticky;left:0;z-index:1;width:280px;min-width:240px;border-right:1px solid var(--border);background:var(--surface);color:var(--text)}
+.dialog.npd-sheet .recipe-profiles thead tr>th:first-child{z-index:2;background:var(--surface-alt);color:var(--text-muted)}
+.recipe-profiles tbody th>div{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.recipe-profiles tbody th small{display:block;margin-top:2px;font-size:12px;font-weight:400;color:var(--text-muted)}
+.dialog.npd-sheet .recipe-profiles .icon-button{flex:none;width:28px;min-width:28px;height:28px;min-height:28px;padding:5px}
+.recipe-profile-text{max-height:7.5em;overflow:auto;white-space:pre-line;overflow-wrap:break-word}.recipe-profile-text:not(:empty){min-width:60px}
+.recipe-profile-allergen{color:var(--danger)}.recipe-profile-certificate{display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;white-space:nowrap}
+/* Same top edge in every view, so the tabs stay under the pointer */
+dialog.npd-sheet:has(.recipe-profile-tabs){margin-top:1vh}
+.recipe-profiles-documents .recipe-profile-text:not(:empty){min-width:0}.dialog.npd-sheet .recipe-profiles-documents :is(th,td){padding-inline:5px}.dialog.npd-sheet .recipe-profiles-documents thead th{font-size:11px}
+.npd-checks{margin:0 0 8px;padding:6px 12px;border:1px solid var(--warning-border,var(--border));border-radius:8px;background:var(--warning-soft,var(--surface-alt));font-size:13px}.npd-checks summary{cursor:pointer}.npd-checks ul{margin:6px 0 2px;padding-left:20px}
+.npd-recipe-table .npd-buffer-input>output{flex:1;text-align:right}
+/* All Recipe Sheet columns fit a 1440px screen */
+.npd-sheets-page .npd-record-list :is(th,td){padding-inline:8px}

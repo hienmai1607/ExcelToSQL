@@ -92,12 +92,16 @@ Private Function ISODate(ByVal value As Variant, Optional ByVal validate As Bool
         ISODate = value
     End If
 End Function
+Private Function CellText(ByVal v As Variant) As String
+    ' JsonConverter reads a line break as CR+LF, but Excel cells use LF.
+    CellText = Replace(Replace(S(v), vbCr & vbCrLf, vbLf), vbCrLf, vbLf)
+End Function
 Private Function SameValue(ByVal a As Variant, ByVal b As Variant, ByVal key As String) As Boolean
     If Len(S(a)) = 0 And Len(S(b)) = 0 Then SameValue = True: Exit Function
     If NumericField(key) Then
         If IsNumeric(a) And IsNumeric(b) Then SameValue = (CDec(a) = CDec(b)): Exit Function
     End If
-    SameValue = (StrComp(S(a), S(b), vbBinaryCompare) = 0)
+    SameValue = (StrComp(CellText(a), CellText(b), vbBinaryCompare) = 0)
 End Function
 Private Function Changes(ByVal r As Long, ByVal command As String, Optional ByVal validate As Boolean = True) As Object
     Dim d As Object, current As Object, original As Object, key As Variant, before As Variant
@@ -169,7 +173,7 @@ Private Sub LoadPage(ByVal target As Long)
                 Case "_Original", "_Result", "_Message"
                 Case Else
                     If row.Exists(key) Then
-                        If Not IsNull(row(key)) Then WS.Cells(r, c).Value2 = S(row(key))
+                        If Not IsNull(row(key)) Then WS.Cells(r, c).Value2 = CellText(row(key))
                         all(key) = row(key)
                     End If
             End Select
