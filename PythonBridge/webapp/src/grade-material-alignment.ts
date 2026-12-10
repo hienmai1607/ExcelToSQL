@@ -56,7 +56,8 @@ export function useGradeMaterialAlignment(
       };
       const cardHeight = matchCards
         ? Math.max(
-            112,
+            // A floor only for near-empty cards; locked, compact cards shrink to their content.
+            64,
             ...Array.from(
               root!.querySelectorAll<HTMLElement>('[data-grade-path],[data-material-path],[data-pricing-path]')
             ).map(naturalHeight)

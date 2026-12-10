@@ -1626,6 +1626,31 @@ function SheetEditor({
       setPopup('edit');
     }
   }
+  /** The sheet's recipe is replaced: ask first. Its Recipe Code itself is kept (the server keeps a code only this sheet had). */
+  function confirmLeave(fresh: boolean) {
+    if (!row?.RecipeCode) return true;
+    const code = text(row.RecipeCode);
+    return window.confirm(
+      (fresh
+        ? 'Start a blank recipe? The ingredients and prices on this sheet are removed. '
+        : 'Use another Recipe Code? The recipe on this sheet is replaced. ') +
+        'Recipe Code ' +
+        code +
+        ' is kept in the Recipe Code list' +
+        (row.ReusedSheetID ? '.' : ' as a Draft, so it can be selected again.')
+    );
+  }
+  async function pickRecipe(source: number) {
+    if (confirmLeave(false)) await reuse(source);
+  }
+  async function startNewRecipe() {
+    if (!confirmLeave(true)) return;
+    cancelPreview();
+    await npd.save(`sheets/${id}/reuse`, {RowVersion: row?.RowVersion, NewRecipe: true});
+    setReusing(false);
+    await load();
+    setPopup('edit');
+  }
   async function newVersion() {
     const saved = await npd.save('sheets', {CreationKey: newId(), SourceSheetID: id});
     onOpen?.(saved.row.ID);
@@ -2249,7 +2274,8 @@ function SheetEditor({
           replaces
           pending={managerReview}
           onClose={() => setReusing(false)}
-          onPick={reuse}
+          onPick={pickRecipe}
+          onCreate={managerReview ? undefined : startNewRecipe}
         />
       )}
       {master && (

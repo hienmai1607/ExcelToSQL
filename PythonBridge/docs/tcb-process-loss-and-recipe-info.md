@@ -40,6 +40,11 @@ clients cannot supply calculated loss percentages. Ratios, formula or NW changes
 invalidate a previous result. Analysis rechecks custom formulas before showing
 draft costs. Loss must be below 100%, with nonnegative ratios of up to two decimals.
 
+**Older items with an item-wide Seasoning step.** A process linked to Seasoning cannot be
+added as an item-wide step; assign it to a grade. A step that the item (or the TCB version
+being activated) already saved is accepted, so Analysis, preview and save still work. No SQL
+migration is required; restart the API. Verify with `python tests/python/recipe_scope_contract.py`.
+
 ## Recipe Info
 
 Every grade level appears in natural path order with its local grade ratio,

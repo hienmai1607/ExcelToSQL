@@ -8,6 +8,8 @@ import {analysisRows, buildTCBAnalysis, type AnalysisCell, type FinalBoxTotals} 
 export type TCBCostColumn = {
   key: string;
   label: string;
+  /** Container or scenario, shown under the label. */
+  detail?: string;
   currency: string;
   cells: AnalysisCell[];
   cfrCustomer?: AnalysisCell;
@@ -22,13 +24,14 @@ function value(cell: AnalysisCell | undefined, currency: string, up = false) {
     if (up) return finalBoxDisplay(cell.value, currency);
     return costDisplay({amounts: {[currency]: cell.value}, complete: true, issues: []});
   }
+  // The reason is shown once in the column heading, and on hover.
   return (
-    <span className="analysis-incomplete">
-      <span>Incomplete</span>
-      <small>{cell?.issues.join(' ') || 'Missing final-box calculation.'}</small>
+    <span className="analysis-incomplete" title={cell?.issues.join(' ') || 'Missing final-box calculation.'}>
+      Incomplete
     </span>
   );
 }
+const columnIssues = (column: TCBCostColumn) => [...new Set(column.cells.flatMap(c => c.issues))];
 export function TCBCostTable({name, columns}: {name: string; columns: TCBCostColumn[]}) {
   function finalBoxRow(term: 'FOB' | 'CFR' | 'DDP') {
     const cells = [];
@@ -72,14 +75,21 @@ export function TCBCostTable({name, columns}: {name: string; columns: TCBCostCol
               <th scope="col" className={c.active ? 'tcb-active-version' : undefined} key={c.key}>
                 <div className="tcb-comparison-column">
                   <span>
-                    {c.label}
+                    <strong>{c.label}</strong>
                     {c.active && <span className="tcb-active-badge">Active</span>}
                   </span>
                   {c.onRemove && (
                     <IconButton icon="close" label={'Remove comparison column ' + c.label} onClick={c.onRemove} />
                   )}
                 </div>
-                <small>Per smallest product unit</small>
+                <small>{(c.detail ? c.detail + ' · ' : '') + 'Per smallest product unit'}</small>
+                {columnIssues(c).length > 0 && (
+                  <ul className="tcb-column-issues" aria-label={'Incomplete: ' + c.label}>
+                    {columnIssues(c).map(issue => (
+                      <li key={issue}>{issue}</li>
+                    ))}
+                  </ul>
+                )}
               </th>
             ))}
           </tr>
@@ -133,7 +143,8 @@ export function TCBAnalysis({drafts, tested}: {drafts: Draft[]; tested: Record<n
           scenario.columns.map(c => ({
             ...c,
             key: si + ':' + c.id,
-            label: c.label + ' · ' + scenario.label,
+            label: c.label,
+            detail: scenario.label,
             currency: scenario.currency
           }))
         )}

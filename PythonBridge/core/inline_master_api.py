@@ -26,6 +26,9 @@ def authorize(ctx,entity):
   raise HTTPException(403,"Edit access is required for this master.")
  if entity=="ports":return  # Port maintenance uses page permission, like ports_api.save.
  scope=SCOPES.get(entity,"Packaging")
+ if entity=="vendors":
+  from packaging_api import VENDOR_EDIT_SCOPES
+  if ctx.is_admin or ctx.scopes&set(VENDOR_EDIT_SCOPES):return
  if not ctx.is_admin and scope not in ctx.scopes:raise HTTPException(403,"The master maintenance role is required.")
 def record(cur,entity,key,locked=False):
  column="CategoryName" if entity=="categories" else "ID"

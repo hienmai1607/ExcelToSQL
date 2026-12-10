@@ -9,7 +9,7 @@ import {
 import {balanceFirstGradeRatio} from './grade-ratios';
 import {rawPriceOption, decimalDisplay} from './number-format';
 import React, {useEffect, useState} from 'react';
-import {IconButton} from './icons';
+import {Icon, IconButton} from './icons';
 import {type Row} from './api';
 import {InlineMasterCreate} from './inline-master-create';
 import {AddMasterButton, canCreateMaster} from './add-master-button';
@@ -117,9 +117,12 @@ export function ItemGradeEditor({
         <p className="tcb-field-error">{gradeError(d.grades)}</p>
       )}
       {d.gradeLocked && (
-        <p>
-          Grades are locked by a linked Packaging or Recipe Request. Close the relevant request link before changing
-          them.
+        <p className="tcb-lock-note" role="note">
+          <Icon name="lock" />
+          <span>
+            Grades are locked by a linked Packaging or Recipe Request. Prices can still be chosen. To change grades,
+            close that request link first.
+          </span>
         </p>
       )}
 
@@ -329,7 +332,8 @@ function GradePrice({
         </div>
       </div>
       <label>
-        Material / vendor / quantity tier
+        {/* The Pricing column heading and the placeholder say what this is. */}
+        <span className="sr-only">Material / vendor / quantity tier</span>
         <span className="master-lookup-control">
           <select
             aria-label={'Raw price item ' + id + ' grade ' + leaf.Path}

@@ -1,5 +1,5 @@
 """Level 1 grade eligibility for approved seasoning recipes and local process stages."""
-import copy,re
+import copy,json,re
 
 def root_path(path):
     return '/'.join(str(path).split('/')[:2])
@@ -17,12 +17,19 @@ def allows_seasoning(approved,path,requires=False):
         return paths is None or root_path(path) in paths
     return not requires
 
-def validate_seasoning_scope(inputs,config,approved,requires=False):
+def saved_loss_steps(item):
+    """Item-wide steps already stored on the item or on the TCB version being activated."""
+    saved=json.loads(item.get('TCBCostInfo') or '{}').get('Inputs') or {}
+    return [*(saved.get('LossProcesses') or []),*(item.get('StoredLossProcesses') or [])]
+
+def validate_seasoning_scope(inputs,config,approved,requires=False,saved_steps=()):
     ids=seasoning_ids(config)
     for stage in inputs.get('ProcessLosses') or []:
         if any(c.get('MasterID') in ids for c in stage.get('Codes') or []) and not allows_seasoning(approved,stage['Path'],requires):
             raise ValueError('Seasoning is allowed only on grades included in an approved Recipe Code; it cannot be assigned to All grades.')
-    # Legacy item-wide process assignments cannot express a seasoning grade scope.
+    # Item-wide steps cannot express a grade scope, so new ones are refused. Steps saved before
+    # the process was linked to Seasoning stay valid; rejecting them would lock the item.
+    ids=ids-{c.get('MasterID') for c in saved_steps}
     if any(c.get('MasterID') in ids for c in inputs.get('LossProcesses') or []):
         raise ValueError('Assign Seasoning to its confirmed grade in Process Loss, rather than an item-wide process.')
 

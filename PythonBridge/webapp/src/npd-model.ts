@@ -91,7 +91,7 @@ export type NPDLookups = {
   /** Recipes already numbered: the same Category and description share one Recipe Code. */
   recipes?: {CategoryID: number; Description: string}[];
   /** Active Raw Grade Master rows, named with their parents: Cashews / W320. */
-  nutGrades?: {ID: number; Name: string}[];
+  nutGrades?: {ID: number; ParentGradeID?: number | null; Name: string}[];
   processTypes?: Row[];
   lossDefaults?: Row[];
   defaultRecipes?: DefaultRecipe[];

@@ -210,7 +210,8 @@ def activate_version(body:ActivateVersion,item_id:ID,version_id:ID,ctx:AccessCon
         request=CommercialSave(RowVersion=body.ItemRowVersion,Inputs=saved.get("Inputs",{}),
              CostInputs=saved.get("Inputs",{}),Prices=saved.get("Inputs",{}).get("Prices",[]),
              Grades=None if same else {"items":snapshot.get("items",[])})
-        value,snapshot,grades,prices=commercial_value(request,item,ctx,cur)
+        source={**item,"StoredLossProcesses":saved.get("Inputs",{}).get("LossProcesses")}
+        value,snapshot,grades,prices=commercial_value(request,source,ctx,cur)
         cur.execute("UPDATE dbo.OpportunityTCBVersion SET IsActive=0,ContextJSON=?,UpdatedBy=?,UpdatedAt=SYSUTCDATETIME() WHERE ItemID=? AND IsActive=1",document(captured),ctx.username,item_id)
         publish(cur,item,value,snapshot,ctx)
         cur.execute("""UPDATE dbo.OpportunityTCBVersion SET IsActive=1,SavedJSON=?,GradeJSON=?,ContextJSON=NULL,

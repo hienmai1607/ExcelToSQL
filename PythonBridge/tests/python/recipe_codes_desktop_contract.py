@@ -182,7 +182,8 @@ class RecipeCodes(unittest.TestCase):
         self.assertNotIn(code["ID"], [r["ID"] for r in api.sheet_sources(code["RecipeCode"], None, self.admin)["rows"]])
         row = self.reuse(api.sheet_row(self.cur, self.sheet["ID"]), code["ID"])
         read = api.sheet_read(code["ID"], self.admin)
-        self.assertEqual(([s["ID"] for s in read["sheets"]], read["duplicate"]), ([row["ID"]], None))
+        # The sheet's own code had the same recipe; it is kept, so it is shown as a draft duplicate.
+        self.assertEqual(([s["ID"] for s in read["sheets"]], (read["duplicate"] or {}).get("Official")), ([row["ID"]], read["duplicate"] and False))
         self.assertEqual(api.sheet_read(row["ID"], self.admin)["linkedCode"]["ID"], code["ID"])
         (listed,) = api.code_list(1, 25, code["RecipeCode"], "", "", "", self.admin)["rows"]
         self.assertEqual((listed["ID"], listed["SheetCount"]), (code["ID"], 1))
@@ -231,6 +232,35 @@ class RecipeCodes(unittest.TestCase):
         self.assertEqual(api.sheet_row(self.cur, code["ID"])["ApprovalStatus"], "Draft")
         self.assertEqual(changed["RecipeCode"], code["RecipeCode"][:-2] + "02")
 
+    def test_recipe_code_nuts_are_nut_bases(self):
+        base_nut = self.grade()
+        under = self.grade(base_nut)
+        with self.assertRaisesRegex(ValueError, "nut base"):
+            recipe_codes.nut_snapshot(self.cur, [base_nut, under])
+        self.assertEqual(len(recipe_codes.nut_snapshot(self.cur, [base_nut])["items"]), 1)
+        # A grade already saved on the recipe is kept.
+        recipe_codes.nut_snapshot(self.cur, [base_nut, under], [under])
+
+    def test_reused_sheet_can_start_a_new_recipe_code(self):
+        self.setup_recipe()
+        nuts = list(recipe_codes.grades(self.item["GradeSnapshot"]).values())
+        source = self.official(self.save(self.recipe(*nuts))["row"])
+        row = self.reuse(api.sheet_row(self.cur, self.sheet["ID"]), source["ID"])
+        fresh = api.sheet_reuse(row["ID"], api.ReuseSheet(RowVersion=row["RowVersion"], NewRecipe=True), self.admin)["row"]
+        self.assertEqual((fresh["RecipeCode"], fresh["ReusedSheetID"], fresh["ApprovalStatus"]), (None, None, "Draft"))
+        self.assertEqual({l["Kind"] for l in base.obj(fresh["LinesJSON"], [])}, {"Raw"})
+        saved = self.save(fresh, 6, "Price Ready", RecipeCategoryID=source["RecipeCategoryID"], NPDDescription="QA new " + str(uuid4()))["row"]
+        self.assertNotEqual(saved["RecipeCode"][:-3], source["RecipeCode"][:-3])
+        self.assertEqual(api.sheet_row(self.cur, source["ID"])["RecipeCode"], source["RecipeCode"])
+        # Leaving its own Recipe Code keeps that code, with its recipe and without prices, as a Draft code without a request.
+        again = api.sheet_reuse(saved["ID"], api.ReuseSheet(RowVersion=saved["RowVersion"], NewRecipe=True), self.admin)["row"]
+        kept = api.sheet_row(self.cur, self.cur.execute("SELECT ID FROM dbo.NPDRecipeSheet WHERE RecipeCode=? AND ID<>?", saved["RecipeCode"], saved["ID"]).fetchval())
+        self.assertEqual((again["RecipeCode"], kept["RequestItemID"], kept["ApprovalStatus"], kept["RecipeSignature"]), (None, None, "Draft", saved["RecipeSignature"]))
+        self.assertTrue(all(l.get("PriceID") is None and l.get("DirectPricePerKg") is None for l in base.obj(kept["LinesJSON"], [])))
+        self.assertIn(kept["ID"], [r["ID"] for r in api.sheet_sources(saved["RecipeCode"], self.item["ID"], self.admin)["rows"]])
+        with self.assertRaises(HTTPException):
+            api.sheet_reuse(saved["ID"], api.ReuseSheet(RowVersion=saved["RowVersion"], ReuseSheetID=source["ID"], NewRecipe=True), self.admin)
+
     def test_request_item_reuses_locked_recipe_code(self):
         self.setup_recipe()
         nuts = list(recipe_codes.grades(self.item["GradeSnapshot"]).values())
@@ -238,6 +268,8 @@ class RecipeCodes(unittest.TestCase):
         elsewhere = self.official(self.save(self.recipe(self.grade()))["row"])
         offered = [r["ID"] for r in api.sheet_sources("QA manual", self.item["ID"], self.admin)["rows"]]
         self.assertIn(source["ID"], offered)
+        self.assertIn(source["ID"], [r["ID"] for r in api.sheet_sources("approved", self.item["ID"], self.admin)["rows"]])
+        self.assertNotIn(source["ID"], [r["ID"] for r in api.sheet_sources("Draft", self.item["ID"], self.admin)["rows"]])
         self.assertNotIn(elsewhere["ID"], offered)
         self.assertIn(elsewhere["ID"], [r["ID"] for r in api.sheet_sources(elsewhere["RecipeCode"], None, self.admin)["rows"]])
         old = api.sheet_row(self.cur, self.sheet["ID"])
@@ -246,7 +278,9 @@ class RecipeCodes(unittest.TestCase):
             reuse(old, elsewhere["ID"])
         row = reuse(old, source["ID"])
         self.assertEqual((row["RecipeCode"], row["ReusedSheetID"], row["NPDDescription"]), (source["RecipeCode"], source["ID"], source["NPDDescription"]))
-        self.assertIsNone(recipe_codes.find(self.cur, old["RecipeCategoryID"], old["NPDDescription"]))
+        # The code the sheet had is kept, without a request, under its own number.
+        self.assertIsNotNone(recipe_codes.find(self.cur, old["RecipeCategoryID"], old["NPDDescription"]))
+        self.assertEqual(self.cur.execute("SELECT COUNT(*) FROM dbo.NPDRecipeSheet WHERE RecipeCode=? AND RequestItemID IS NULL", old["RecipeCode"]).fetchval(), 1)
         # Prices belong to the request item: they can change, the recipe cannot.
         with self.assertRaisesRegex(HTTPException, "locked"):
             self.save(row, 6, "Price Ready")
@@ -272,7 +306,9 @@ class RecipeCodes(unittest.TestCase):
 
     def test_nut_matching(self):
         match = lambda source, target: recipe_codes.match_nuts(list(source), source, target, {45: 42, 46: 42, 42: None})
-        self.assertEqual(match({"0/42": 42}, {"0/1": 45, "0/2": 47}), {"0/42": "0/1"})
+        self.assertEqual(match({"0/42": 42}, {"0/1": 45}), {"0/42": "0/1"})
+        # The product has another nut that the recipe does not have.
+        self.assertIsNone(match({"0/42": 42}, {"0/1": 45, "0/2": 47}))
         self.assertEqual(match({"0/42": 42, "0/45": 45}, {"0/1": 45, "0/2": 46}), {"0/45": "0/1", "0/42": "0/2"})
         self.assertIsNone(match({"0/42": 42}, {"0/1": 45, "0/2": 46}))
         self.assertIsNone(match({"0/45": 45}, {"0/1": 42}))

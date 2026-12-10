@@ -52,7 +52,7 @@ function Search({label, value, onChange}: {label: string; value: string; onChang
       Search
       <input
         aria-label={label}
-        placeholder="Code or description"
+        placeholder="Code, description or status"
         maxLength={200}
         value={value}
         onChange={e => onChange(e.target.value)}
@@ -89,7 +89,9 @@ export function ReuseRecipePicker({
   onPick: (id: number) => Promise<void>;
   onCreate?: () => Promise<void>;
 }) {
-  const title = onCreate ? 'New Recipe Sheet' : 'Select Recipe Code';
+  // On an existing sheet (replaces), onCreate starts a blank recipe instead of a new sheet.
+  const newSheet = !!onCreate && !replaces,
+    title = newSheet ? 'New Recipe Sheet' : 'Select Recipe Code';
   const [search, setSearch] = useState(''),
     [busy, setBusy] = useState(false),
     [failed, setFailed] = useState('');
@@ -108,7 +110,7 @@ export function ReuseRecipePicker({
   return (
     <Modal label={title} className="dialog npd-dialog recipe-picker" onClose={() => !busy && onClose()}>
       <header>
-        <h2>{onCreate ? title + ' for ' + product : title}</h2>
+        <h2>{newSheet ? title + ' for ' + product : title}</h2>
         <IconButton icon="close" label={'Close ' + title} disabled={busy} onClick={onClose} />
       </header>
       <div className="npd-body">
@@ -117,7 +119,11 @@ export function ReuseRecipePicker({
           <section className="recipe-picker-new">
             <div>
               <h3>New Recipe Code</h3>
-              <p>Enter a new recipe for the nuts of this product.</p>
+              <p>
+                {replaces
+                  ? 'Start a blank recipe for the nuts of this product. Its ingredients and prices are removed. It gets a new number when you save it with a new NPD Description.'
+                  : 'Enter a new recipe for the nuts of this product.'}
+              </p>
             </div>
             <button className="primary" disabled={busy} onClick={() => void run(onCreate)}>
               Create new Recipe Code
@@ -126,7 +132,7 @@ export function ReuseRecipePicker({
         )}
         {onCreate && <h3>Existing Recipe Code</h3>}
         <p>
-          Recipe Codes that fit the nut types of {product}. You complete the prices. A code that is not approved yet is
+          Recipe Codes with the same nuts as {product}. You complete the prices. A code that is not approved yet is
           approved with this Recipe Sheet.{replaces && ' It replaces the recipe now on this item.'}
           {pending && ' The sheet goes back to Draft, so its PIC can complete the prices and submit it again.'}
         </p>
@@ -171,7 +177,7 @@ export function ReuseRecipePicker({
               ))}
             </tbody>
           </table>
-          {!loading && !rows.length && <p className="npd-empty">No Recipe Code fits these nut types.</p>}
+          {!loading && !rows.length && <p className="npd-empty">No Recipe Code has the same nuts.</p>}
         </div>
         <More shown={rows.length} total={total} />
       </div>
@@ -290,14 +296,15 @@ export function NewRecipeDialog({
     [creationKey] = useState(() => newId()),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  const grades = lookups.nutGrades ?? [];
+  // Only the nut base (Level 1); the recipe then fits every grade under it.
+  const grades = (lookups.nutGrades ?? []).filter(g => g.ParentGradeID == null);
   const missing = !category
     ? 'Choose a Category.'
     : !description.trim()
       ? 'Enter the NPD Description.'
       : nuts.length
         ? ''
-        : 'Add at least one nut type or grade.';
+        : 'Add at least one nut.';
   async function create() {
     setBusy(true);
     setError('');
@@ -360,16 +367,16 @@ export function NewRecipeDialog({
           <small>An existing description adds a new version of that recipe.</small>
         </label>
         <label>
-          Nuts type / grade *
+          Nuts *
           <select
-            aria-label="Add nut type or grade"
+            aria-label="Add nut"
             value=""
             onChange={e => {
               const id = Number(e.target.value);
               if (id) setNuts(list => [...list, id]);
             }}
           >
-            <option value="">Add nut type or grade</option>
+            <option value="">Add nut</option>
             {grades
               .filter(g => !nuts.includes(g.ID))
               .map(g => (

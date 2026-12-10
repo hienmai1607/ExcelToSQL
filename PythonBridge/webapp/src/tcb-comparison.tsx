@@ -32,7 +32,8 @@ export function TCBComparison({
         .map(c => ({
           ...c,
           key: key + ':' + si,
-          label: label + ' · ' + s.label,
+          label,
+          detail: s.label,
           currency: s.currency,
           cells: c.cells,
           active
@@ -78,9 +79,8 @@ export function TCBComparison({
                 v.Version +
                 ' · ' +
                 v.Name +
-                ' · ' +
-                (ownDraft.mix ? c.label + ' · ' : '') +
-                s.label,
+                (ownDraft.mix ? ' · ' + c.label : ''),
+              detail: s.label,
               currency: s.currency,
               cells: c.cells,
               active: v.IsActive
@@ -103,8 +103,11 @@ export function TCBComparison({
     setError('');
     try {
       const r = await call<{rows: Row[]}>('/api/opportunity/tcb-comparison/items?search=' + encodeURIComponent(search));
-      setChoices(r.rows ?? []);
-      setSelected('');
+      const found = r.rows ?? [];
+      setChoices(found);
+      // One other item found: choose it, so Add comparison is the next step.
+      const others = found.filter(x => String(x.ItemID) !== item);
+      setSelected(others.length === 1 ? String(others[0].ItemID) : '');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -139,7 +142,7 @@ export function TCBComparison({
         </header>
       )}
       {mode === 'versions' ? (
-        <label>
+        <label className="tcb-comparison-item">
           Opportunity item
           <select
             aria-label="Compare versions for item"
@@ -163,6 +166,9 @@ export function TCBComparison({
               maxLength={120}
               value={search}
               onChange={e => setSearch(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !loading) void find();
+              }}
             />
           </label>
           <button disabled={loading} onClick={find}>
@@ -191,9 +197,9 @@ export function TCBComparison({
       )}
       {error && <p role="alert">{error}</p>}
       {loading && <p role="status">Loading comparison…</p>}
-      <p>
-        Saved approaches, per smallest product unit, with final-carton totals on the per final box rows. Each column
-        retains its own container and currency. Comparing or removing a column does not change any item.
+      <p className="tcb-comparison-note">
+        {mode === 'versions' ? 'Saved TCB versions of this item' : 'Active TCB of each item'}, per smallest product
+        unit; per final box rows total the final carton. Comparing does not change any item.
       </p>
       {columns.length ? (
         <TCBCostTable

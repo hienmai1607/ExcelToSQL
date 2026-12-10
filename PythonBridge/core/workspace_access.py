@@ -15,8 +15,8 @@ DEFAULTS = {
  "Customer":{"customers":"edit","ports":"display"},
  "Product":{"products":"edit","categories":"display","loss-processes":"display","loss-defaults":"display"},
  "Opportunity":{"opportunities":"edit","requests":"display","packaging-configs":"display","recipe-requests":"display","recipe-sheets":"display","ports":"display","loss-processes":"display","loss-defaults":"display"},
- "NPD":{**{k:"edit" for k in ("ingredients","ingredient-prices","recipe-sheets","npd-categories","ingredient-groups")},"recipe-requests":"display","vendors":"display","uoms":"display"},
- "NPDManager":{**{k:"edit" for k in ("ingredients","ingredient-prices","recipe-sheets","recipe-requests","npd-categories","ingredient-groups")},"vendors":"display","uoms":"display"},
+ "NPD":{**{k:"edit" for k in ("ingredients","ingredient-prices","recipe-sheets","npd-categories","ingredient-groups")},"recipe-requests":"display","vendors":"edit","uoms":"display"},
+ "NPDManager":{**{k:"edit" for k in ("ingredients","ingredient-prices","recipe-sheets","recipe-requests","npd-categories","ingredient-groups")},"vendors":"edit","uoms":"display"},
  "Packaging":{**{k:"edit" for k in ("grade-densities","requests","materials","prices","packaging-types","packaging-dimensions","pallets","containers","vendors","conversions")},"packaging-configs":"display"},
  "PackagingManager":{**{k:"display" for k in ("packaging-configs","grade-densities","materials","prices","packaging-types","packaging-dimensions","pallets","containers","vendors","conversions")},"requests":"edit"},
  "RawMaterial":{k:"edit" for k in ("raw-materials","raw-prices","raw-grades","conversions")}}

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from auth import AccessContext,get_access_context
-from packaging_api import execute,require
+from packaging_api import execute,require,VENDOR_SCOPES
 from packaging_orders import decode_orders
 from master_models import Entity,COLUMNS,MasterSort
 from preferences_api import snapshot_xlsx
@@ -20,6 +20,8 @@ PRODUCT_AUTH="""IF NOT EXISTS(SELECT 1 FROM dbo.Users u JOIN dbo.UserAccess a ON
 def master_auth(entity):
  return ("DECLARE @Actor INT; EXEC dbo.usp_RawMaterial_Authorize ?,@Actor OUTPUT;"
          if entity in ("raw-materials","raw-prices","raw-grades") else
+         "DECLARE @Actor INT; EXEC dbo.usp_Packaging_Authorize ?,'VendorRead',@Actor OUTPUT;"
+         if entity=="vendors" else
          "DECLARE @Actor INT; EXEC dbo.usp_Packaging_Authorize ?,'MasterRead',@Actor OUTPUT;")
 
 def require_entity(ctx,entity):
@@ -27,6 +29,7 @@ def require_entity(ctx,entity):
  elif entity=="uoms":
   if not ctx.is_admin and (ctx.permissions is None or ctx.permissions.get("uoms") not in ("display","edit")): require(ctx,"Admin")
  elif entity=="products": require(ctx,"Product")
+ elif entity=="vendors": require(ctx,*VENDOR_SCOPES)
  else: require(ctx,"Packaging","PackagingManager")
 
 def order_by(entity,raw):

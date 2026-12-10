@@ -126,6 +126,9 @@ function App() {
   const canMasters = session.is_admin || session.scopes.some(x => ['Packaging', 'PackagingManager'].includes(x));
   const canRaw = session.is_admin || session.scopes.includes('RawMaterial');
   const canMaintain = session.is_admin || session.scopes.includes('Packaging');
+  // Vendors are shared with NPD, which maintains the vendors of ingredients.
+  const canVendors = canMasters || session.scopes.some(x => ['NPD', 'NPDManager'].includes(x)),
+    canEditVendors = session.is_admin || session.scopes.some(x => ['Packaging', 'NPD', 'NPDManager'].includes(x));
   const canAssign = !!session && canAssignPackaging(session);
   return (
     <ProfileProvider key={session?.username || 'anonymous'} enabled={!!session}>
@@ -247,11 +250,9 @@ function App() {
                 />
               ) : (tab === 'raw-materials' || tab === 'raw-prices' || tab === 'raw-grades') && canRaw ? (
                 <PackagingMaster key={tab} entity={tab} canWrite={canRaw && pageAccess(session, tab, true)} />
-              ) : (tab === 'materials' ||
-                  tab === 'prices' ||
-                  tab === 'vendors' ||
-                  tab === 'pallets' ||
-                  tab === 'packaging-types') &&
+              ) : tab === 'vendors' && canVendors ? (
+                <PackagingMaster key={tab} entity={tab} canWrite={canEditVendors && pageAccess(session, tab, true)} />
+              ) : (tab === 'materials' || tab === 'prices' || tab === 'pallets' || tab === 'packaging-types') &&
                 canMasters ? (
                 <PackagingMaster key={tab} entity={tab} canWrite={canMaintain && pageAccess(session, tab, true)} />
               ) : canRequests ? (

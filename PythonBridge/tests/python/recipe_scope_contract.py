@@ -1,5 +1,5 @@
 """Grade-scoped seasoning eligibility and preservation of saved loss formulas."""
-import sys,unittest,copy
+import sys,unittest,copy,json
 from pathlib import Path
 from decimal import Decimal as D
 from datetime import date
@@ -49,6 +49,16 @@ class Scope(unittest.TestCase):
   validate_seasoning_scope({'ProcessLosses':[{'Path':'0/1','Codes':[code(20,'Seasoning')]}]},CONFIG,APPROVED)
   with self.assertRaises(ValueError):validate_seasoning_scope({'ProcessLosses':[{'Path':'0/1','Codes':[code(20,'Seasoning')]}]},CONFIG,None,True)
   validate_seasoning_scope({'ProcessLosses':[{'Path':'0/1','Codes':[code(20,'Seasoning')]}]},CONFIG,None,False)
+ def test_saved_item_wide_seasoning_stays_valid_but_new_is_rejected(self):
+  from recipe_scope import saved_loss_steps
+  inputs={'LossProcesses':[code(20,'NPD Recipe')]}
+  with self.assertRaisesRegex(ValueError,'item-wide'):validate_seasoning_scope(inputs,CONFIG,None)
+  with self.assertRaisesRegex(ValueError,'item-wide'):validate_seasoning_scope(inputs,CONFIG,None,False,[code(1,'Sorting')])
+  stored=json.dumps({'Inputs':inputs})
+  for item in ({'TCBCostInfo':stored},{'TCBCostInfo':None,'StoredLossProcesses':inputs['LossProcesses']}):
+   validate_seasoning_scope(inputs,CONFIG,None,False,saved_loss_steps(item))
+   with self.assertRaisesRegex(ValueError,'only on grades'):validate_seasoning_scope({**inputs,'ProcessLosses':[{'Path':'0','Codes':[code(20,'Seasoning')]}]},CONFIG,None,False,saved_loss_steps(item))
+  self.assertEqual(saved_loss_steps({}),[])
  def test_legacy_stage_formulas_convert_without_changing_included_grade_math(self):
   legacy={'ProcessLosses':[
    {'Path':'0/1/1','Codes':[code(1,'Sorting')],'Ratios':['.5'],'Formula':'L1*2'},

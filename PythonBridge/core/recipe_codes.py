@@ -155,7 +155,8 @@ def grades(snapshot):
 def match_nuts(used, source, target, parents):
     """{recipe grade path: request grade path}, or None when the recipe does not fit the request's nuts.
 
-    A recipe nut fits the same grade, or a grade under it (Cashews fits W320), when exactly one is left to choose."""
+    A recipe nut fits the same grade, or a grade under it (Cashews fits W320), when exactly one is left to choose.
+    Every nut of the request must be matched too: the recipe has the same nut list, not part of it."""
 
     def under(grade, nut):
         while grade := parents.get(grade):
@@ -174,7 +175,7 @@ def match_nuts(used, source, target, parents):
             if found:
                 paths[path] = found[0]
                 del left[found[0]]
-    return paths if paths and len(paths) == len(used) else None
+    return paths if paths and len(paths) == len(used) and not left else None
 
 
 def composition(row, paths):
@@ -208,9 +209,12 @@ def nut_snapshot(cur, ids, kept=()):
     """Grade snapshot of a recipe without a request. The item ID is the raw grade ID, so its path is 0/<raw grade ID>."""
     known = {g["ID"]: g for g in nut_grades(cur)}
     if not ids or len(set(ids)) != len(ids):
-        raise ValueError("Choose at least one nut type or grade, each once.")
+        raise ValueError("Choose at least one nut, each once.")
     if any(i not in known or known[i]["Status"] != "Active" and i not in kept for i in ids):
         raise ValueError("Choose active nut types or grades from Raw Grade Master.")
+    # A recipe is made for a nut base (Level 1, e.g. Cashews); it then fits any grade under it, e.g. W320.
+    if any(known[i]["ParentGradeID"] is not None and i not in kept for i in ids):
+        raise ValueError("Choose the nut base (Level 1), e.g. Cashews, not a grade under it.")
     return {"items": [dict(ParentID="0", ID=i, RawGradeID=i, Grade=known[i]["Name"], RatioPct=share) for i, share in zip(ids, shares(len(ids)))]}
 
 

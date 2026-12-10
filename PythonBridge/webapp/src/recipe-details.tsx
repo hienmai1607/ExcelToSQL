@@ -32,7 +32,7 @@ type Props = {
   /** Display access to the Ingredients Master: shows its data for the recipe's ingredients. */
   showProfiles?: boolean;
   /** Nuts NPD may add; only for a recipe without a request, whose nuts are not fixed. */
-  nutGrades?: {ID: number; Name: string}[];
+  nutGrades?: {ID: number; ParentGradeID?: number | null; Name: string}[];
   onMaster: (nut: number, level: number, ingredient: number, row?: NPDRow, tab?: IngredientTab) => void;
   onChange: (value: RecipeDetails) => void;
   onSaveDefault?: (
@@ -257,7 +257,8 @@ export function RecipeDetailsView({
             >
               <option value="">Add nut…</option>
               {nutGrades
-                .filter(g => !value.Nuts.some(n => n.GradePath === '0/' + g.ID))
+                // Only the nut base (Level 1); the recipe then fits every grade under it.
+                .filter(g => g.ParentGradeID == null && !value.Nuts.some(n => n.GradePath === '0/' + g.ID))
                 .map(g => (
                   <option key={g.ID} value={g.ID}>
                     {g.Name}

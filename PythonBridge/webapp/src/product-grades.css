@@ -184,3 +184,7 @@
 .app dialog.dialog.grade-dialog{width:96vw;max-width:96vw;max-height:94dvh;box-sizing:border-box}
 .app .grade-dialog .grade-tree-scroll{max-height:calc(94dvh - 240px);min-height:240px}
 @media(max-width:700px){.app .grade-dialog .grade-tree-scroll{max-height:55dvh;min-height:180px}}
+
+/* TCB Review: a locked grade structure is a quiet note, not body text. */
+.tcb-lock-note{display:flex;align-items:flex-start;gap:8px;margin:0 0 12px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-alt);color:var(--text-muted);font-size:13px}
+.tcb-lock-note svg{flex:none;width:16px;height:16px;margin-top:1px}

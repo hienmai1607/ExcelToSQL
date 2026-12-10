@@ -105,7 +105,12 @@ export function navigationGroups(session: Session) {
         },
         {key: 'loss-processes', label: 'Process Types', icon: 'calculator', allowed: has('Opportunity', 'Product')},
         {key: 'ports', label: 'Ports of Entry', icon: 'customer', allowed: has('Opportunity', 'Customer')},
-        {key: 'vendors', label: 'Vendors', icon: 'customer', allowed: has('Packaging', 'PackagingManager')},
+        {
+          key: 'vendors',
+          label: 'Vendors',
+          icon: 'customer',
+          allowed: has('Packaging', 'PackagingManager', 'NPD', 'NPDManager')
+        },
         {
           key: 'conversions',
           label: 'Unit Conversions',

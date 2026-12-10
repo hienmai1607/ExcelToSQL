@@ -94,7 +94,7 @@ async function setup(page: Page, patch: Record<string, unknown> = {}, linked: Re
         nutGrades: [
           {ID: 43, Name: 'Almonds'},
           {ID: 42, Name: 'Cashews'},
-          {ID: 45, Name: 'Cashews / W320'}
+          {ID: 45, ParentGradeID: 42, Name: 'Cashews / W320'}
         ]
       };
     else if (path === '/api/npd/ingredients/2' || (path === '/api/npd/ingredients' && body))
@@ -186,7 +186,8 @@ test('New Recipe Code without a request chooses nuts and shows no pricing', asyn
   await form.getByLabel('Category', {exact: true}).selectOption('1');
   await form.getByLabel('NPD Description', {exact: true}).fill('Wasabi');
   await expect(form.getByRole('button', {name: 'Create Recipe Code', exact: true})).toBeDisabled();
-  await form.getByLabel('Add nut type or grade', {exact: true}).selectOption('42');
+  await expect(form.getByLabel('Add nut', {exact: true}).locator('option[value="45"]')).toHaveCount(0);
+  await form.getByLabel('Add nut', {exact: true}).selectOption('42');
   await form.getByRole('button', {name: 'Create Recipe Code', exact: true}).click();
   const sheet = page.getByRole('dialog', {name: '10008.01', exact: true});
   await expect(sheet.getByText('RRQ-', {exact: false})).toHaveCount(0);
@@ -203,14 +204,16 @@ test('New Recipe Code without a request chooses nuts and shows no pricing', asyn
   await expect(sheet.getByRole('tab')).toHaveCount(0);
   await expect(sheet.getByRole('columnheader', {name: 'Price (USD/KG)'})).toHaveCount(0);
   await sheet.getByLabel('Nut blend ratio 0/42', {exact: true}).fill('60');
-  await sheet.getByLabel('Add nut', {exact: true}).selectOption('45');
-  await expect(sheet.getByLabel('Nut blend ratio 0/45', {exact: true})).toHaveValue('40.00');
+  // Only nut bases (Level 1): Cashews / W320 is not offered.
+  await expect(sheet.getByLabel('Add nut', {exact: true}).locator('option[value="45"]')).toHaveCount(0);
+  await sheet.getByLabel('Add nut', {exact: true}).selectOption('43');
+  await expect(sheet.getByLabel('Nut blend ratio 0/43', {exact: true})).toHaveValue('40.00');
   await page.screenshot({path: info.outputPath('manual-recipe.png')});
   await sheet.getByRole('button', {name: 'Save recipe', exact: true}).click();
   await expect.poll(() => calls.some(c => c.path === '/api/npd/sheets/30')).toBe(true);
   const saved = calls.find(c => c.path === '/api/npd/sheets/30')!.body;
   expect(saved.Status).toBe('Draft');
-  expect(saved.RecipeDetails.Nuts.map((n: any) => n.GradePath)).toEqual(['0/42', '0/45']);
+  expect(saved.RecipeDetails.Nuts.map((n: any) => n.GradePath)).toEqual(['0/42', '0/43']);
 });
 
 test('Recipe Code shows only the recipe; its Recipe Sheet has the request and prices', async ({page}, info) => {
@@ -267,12 +270,19 @@ test('Copy from fills one nut with ingredients, ratios and losses and keeps the 
 });
 
 test('A reused Recipe Code locks the recipe but not its prices', async ({page}, info) => {
-  const calls = await setup(page);
+  const calls = await setup(page, {RecipeCode: '10008.01'});
   await page.getByRole('button', {name: 'RCP-21', exact: true}).click();
   const sheet = page.getByRole('dialog', {name: 'RCP-21', exact: true});
   await sheet.getByRole('button', {name: 'Select Recipe Code', exact: true}).click();
+  // The recipe is replaced, so the user confirms; the sheet's own Recipe Code is kept.
+  let question = '';
+  page.once('dialog', d => {
+    question = d.message();
+    void d.accept();
+  });
   await page.getByRole('button', {name: 'Select 10007.02', exact: true}).click();
   await expect(sheet.getByText('Uses approved Recipe Code 10007.02', {exact: false})).toBeVisible();
+  expect(question).toContain('Recipe Code 10008.01 is kept in the Recipe Code list as a Draft');
   expect(calls.find(c => c.path.endsWith('/reuse'))!.body).toEqual({RowVersion: rv, ReuseSheetID: 90});
   await expect(sheet.getByRole('textbox', {name: 'NPD Description', exact: true})).toHaveCount(0);
   await expect(sheet.getByLabel('Ingredient line 2', {exact: true})).toHaveText('Salt');
@@ -282,6 +292,29 @@ test('A reused Recipe Code locks the recipe but not its prices', async ({page}, 
   await sheet.getByRole('button', {name: 'Edit as new version', exact: true}).click();
   const recipe = page.getByRole('dialog', {name: 'Recipe Code 10007.02', exact: true});
   await expect(recipe.getByLabel('NPD Description', {exact: true})).toBeEnabled();
+});
+
+test('A sheet that reuses a Recipe Code can start a new Recipe Code', async ({page}) => {
+  const calls = await setup(page, {ReusedSheetID: 90, RecipeCode: '10007.02'});
+  await page.getByRole('button', {name: 'RCP-21', exact: true}).click();
+  const sheet = page.getByRole('dialog', {name: 'RCP-21', exact: true});
+  await sheet.getByRole('button', {name: 'Select Recipe Code', exact: true}).click();
+  const picker = page.getByRole('dialog', {name: 'Select Recipe Code', exact: true});
+  await expect(picker.getByText('It gets a new number', {exact: false})).toBeVisible();
+  // Cancelling the confirmation changes nothing.
+  page.once('dialog', d => void d.dismiss());
+  await picker.getByRole('button', {name: 'Create new Recipe Code', exact: true}).click();
+  await expect(picker).toBeVisible();
+  expect(calls.some(c => c.path.endsWith('/reuse'))).toBe(false);
+  let question = '';
+  page.once('dialog', d => {
+    question = d.message();
+    void d.accept();
+  });
+  await picker.getByRole('button', {name: 'Create new Recipe Code', exact: true}).click();
+  await expect.poll(() => calls.find(c => c.path.endsWith('/reuse'))?.body).toEqual({RowVersion: rv, NewRecipe: true});
+  expect(question).toContain('Recipe Code 10007.02 is kept in the Recipe Code list.');
+  await expect(picker).toHaveCount(0);
 });
 
 test('A selected Recipe Code that is not approved is edited from its Recipe Sheet', async ({page}) => {

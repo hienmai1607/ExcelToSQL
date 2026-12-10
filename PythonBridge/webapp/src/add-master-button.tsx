@@ -43,8 +43,9 @@ export function canCreateMaster(session: Session | null, entity: InlineMasterEnt
           ? 'RawMaterial'
           : 'Packaging';
   // Units are maintained through their standalone Admin-managed screen only.
+  // Vendors are shared with NPD.
   return (
-    session.scopes.includes(scope) &&
+    (entity === 'vendors' ? ['Packaging', 'NPD', 'NPDManager'] : [scope]).some(s => session.scopes.includes(s)) &&
     pageAccess(session, entity, true) &&
     (entity !== 'categories' || session.permissions?.categories === 'edit')
   );

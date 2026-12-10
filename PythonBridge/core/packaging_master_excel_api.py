@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from auth import AccessContext, get_access_context
 from master_models import MasterLayout, COLUMNS, MASTER_REQUIRED_COLUMNS, check_layout
 from packaging_master_api import read as master_read, require_entity, master_auth
-from packaging_api import execute, require, MaterialBatch, PriceBatch, material_save, price_save, VendorBatch, vendor_save, UoMBatch, uom_save
+from packaging_api import VENDOR_EDIT_SCOPES, execute, require, MaterialBatch, PriceBatch, material_save, price_save, VendorBatch, vendor_save, UoMBatch, uom_save
 from packaging_api import PackagingPriceBatch
 from supplier_geometry import SUPPLIER_FIELDS
 from product_excel_api import sheet, header_styles
@@ -327,6 +327,7 @@ def save(entity:Entity,body:Batch,ctx:AccessContext=Depends(get_access_context))
   import npd_master_excel
   return npd_master_excel.save(entity,body,ctx)
  if entity=="uoms":require_page_edit(ctx,"uoms")
+ elif entity=="vendors":require(ctx,*VENDOR_EDIT_SCOPES)
  else:require(ctx,"RawMaterial" if entity in ("raw-materials","raw-prices") else "Packaging")
  source=sources(entity,[r.id for r in body.rows if r.id],ctx)
  results=[]

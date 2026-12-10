@@ -123,3 +123,17 @@
 .tcb-validation-summary,.tcb-error-banner{padding:12px;border:1px solid var(--error,var(--danger-solid));border-radius:6px;background:var(--surface)}
 .tcb-validation-summary button{text-align:left;white-space:normal}
 .opportunity-loss-dialog [aria-invalid=true]{border-color:var(--error,var(--danger-solid))}
+
+/* Analysis and comparisons: values sit next to their labels, row labels read as text, the label column stays visible when scrolling, and a column's missing inputs are listed once in its heading. */
+.tcb-analysis-table{width:auto;min-width:min(100%,640px)}
+.tcb-analysis-table tbody th{text-transform:none;letter-spacing:normal;font-size:14px;font-weight:500;color:var(--text)}
+.tcb-analysis-table .analysis-total th{font-weight:700}
+.tcb-analysis-table th:first-child{position:sticky;left:0;z-index:1;width:280px;min-width:240px;background:var(--surface-alt)}
+.tcb-analysis-table thead th:first-child{z-index:3}
+.tcb-analysis-table thead th:not(:first-child){text-transform:none;letter-spacing:normal;font-size:13px;color:var(--text);min-width:220px;max-width:340px;white-space:normal}
+.tcb-analysis-table thead small{text-transform:none;letter-spacing:normal}
+.tcb-analysis-table tbody td{min-width:170px}
+.tcb-column-issues{margin:8px 0 0;padding:6px 8px 6px 22px;border-radius:6px;background:var(--warning-soft);color:var(--warning);font-size:12px;font-weight:500;line-height:1.35}
+.analysis-incomplete{color:var(--warning);cursor:help}
+.tcb-comparison-item{display:flex;flex-direction:column;gap:4px;max-width:640px}
+.tcb-comparison-note{margin:8px 0 12px;color:var(--muted)}

@@ -161,6 +161,10 @@ class Transition(Input):
     TargetStage: Literal['Working', 'Pending Review', 'Approved', 'Returned', 'Canceled']
     Comment: str | None = Field(None, max_length=1000)
 
+# Vendors are shared with NPD, which maintains the vendors of ingredients (migration 172).
+VENDOR_SCOPES = ("Packaging", "PackagingManager", "NPD", "NPDManager")
+VENDOR_EDIT_SCOPES = ("Packaging", "NPD", "NPDManager")
+
 def require(ctx, *scopes):
     if ctx.is_admin:
         return
@@ -231,7 +235,7 @@ def tvp_sql(type_name, fields):
     return f'DECLARE @Rows dbo.{type_name}; INSERT @Rows SELECT {values} FROM OPENJSON(?) WITH ({columns}); '
 
 def batch(payload, ctx, type_name, proc, fields, scope="Packaging", document_extra=None, json_input=False):
-    require(ctx, scope)
+    require(ctx, *((scope,) if isinstance(scope, str) else scope))
     documents = []
     seen = set()
     for r in payload.rows:
@@ -454,14 +458,15 @@ def vendor_save(payload:VendorBatch,ctx:AccessContext=Depends(get_access_context
     fields=[("RowNum","INT"),("Command","CHAR(1)"),("ID","INT"),("VendorName","NVARCHAR(200)"),("Address","NVARCHAR(500)"),("Status","VARCHAR(10)"),("RowVersionB64","VARCHAR(18)")]
     missing=[r.ID for r in payload.rows if r.Command!='C' and r.ID and 'CurrencyID' not in r.model_fields_set]
     if missing:
-        current=execute("DECLARE @Actor INT; EXEC dbo.usp_Packaging_Authorize ?,'Maintain',@Actor OUTPUT; SELECT ID,CurrencyID FROM dbo.Vendor WHERE ID IN(SELECT value FROM OPENJSON(?))",[ctx.username,json.dumps(missing)])[0]
+        require(ctx,*VENDOR_EDIT_SCOPES)
+        current=execute("DECLARE @Actor INT; EXEC dbo.usp_Packaging_Authorize ?,'VendorMaintain',@Actor OUTPUT; SELECT ID,CurrencyID FROM dbo.Vendor WHERE ID IN(SELECT value FROM OPENJSON(?))",[ctx.username,json.dumps(missing)])[0]
         currencies={r['ID']:r['CurrencyID'] for r in current}
         for row in payload.rows:
             if row.ID in currencies and 'CurrencyID' not in row.model_fields_set: row.CurrencyID=currencies[row.ID]
-    save=lambda:batch(payload,ctx,"VendorBatchTypeV2","usp_Vendor_BatchV2",fields+[('CurrencyID','INT')])
+    save=lambda:batch(payload,ctx,"VendorBatchTypeV2","usp_Vendor_BatchV2",fields+[('CurrencyID','INT')],scope=VENDOR_EDIT_SCOPES)
     coded={r.RowNum:r.NPDCode for r in payload.rows if r.Command!='D' and 'NPDCode' in r.model_fields_set}
     if not coded:return save()
-    require(ctx,'Packaging')
+    require(ctx,*VENDOR_EDIT_SCOPES)
     from db import reuse_transaction
     from ingredient_profile import vendor_code
     with get_raw_cursor() as cur:

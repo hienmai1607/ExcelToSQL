@@ -152,8 +152,8 @@ def resolve_loss_assignments(item, inputs, ctx):
             active={'0',*process_paths(grade_leaves(item))}
             inputs.ProcessLosses=[stage for stage in inputs.ProcessLosses if stage.Path in active]
         with get_raw_cursor() as cur:config=catalog(cur)
-        from recipe_scope import validate_seasoning_scope
-        validate_seasoning_scope(inputs.model_dump(mode='json'),config,approved,json.loads(item.get('ProductGradeSnapshot') or '{}').get('RequiresRecipeConfirmation',False))
+        from recipe_scope import validate_seasoning_scope,saved_loss_steps
+        validate_seasoning_scope(inputs.model_dump(mode='json'),config,approved,json.loads(item.get('ProductGradeSnapshot') or '{}').get('RequiresRecipeConfirmation',False),saved_loss_steps(item))
         paths=['0/'+str(g['ID']) for g in json.loads(item.get('ProductGradeSnapshot') or '{}').get('items',[]) if g['ParentID']=='0']
         inputs=Inputs(**seasoning_inputs(inputs.model_dump(mode='json'),approved,config,paths))
     if inputs.ProcessLosses:
@@ -380,9 +380,9 @@ def commercial_value(body,item,ctx,cursor):
     from npd_recipes import seasoning_inputs
     from recipe_components import catalog,validate_assignments
     config=catalog(cursor)
-    from recipe_scope import validate_seasoning_scope
+    from recipe_scope import validate_seasoning_scope,saved_loss_steps
     supplied=body.CostInputs if body.CostInputs is not None else body.Inputs
-    if supplied is not None:validate_seasoning_scope(supplied.model_dump(mode='json'),config,value.get('NPDRecipe'),snapshot.get('RequiresRecipeConfirmation',False))
+    if supplied is not None:validate_seasoning_scope(supplied.model_dump(mode='json'),config,value.get('NPDRecipe'),snapshot.get('RequiresRecipeConfirmation',False),saved_loss_steps(item))
     if not item['IsMixParent']:new=seasoning_inputs(new,value.get('NPDRecipe'),config,['0/'+str(g['ID']) for g in snapshot.get('items',[]) if g['ParentID']=='0'])
     inputs=resolve_loss_assignments({**item,'ProductGradeSnapshot':json.dumps(snapshot)},Inputs(**new),ctx)
     if inputs.Components is not None or any(r.Components is not None for r in inputs.MaterialCosts):

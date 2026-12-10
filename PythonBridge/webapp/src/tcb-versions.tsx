@@ -112,7 +112,7 @@ export function TCBVersionControls({
           {!d.tcbVersion && <option value="">Current settings</option>}
           {versions.map(v => (
             <option key={v.ID} value={v.ID}>
-              {'V' + v.Version + ' · ' + v.Name + (v.IsActive ? ' · Active' : '')}
+              {'V' + v.Version + ' · ' + v.Name + (v.IsActive && v.ID !== d.tcbVersion?.ID ? ' · Active' : '')}
             </option>
           ))}
         </select>
