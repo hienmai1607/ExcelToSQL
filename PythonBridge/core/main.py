@@ -93,6 +93,9 @@ app.include_router(npd_router)
 app.include_router(npd_masters_router)
 from sales_response_review import router as sales_response_review_router
 app.include_router(sales_response_review_router)
+from sample_tracking_api import router as sample_tracking_router, request_router as sample_ready_router
+app.include_router(sample_tracking_router)
+app.include_router(sample_ready_router)
 from packaging_config_api import router as packaging_config_router
 app.include_router(packaging_config_router)
 app.include_router(recipe_component_router)

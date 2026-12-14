@@ -269,7 +269,9 @@ test('toggle appears only on Mix parent; copied packaging is read-only while den
   await expect(item(3).getByLabel('Nut Density (g/ml)', {exact: true})).toHaveValue('.8');
   await item(3).getByLabel('Nut Density (g/ml)', {exact: true}).fill('.9');
   await expect(item(2).getByLabel('Nut Density (g/ml)', {exact: true})).toHaveValue('.6');
-  await expect(item(3).getByText('Net weight: 450 g', {exact: false})).toBeVisible();
+  await expect(
+    item(3).locator('.response-product-fact').filter({hasText: 'Net weight (g)'}).getByText('450', {exact: true})
+  ).toBeVisible();
   await item(2).getByLabel('Primary Type', {exact: true}).selectOption('Jar');
   await expect(item(3).getByLabel('Primary Type', {exact: true})).toHaveValue('Jar');
   await item(1).getByRole('switch', {name: 'Same config', exact: true}).uncheck();

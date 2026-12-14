@@ -66,9 +66,9 @@ class LevelWorkflow(unittest.TestCase):
   read=api.sheet_read(self.sheet['ID'],self.admin)
   self.assertEqual(read['calculation']['RecipeDetails'],saved['calculation']['RecipeDetails'])
   self.assertEqual(len([r for r in read['lines'] if r['Kind']=='Seasoning']),1)
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=read['row']['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=desktop.submit(self.sheet['ID'],read['row']['RowVersion'],self.admin)['row']
   returned=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Return',Comment='Check levels'),self.admin)['row']
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=returned['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=desktop.submit(self.sheet['ID'],returned['RowVersion'],self.admin)['row']
   approved=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)['row']
   self.accept_sheet(self.sheet['ID'])
   self.assertEqual(approved['ApprovalStatus'],'Approved')

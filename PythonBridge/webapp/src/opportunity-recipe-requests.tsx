@@ -13,9 +13,11 @@ import {useSession} from './session';
 import {pageAccess} from './workspace-access';
 import {npd} from './npd-model';
 import {Badge, Notification} from './ui';
+import {SampleMark} from './sample-flag';
 const recipeColumns = [
   'Item',
   'Product',
+  'Sample',
   'Recipe confirmation',
   'Estimate Delivery Date',
   'Special comments',
@@ -25,7 +27,7 @@ const recipeColumns = [
 ];
 const recipeColumnKey = (label: string) => '_Recipe' + label.replaceAll(' ', '');
 const recipeWidths = Object.fromEntries(
-  recipeColumns.map((label, index) => [recipeColumnKey(label), [112, 440, 160, 160, 300, 180, 180, 260][index]])
+  recipeColumns.map((label, index) => [recipeColumnKey(label), [112, 440, 90, 160, 160, 300, 180, 180, 260][index]])
 );
 type RequestPayload = {
   CreationKey: string;
@@ -128,7 +130,7 @@ export function OpportunityRecipeRequests({
               {recipeColumns.map(label => (
                 <th key={label} aria-label={label}>
                   {label === 'Item' ? <span className="sr-only">Item / select</span> : label}
-                  <ColumnResizer column={recipeColumnKey(label)} label={label} />
+                  {label !== 'Sample' && <ColumnResizer column={recipeColumnKey(label)} label={label} />}
                 </th>
               ))}
             </tr>
@@ -153,6 +155,9 @@ export function OpportunityRecipeRequests({
                   </td>
                   <td>
                     {text(row.ProductCode)} · {text(row.ProductName)}
+                  </td>
+                  <td>
+                    <SampleMark kind="Recipe" show={enabled(row) && row.RecipeSampleRequired} />
                   </td>
                   <td>
                     <Badge value={enabled(row) ? 'Required' : 'Not require'} />
@@ -226,7 +231,15 @@ export function OpportunityRecipeRequests({
           </button>
         </form>
       )}
-      {linked && <LinkedRecipeRecord key={linked.kind + ':' + linked.id} {...linked} onClose={() => setLinked(null)} />}
+      {linked && (
+        <LinkedRecipeRecord
+          key={linked.kind + ':' + linked.id}
+          {...linked}
+          onClose={() => setLinked(null)}
+          reviews={reviews}
+          onReviewed={onReviewed || onSaved}
+        />
+      )}
     </section>
   );
 }

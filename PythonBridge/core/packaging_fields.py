@@ -61,9 +61,12 @@ WEB_ITEM_FIELDS = ["PrimaryTypeID", "SecondaryTypeID", "SecondaryTransparency", 
                   "PackagingLayerCount", "TertiaryTypeID", "TertiaryTransparency", "NumberOfSecondary"]
 WEB_ITEM_FIELDS += ["MaxPalletHeightMM","ProductGradeSnapshot","SecondaryRecyclableRequirement","SecondaryRecycledContent","SecondaryMetalizedAluminum","SecondarySpecialComments","TertiaryRecyclableRequirement","TertiaryRecycledContent","TertiaryMetalizedAluminum","TertiarySpecialComments"]
 PARENT_LOGISTICS_FIELDS.add("MaxPalletHeightMM")
-WEB_ITEM_FIELDS.extend(["ShipmentCostInfo","QuaternaryTypeID","QuaternaryTransparency","NumberOfTertiary","QuaternaryRecyclableRequirement","QuaternaryRecycledContent","QuaternaryMetalizedAluminum","QuaternarySpecialComments","PalletSpecialComments"])
+WEB_ITEM_FIELDS.extend(["ShipmentCostInfo","QuaternaryTypeID","QuaternaryTransparency","NumberOfTertiary","QuaternaryRecyclableRequirement","QuaternaryRecycledContent","QuaternaryMetalizedAluminum","QuaternarySpecialComments","PalletSpecialComments","RecipeSampleRequired","PackagingSampleRequired"])
 PARENT_LOGISTICS_FIELDS.add('PalletSpecialComments')
 class ItemFields(BaseModel):
+    # Sales asks for a sample of this item's recipe or packaging (docs/sample-tracking.md).
+    RecipeSampleRequired: bool = Field(False, strict=True)
+    PackagingSampleRequired: bool = Field(False, strict=True)
     PalletSpecialComments: str | None = Field(None,max_length=1000)
     NetWeightGrams: Decimal | None = Field(None, gt=0, max_digits=10, decimal_places=2, allow_inf_nan=False)
     RefreshProductWeight: bool = Field(False, strict=True)

@@ -2,7 +2,7 @@ import {tareBasisLabel} from './tare-basis';
 import {AddMasterButton, canCreateMaster} from './add-master-button';
 import {InlineMasterCreate} from './inline-master-create';
 import {useSession} from './session';
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {call, type Row} from './api';
 import {Modal, ErrorNote} from './ui';
 import {IconButton} from './icons';
@@ -72,7 +72,10 @@ function EditablePalletCalculator({
   const session = useSession(),
     [newPallet, setNewPallet] = useState(false),
     [newPriceMaterial, setNewPriceMaterial] = useState<string | null>(null),
-    [catalogRevision, setCatalogRevision] = useState(0);
+    [catalogRevision, setCatalogRevision] = useState(0),
+    [loading, setLoading] = useState(true);
+  // A price just created here is selected once the list is read again.
+  const createdPrice = useRef<number | null>(null);
   async function refreshCatalog(record?: Row) {
     setResult(null);
     setSelected([]);
@@ -82,9 +85,18 @@ function EditablePalletCalculator({
   const copied = initial && initial.ID > 0 ? [] : (referenceMaterials ?? []);
   const [unpriced, setUnpriced] = useState<Row[]>(copied.filter(m => !m.ID));
   useEffect(() => {
+    let active = true;
+    setLoading(true);
     call<{rows: Row[]}>('/api/pallet-pricing/items/' + itemID)
       .then(x => {
+        if (!active) return;
         setRows(x.rows);
+        const created = x.rows.find(p => p.ID && Number(p.ID) === createdPrice.current);
+        createdPrice.current = null;
+        if (created && (!created.IsPallet || offered(created))) {
+          setSelected([componentOf(created)]);
+          return;
+        }
         if (!initial && copied.length)
           setSelected(
             copied.flatMap(m => {
@@ -103,7 +115,11 @@ function EditablePalletCalculator({
             })
           );
       })
-      .catch(e => setError(e.message));
+      .catch(e => active && setError(e.message))
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
   }, [itemID, catalogRevision]);
   const missing = unpriced.filter(
     m => !selected.some(c => Number(rows.find(p => Number(p.ID) === c.PriceID)?.MaterialID) === Number(m.MaterialID))
@@ -113,9 +129,17 @@ function EditablePalletCalculator({
     const [l, w] = size.replace(/mm$/i, '').split('x').map(Number);
     return !!d && Number(d.length) === l && Number(d.width) === w;
   };
+  const offered = (p: Row) => matching(p) && (!materialID || Number(p.MaterialID) === materialID);
+  const componentOf = (p: Row): Component => ({
+    PriceID: Number(p.ID),
+    RowVersion: String(p.RowVersion),
+    MaterialRowVersion: String(p.MaterialRowVersion),
+    Quantity: '1',
+    AreaM2: null
+  });
   const choices = rows.filter(
     p =>
-      (!p.IsPallet || (matching(p) && (!materialID || Number(p.MaterialID) === materialID))) &&
+      (!p.IsPallet || offered(p)) &&
       String(p.MaterialCode + ' ' + p.MaterialName + ' ' + p.VendorName)
         .toLowerCase()
         .includes(query.toLowerCase())
@@ -130,13 +154,7 @@ function EditablePalletCalculator({
     else
       update([
         ...selected.filter(c => !p.IsPallet || !rows.find(r => Number(r.ID) === c.PriceID)?.IsPallet),
-        {
-          PriceID: Number(p.ID),
-          RowVersion: String(p.RowVersion),
-          MaterialRowVersion: String(p.MaterialRowVersion),
-          Quantity: '1',
-          AreaM2: null
-        }
+        componentOf(p)
       ]);
   }
   async function calculate(save = false) {
@@ -167,13 +185,14 @@ function EditablePalletCalculator({
       onClose={() => !busy && onClose()}
     >
       <div className="pricing-calculator-layout">
-        {newPriceMaterial && (
+        {newPriceMaterial !== null && (
           <InlineMasterCreate
             entity="prices"
-            initialValues={{MaterialID: newPriceMaterial}}
+            initialValues={newPriceMaterial ? {MaterialID: newPriceMaterial} : {}}
             onClose={() => setNewPriceMaterial(null)}
-            onSaved={() => {
+            onSaved={records => {
               setNewPriceMaterial(null);
+              createdPrice.current = Number(records[0]?.ID) || null;
               void refreshCatalog().catch(e => setError(e.message));
             }}
           />
@@ -210,6 +229,16 @@ function EditablePalletCalculator({
                   disabled={busy}
                   onClick={() => setNewPallet(true)}
                 />
+              )}
+              {canCreateMaster(session, 'prices') && (
+                <button
+                  type="button"
+                  className="new-pallet-price"
+                  disabled={busy}
+                  onClick={() => setNewPriceMaterial(materialID ? String(materialID) : '')}
+                >
+                  New pallet price
+                </button>
               )}
             </span>
           </label>
@@ -308,9 +337,15 @@ function EditablePalletCalculator({
               </tbody>
             </table>
           </div>
-          {!choices.length && (
-            <p>No eligible matching pricing. Maintain active EA pricing and current pallet Length, Width and Height.</p>
-          )}
+          {!choices.length &&
+            (loading ? (
+              <p role="status">Loading pallet prices…</p>
+            ) : (
+              <p>
+                No price for this pallet. Add an active EA price with New pallet price, and check that the pallet
+                material has its Length, Width and Height.
+              </p>
+            ))}
           <div className="pricing-components">
             {selected.map((c, i) => {
               const p = rows.find(p => Number(p.ID) === c.PriceID),

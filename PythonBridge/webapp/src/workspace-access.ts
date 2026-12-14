@@ -4,6 +4,7 @@ export const workspacePages: Record<string, string> = {
   'ingredient-prices': 'Ingredient Pricing',
   'recipe-requests': 'Recipe Requests',
   'recipe-sheets': 'Recipe Sheets',
+  'sample-tracking': 'Sample Tracking',
   'npd-categories': 'NPD Category',
   'ingredient-groups': 'Ingredient Group',
   'grade-densities': 'Grade Density Master',

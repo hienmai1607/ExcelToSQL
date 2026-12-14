@@ -144,7 +144,7 @@ def item_read(username,request_id,page,size,stage,opportunity_number,sort,reques
           END MixResponseChildren,CAST(CASE WHEN oi.ParentItemID IS NULL AND EXISTS(SELECT 1 FROM dbo.OpportunityMixSnapshot ms WHERE ms.ParentItemID=oi.ID) THEN 1 ELSE 0 END AS BIT) IsMixParent,
           i.PrimaryTypeID,i.PrimaryTypeName,i.SecondaryTypeID,i.SecondaryTypeName,i.SecondaryTransparency,i.NumberOfPrimary,
           i.RequestedLayerCount,dbo.fn_RequestPackagingLayerStart(i.ID) PackagingLayerStart,dbo.fn_RequestRequestedPackagingLayerStart(i.ID) RequestedPackagingLayerStart,i.QuaternaryTypeID,i.QuaternaryTypeName,i.QuaternaryTransparency,i.NumberOfTertiary,i.TertiaryTypeID,i.TertiaryTypeName,i.TertiaryTransparency,i.NumberOfSecondary,
-          i.PalletSpecialComments,i.MaxPalletHeightMM,i.ProductGradeSnapshot,i.SecondaryRecyclableRequirement,i.SecondaryRecycledContent,i.SecondaryMetalizedAluminum,i.SecondarySpecialComments,i.TertiaryRecyclableRequirement,i.TertiaryRecycledContent,i.TertiaryMetalizedAluminum,i.TertiarySpecialComments,i.QuaternaryRecyclableRequirement,i.QuaternaryRecycledContent,i.QuaternaryMetalizedAluminum,i.QuaternarySpecialComments,
+          oi.PackagingSampleRequired,i.PalletSpecialComments,i.MaxPalletHeightMM,i.ProductGradeSnapshot,i.SecondaryRecyclableRequirement,i.SecondaryRecycledContent,i.SecondaryMetalizedAluminum,i.SecondarySpecialComments,i.TertiaryRecyclableRequirement,i.TertiaryRecycledContent,i.TertiaryMetalizedAluminum,i.TertiarySpecialComments,i.QuaternaryRecyclableRequirement,i.QuaternaryRecycledContent,i.QuaternaryMetalizedAluminum,i.QuaternarySpecialComments,
           CASE WHEN @CanReadDraft=1 OR i.Stage IN('Approved','Awaiting Sales') THEN i.ReferenceSetupJSON END ReferenceSetupJSON,
           CASE WHEN @CanReadDraft=1 OR i.Stage IN('Approved','Awaiting Sales') THEN i.ResponseLayerCount END ResponseLayerCount,
           CASE WHEN @CanReadDraft=1 OR i.Stage IN('Approved','Awaiting Sales') THEN i.SelectedContainerType END SelectedContainerType,
@@ -208,9 +208,13 @@ def item_read(username,request_id,page,size,stage,opportunity_number,sort,reques
     if sets[0]:
         from db import get_raw_cursor
         from packaging_config_api import numbers_by_item
+        from sample_tracking_api import sample_ready_by_item
+        requests=sorted({r['RequestID'] for r in sets[0]})
         with get_raw_cursor() as cur:
-            configs=numbers_by_item(cur,"h.ID IN (SELECT value FROM OPENJSON(?))",json.dumps(sorted({r['RequestID'] for r in sets[0]})))
-        for row in sets[0]:row["PackagingConfigNumber"]=configs.get(row["ItemID"])
+            configs=numbers_by_item(cur,"h.ID IN (SELECT value FROM OPENJSON(?))",json.dumps(requests))
+            samples=sample_ready_by_item(cur,requests)
+        # SampleReady is missing until Sales accepts the item; then it is the answer Packaging gave.
+        for row in sets[0]:row.update(PackagingConfigNumber=configs.get(row["ItemID"]),**samples.get(row["ItemID"],{}))
     for row in sets[0]:
         row.pop("NutDensityDefaultsVisible",None)
         values = packing_way(row)

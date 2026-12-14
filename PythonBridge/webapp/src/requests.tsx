@@ -15,6 +15,7 @@ import {useEffect, useRef, useState} from 'react';
 import {api, date, text, type Page, type Row} from './api';
 import {Badge, ErrorNote, Pager, Notification, InfoTip, EmptyState} from './ui';
 import {IconButton} from './icons';
+import {SampleMark, SampleReadyBadge} from './sample-flag';
 import {useOpportunityView, OpportunityViewTools, ViewHeading, activeFilters, requestFilters} from './opportunity-view';
 const empty: Page = {rows: [], page: 1, total: 0};
 export function Requests({canAssign, user}: {canAssign: boolean; user: string}) {
@@ -446,7 +447,9 @@ export function Requests({canAssign, user}: {canAssign: boolean; user: string}) 
                                   onClick={() => openResponse(group)}
                                 >
                                   {text(r[c])}
-                                </button>
+                                </button>{' '}
+                                <SampleMark kind="Packaging" show={!r.ParentItemID && r.PackagingSampleRequired} />{' '}
+                                <SampleReadyBadge row={r} />
                                 {group.length > 1 && (
                                   <details className="request-family-children">
                                     <summary>{group.length - 1} child item(s)</summary>

@@ -105,7 +105,7 @@
 .npd-request-items .npd-pic-assignment .icon-button{flex:none}
 .npd-request-items .sort-heading{display:flex;align-items:center;gap:5px;text-align:left}
 
-.sales-review-cell{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sales-review-metadata{margin:0 0 12px;color:var(--muted)}.sales-review-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}.sales-review-summary span,.sales-review-summary strong{display:block}.sales-review-summary span{font-size:13px;color:var(--muted)}.sales-packaging-item{padding:12px 0;border-bottom:1px solid var(--border)}.sales-response-dialog .npd-body>label{display:flex;flex-direction:column;gap:6px}.sales-response-dialog table{width:100%}@media(max-width:700px){.sales-review-summary{grid-template-columns:1fr 1fr}}
+.sales-review-cell{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
 .badge.awaiting-sales{background:var(--warning-soft);color:var(--warning)}.badge.accepted{background:var(--success-soft);color:var(--success)}
 
@@ -193,6 +193,7 @@
 .dialog.npd-sheet .npd-recipe-identity label{flex-direction:row;align-items:center;gap:8px;white-space:nowrap}
 .dialog.npd-sheet .npd-recipe-identity label:last-child{flex:1}
 .dialog.npd-sheet .npd-recipe-identity :is(input,select){height:34px;padding:5px 8px}
+.dialog.npd-sheet .npd-recipe-identity .npd-recipe-no{width:72px}
 .dialog.npd-sheet .recipe-level-card{margin:8px 0}
 .dialog.npd-sheet footer{flex-wrap:nowrap;padding:6px 16px}
 .dialog.npd-sheet .npd-cost-summary{display:flex;gap:24px;width:auto;margin-right:auto}.dialog.npd-sheet .npd-cost-summary>span{flex-direction:row;align-items:baseline;gap:6px;white-space:nowrap}

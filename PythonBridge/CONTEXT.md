@@ -78,6 +78,12 @@ The packaging category for a pallet and the accessories consumed with it.
 **Pallet**:
 The Packaging Type for the load-bearing base selected for palletization. Other Palletization types are accessories.
 
+**Sample Tracking record**:
+One parcel of recipe samples and packaging mock-ups sent to one customer.
+
+**Sample ready**:
+Packaging's confirmation on an accepted Packaging Request item that its mock-up can be sent to the customer.
+
 **Unprocessed record**:
 A record with no completed workflow or processing activity and no other business records depending on it.
 

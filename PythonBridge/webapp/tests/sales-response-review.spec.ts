@@ -78,6 +78,28 @@ async function setup(page: Page, canReview = true) {
           page: 1
         }
       });
+    if (path === '/api/packaging/requests') {
+      // The reviewed Mix family, plus another product of the same request.
+      const row = {RequestID: 4, RequestNumber: 'PCR-4', ItemStage: 'Awaiting Sales', ItemRowVersion: version};
+      return route.fulfill({
+        json: {
+          rows: [
+            {...row, ItemID: 20, OpportunityItemID: 11, ProductCode: 'MIX-PARENT', ItemDescription: 'Mix family'},
+            {
+              ...row,
+              ItemID: 21,
+              OpportunityItemID: 12,
+              ParentItemID: 11,
+              ProductCode: 'MIX-CHILD',
+              ItemDescription: 'Child packaging'
+            },
+            {...row, ItemID: 22, OpportunityItemID: 13, ProductCode: 'PRD-OTHER', ItemDescription: 'Other product'}
+          ],
+          total: 3,
+          page: 1
+        }
+      });
+    }
     if (path === '/api/npd/lookups')
       return route.fulfill({json: {units: [], vendors: [], currencies: [], ingredients: [], members: []}});
     if (path === '/api/npd/requests/5')
@@ -106,7 +128,17 @@ async function setup(page: Page, canReview = true) {
             ProductCode: 'PRD-1',
             ProductName: 'Review product'
           },
-          lines: [],
+          lines: [
+            {
+              Kind: 'Seasoning',
+              IngredientID: 1,
+              RatioPct: '5',
+              LossPct: '0',
+              PriceMode: 'Direct',
+              DirectPricePerKg: '2',
+              DirectPriceCurrency: 'USD'
+            }
+          ],
           calculation: {Lines: [], Warnings: [], Issues: []}
         }
       });
@@ -172,24 +204,26 @@ test('Packaging Request combines the response and confirms a whole family accept
   await page.getByRole('button', {name: 'View Packaging Request PCR-4 for Sales review'}).click();
   const requestView = page.getByRole('dialog', {name: 'Packaging request view'});
   await expect(requestView.getByRole('heading', {name: 'PCR-4', exact: true})).toBeVisible();
+  // The same view as the Packaging team, read-only, with only the reviewed family.
   await expect(requestView.getByRole('button', {name: 'Review & save'})).toHaveCount(0);
-  await requestView.getByRole('button', {name: /Close/}).first().click();
-  await page.getByRole('button', {name: 'View packaging response 20'}).click();
-  const dialog = page.getByRole('dialog', {name: 'Sales response review'});
-  await expect(dialog.getByText('MIX-PARENT · Mix family')).toBeVisible();
-  await expect(dialog.getByText('MIX-CHILD · Child packaging')).toBeVisible();
-  await expect(dialog.getByRole('note')).toHaveText(
+  await expect(requestView.getByText('MIX-PARENT · Mix family')).toBeVisible();
+  await expect(requestView.getByText(/MIX-CHILD · Child packaging/)).toBeVisible();
+  await expect(requestView.getByText(/PRD-OTHER/)).toHaveCount(0);
+  await expect(requestView.getByText('This request has 1 more item.', {exact: false})).toBeVisible();
+  for (const width of [1920, 1440, 500]) {
+    await page.setViewportSize({width, height: 1080});
+    expect(await requestView.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await page.setViewportSize({width: 1440, height: 1080});
+  await page.screenshot({path: info.outputPath('sales-packaging-review-1440.png')});
+  await requestView.getByRole('button', {name: 'Accept', exact: true}).click();
+  const confirm = page.getByRole('dialog', {name: 'Accept packaging response'});
+  await expect(confirm.getByRole('note')).toHaveText(
     'Packaging Config: identical to PKC-0000000007; acceptance reuses it.'
   );
-  for (const width of [1920, 1440]) {
-    await page.setViewportSize({width, height: 1080});
-    expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-  }
-  await page.screenshot({path: info.outputPath('sales-packaging-review-1440.png')});
-  await dialog.getByRole('button', {name: 'Accept response', exact: true}).click();
   expect(writes).toHaveLength(0);
-  await dialog.getByRole('button', {name: 'Confirm accept'}).click();
-  await expect(dialog).toHaveCount(0);
+  await confirm.getByRole('button', {name: 'Confirm accept'}).click();
+  await expect(requestView).toHaveCount(0);
   await expect(items.getByText('Accepted', {exact: true})).toBeVisible();
   // Only the link to the new Packaging Config remains; no further Sales decision.
   const cell = items.locator('.sales-review-cell');
@@ -203,12 +237,14 @@ test('Packaging Request combines the response and confirms a whole family accept
 test('Sales return requires a reason and keeps the Opportunity item view open', async ({page}) => {
   const writes = await setup(page);
   await page.locator('.opportunity-items').getByRole('button', {name: 'Packaging Request', exact: true}).click();
-  await page.getByRole('button', {name: 'View packaging response 20'}).click();
-  const dialog = page.getByRole('dialog', {name: 'Sales response review'});
-  await expect(dialog.getByRole('button', {name: 'Return response'})).toBeDisabled();
+  await page.getByRole('button', {name: 'View Packaging Request PCR-4 for Sales review'}).click();
+  const requestView = page.getByRole('dialog', {name: 'Packaging request view'});
+  await requestView.getByRole('button', {name: 'Return', exact: true}).click();
+  const dialog = page.getByRole('dialog', {name: 'Return packaging response'});
+  await expect(dialog.getByRole('button', {name: 'Confirm return'})).toBeDisabled();
   await dialog.getByLabel('Sales review note', {exact: true}).fill('Revise the outer carton.');
-  await dialog.getByRole('button', {name: 'Return response'}).click();
   await dialog.getByRole('button', {name: 'Confirm return'}).click();
+  await expect(requestView).toHaveCount(0);
   await expect(page.locator('.opportunity-items').getByText('Returned', {exact: true})).toBeVisible();
   expect(writes[0]).toMatchObject({Action: 'Return', Comment: 'Revise the outer carton.'});
 });
@@ -217,25 +253,21 @@ test('Recipe review keeps the current accepted link separate from the proposed r
   const writes = await setup(page);
   await page.locator('.opportunity-items').getByRole('button', {name: 'Recipe Request', exact: true}).click();
   await expect(page.getByRole('button', {name: 'View Recipe Sheet RCP-OLD for item 11'})).toBeVisible();
-  await page.getByRole('button', {name: 'View Recipe Request RRQ-5 for Sales review'}).click();
-  const requestView = page.getByRole('dialog').last();
-  await expect(requestView.getByRole('heading', {name: 'RRQ-5', exact: true})).toBeVisible();
-  await requestView.getByRole('button', {name: /Close/}).first().click();
+  // Only the Recipe Sheet is offered: that is what Sales accepts or returns.
+  await expect(page.locator('.sales-review-cell').getByRole('button')).toHaveText(['RCP-NEW']);
   await page.getByRole('button', {name: 'View Recipe Sheet RCP-NEW for Sales review'}).click();
   const sheetView = page.getByRole('dialog').last();
   await expect(sheetView.getByRole('heading', {name: 'RCP-NEW', exact: true})).toBeVisible();
   await expect(sheetView.getByRole('button', {name: 'Save recipe', exact: true})).toHaveCount(0);
-  await sheetView
-    .getByRole('button', {name: /^Close /})
-    .first()
-    .click();
-  await page.getByRole('button', {name: 'View recipe response 8'}).click();
-  const dialog = page.getByRole('dialog', {name: 'Sales response review'});
-  await expect(dialog.getByRole('heading', {name: 'RCP-NEW'})).toBeVisible();
-  await expect(dialog.getByRole('cell', {name: 'Salt', exact: true})).toBeVisible();
-  await dialog.getByRole('button', {name: 'Accept response'}).click();
-  await dialog.getByRole('button', {name: 'Confirm accept'}).click();
-  await expect(dialog).toHaveCount(0);
+  // Reviewing needs no buttons that add or edit prices and vendors.
+  await expect(sheetView.getByLabel('Price line 1', {exact: true})).toBeVisible();
+  await expect(sheetView.getByRole('button', {name: /^(Add new|Edit) /})).toHaveCount(0);
+  await sheetView.getByRole('button', {name: 'Accept', exact: true}).click();
+  const confirm = page.getByRole('dialog', {name: 'Accept recipe response'});
+  await expect(confirm.getByText(/seasoning goes to TCB/)).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await confirm.getByRole('button', {name: 'Confirm accept'}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(writes[0].Action).toBe('Accept');
   await expect(page.locator('.sales-review-cell').getByRole('button')).toHaveCount(0);
 });
@@ -243,9 +275,31 @@ test('Recipe review keeps the current accepted link separate from the proposed r
 test('Other viewers can inspect manager-approved results without Sales decision controls', async ({page}) => {
   await setup(page, false);
   await page.locator('.opportunity-items').getByRole('button', {name: 'Packaging Request', exact: true}).click();
-  await page.getByRole('button', {name: 'View packaging response 20'}).click();
-  const dialog = page.getByRole('dialog', {name: 'Sales response review'});
-  await expect(dialog.getByRole('heading', {name: /PCR-4/})).toBeVisible();
-  await expect(dialog.getByRole('button', {name: 'Accept response'})).toHaveCount(0);
-  await expect(dialog.getByRole('button', {name: 'Return response'})).toHaveCount(0);
+  await page.getByRole('button', {name: 'View Packaging Request PCR-4 for Sales review'}).click();
+  const dialog = page.getByRole('dialog', {name: 'Packaging request view'});
+  await expect(dialog.getByText('MIX-PARENT · Mix family')).toBeVisible();
+  await expect(dialog.getByRole('button', {name: 'Accept', exact: true})).toHaveCount(0);
+  await expect(dialog.getByRole('button', {name: 'Return', exact: true})).toHaveCount(0);
+});
+
+test('Recipe return requires a reason', async ({page}) => {
+  const writes = await setup(page);
+  await page.locator('.opportunity-items').getByRole('button', {name: 'Recipe Request', exact: true}).click();
+  await page.getByRole('button', {name: 'View Recipe Sheet RCP-NEW for Sales review'}).click();
+  await page.getByRole('button', {name: 'Return', exact: true}).click();
+  const dialog = page.getByRole('dialog', {name: 'Return recipe response'});
+  await expect(dialog.getByRole('button', {name: 'Confirm return'})).toBeDisabled();
+  await dialog.getByLabel('Sales review note', {exact: true}).fill('Less salt.');
+  await dialog.getByRole('button', {name: 'Confirm return'}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(writes[0]).toMatchObject({Action: 'Return', RowVersion: version, Comment: 'Less salt.'});
+});
+
+test('Other viewers can open the recipe without Sales decision buttons', async ({page}) => {
+  await setup(page, false);
+  await page.locator('.opportunity-items').getByRole('button', {name: 'Recipe Request', exact: true}).click();
+  await page.getByRole('button', {name: 'View Recipe Sheet RCP-NEW for Sales review'}).click();
+  await expect(page.getByRole('heading', {name: 'RCP-NEW', exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Accept', exact: true})).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'Return', exact: true})).toHaveCount(0);
 });

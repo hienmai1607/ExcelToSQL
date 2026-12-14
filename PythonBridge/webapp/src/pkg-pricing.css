@@ -22,6 +22,8 @@
 .pricing-total{display:flex;gap:24px;flex-wrap:wrap;margin-top:12px;padding:12px}
 .pricing-type-field{display:flex;gap:6px;align-items:center}
 .pricing-type-field select{flex:1;min-width:0}
+.pkg-pricing-dialog .pricing-type-field>input{flex:1;min-width:0}
+.pkg-pricing-dialog .pricing-type-field>.new-pallet-price{flex:none;white-space:nowrap}
 .pricing-summary{font-size:.8rem;color:var(--muted,var(--text-muted));margin-top:4px}
 .pricing-history{margin-bottom:12px;overflow:auto}
 .pricing-reference{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px;margin:12px 0}

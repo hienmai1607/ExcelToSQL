@@ -22,7 +22,12 @@ const source = {
 };
 
 /** Sheet 21 belongs to a request item; sheet 30 was created without one. */
-async function setup(page: Page, patch: Record<string, unknown> = {}, linked: Record<string, unknown> | null = null) {
+async function setup(
+  page: Page,
+  patch: Record<string, unknown> = {},
+  linked: Record<string, unknown> | null = null,
+  scopes = ['NPD']
+) {
   const calls: {path: string; body: any}[] = [];
   const nut = {Version: 1, Nuts: [{GradePath: '0/42', BlendRatioPct: '100', Levels: [level(2, '0')]}]};
   const row: any = {
@@ -70,12 +75,16 @@ async function setup(page: Page, patch: Record<string, unknown> = {}, linked: Re
         username: 'npd.member',
         user_id: 2,
         is_admin: false,
-        scopes: ['NPD'],
+        scopes,
         permissions: Object.fromEntries(
-          ['recipe-sheets', 'ingredients', 'ingredient-prices', 'npd-categories', 'ingredient-groups'].map(k => [
-            k,
-            'edit'
-          ])
+          [
+            'recipe-sheets',
+            'recipe-requests',
+            'ingredients',
+            'ingredient-prices',
+            'npd-categories',
+            'ingredient-groups'
+          ].map(k => [k, 'edit'])
         )
       };
     else if (path.endsWith('/preferences')) result = {settings: {}, version: 0};
@@ -161,6 +170,10 @@ async function setup(page: Page, patch: Record<string, unknown> = {}, linked: Re
         linkedCode: current === row && row.ReusedSheetID === 30 ? linked : null,
         sheets: current === row && row.RecipeCode ? [{ID: 21, SheetNumber: 'RCP-21'}] : [],
         lines,
+        number:
+          body?.RecipeNo === 5
+            ? {Error: 'Number 0005 is already used by Honey in this Category.'}
+            : {RecipeNo: body?.RecipeNo ?? 8},
         calculation: {
           RecipeDetails: details,
           Lines: lines.map(l => ({...l, BufferRatio: l.RatioPct, Candidates: []})),
@@ -216,8 +229,42 @@ test('New Recipe Code without a request chooses nuts and shows no pricing', asyn
   expect(saved.RecipeDetails.Nuts.map((n: any) => n.GradePath)).toEqual(['0/42', '0/43']);
 });
 
+test('the recipe number can be typed, and is automatic when left empty', async ({page}, info) => {
+  const calls = await setup(page);
+  await page.getByRole('navigation').getByRole('button', {name: 'Recipe Code', exact: true}).click();
+  await page.getByRole('button', {name: 'New Recipe Code', exact: true}).click();
+  const form = page.getByRole('dialog', {name: 'New Recipe Code', exact: true});
+  await form.getByLabel('Category', {exact: true}).selectOption('1');
+  await form.getByLabel('Recipe No.', {exact: true}).fill('12');
+  await form.getByLabel('NPD Description', {exact: true}).fill('Wasabi');
+  await form.getByLabel('Add nut', {exact: true}).selectOption('42');
+  await expect(form.getByLabel('Recipe No.', {exact: true})).toHaveValue('0012');
+  await form.getByRole('button', {name: 'Create Recipe Code', exact: true}).click();
+  expect(calls.find(c => c.path === '/api/npd/sheets')!.body).toMatchObject({RecipeNo: 12});
+
+  const sheet = page.getByRole('dialog', {name: '10008.01', exact: true}),
+    number = sheet.getByLabel('Recipe No.', {exact: true}),
+    previews = () => calls.filter(c => c.path === '/api/npd/sheets/30/preview'),
+    save = sheet.getByRole('button', {name: 'Save recipe', exact: true});
+  await expect(number).toHaveValue('0008');
+  await number.fill('5');
+  await expect(sheet.getByText('Number 0005 is already used by Honey in this Category.')).toBeVisible();
+  await page.screenshot({path: info.outputPath('recipe-number.png')});
+  // Emptied, it is automatic again and nothing is sent.
+  await number.fill('');
+  await number.blur();
+  await expect(sheet.getByText('already used', {exact: false})).toHaveCount(0);
+  await expect(number).toHaveValue('0008');
+  expect(previews().at(-1)!.body).not.toHaveProperty('RecipeNo');
+  await number.fill('x21');
+  await number.blur();
+  await expect(number).toHaveValue('0021');
+  await save.click();
+  await expect.poll(() => calls.find(c => c.path === '/api/npd/sheets/30')?.body).toMatchObject({RecipeNo: 21});
+});
+
 test('Recipe Code shows only the recipe; its Recipe Sheet has the request and prices', async ({page}, info) => {
-  await setup(page, {RecipeCode: '10009.01', ApprovalStatus: 'Approved', Status: 'Final'});
+  await setup(page, {RecipeCode: '10009.01', ApprovalStatus: 'Approved', CodeStatus: 'Approved', Status: 'Final'});
   const requestOnly = [
     'PRD-1',
     'RRQ-1',
@@ -321,11 +368,13 @@ test('A selected Recipe Code that is not approved is edited from its Recipe Shee
   const calls = await setup(
     page,
     {ReusedSheetID: 30, RecipeCode: '10008.01'},
-    {ID: 30, PICUserID: 2, PIC: 'npd.member', ApprovalStatus: 'Draft'}
+    {ID: 30, PICUserID: 2, PIC: 'npd.member', CodeStatus: 'Draft'}
   );
   await page.getByRole('button', {name: 'RCP-21', exact: true}).click();
   const sheet = page.getByRole('dialog', {name: 'RCP-21', exact: true});
-  await expect(sheet.getByText('which is approved with this Recipe Sheet', {exact: false})).toBeVisible();
+  await expect(
+    sheet.getByText('which must be approved before this Recipe Sheet is submitted', {exact: false})
+  ).toBeVisible();
   await expect(sheet.getByRole('button', {name: 'Edit as new version', exact: true})).toBeVisible();
   const edit = sheet.getByRole('button', {name: 'Edit Recipe Code', exact: true});
   // Prices defaulted on opening are saved first, so the shared recipe change cannot drop them.
@@ -342,6 +391,45 @@ test('A selected Recipe Code that is not approved is edited from its Recipe Shee
   });
 });
 
+test('The Recipe Code is submitted and approved before its Recipe Sheet', async ({page}, info) => {
+  const price = {RecipeCode: '10009.01', Status: 'Price Ready'};
+  const calls = await setup(page, price);
+  await page.getByRole('button', {name: 'RCP-21', exact: true}).click();
+  const sheet = page.getByRole('dialog', {name: 'RCP-21', exact: true});
+  const save = sheet.getByRole('button', {name: 'Save recipe', exact: true});
+  if (await save.isEnabled()) await save.click();
+  await expect(sheet.getByText('Recipe Code 10009.01 must be approved first.')).toBeVisible();
+  await expect(sheet.getByRole('button', {name: 'Submit for approval', exact: true})).toBeDisabled();
+  await page.screenshot({path: info.outputPath('sheet-code-draft.png')});
+  await sheet.getByRole('button', {name: 'Submit Recipe Code', exact: true}).click();
+  await expect
+    .poll(() => calls.find(c => c.path.endsWith('/code-review'))?.body)
+    .toEqual({
+      RowVersion: rv,
+      Action: 'Submit',
+      Comment: null
+    });
+});
+test('The NPD manager approves or returns a submitted Recipe Code', async ({page}, info) => {
+  const calls = await setup(page, {RecipeCode: '10009.01', CodeStatus: 'Pending'}, null, ['NPDManager']);
+  await page.getByRole('navigation').getByRole('button', {name: 'Recipe Code', exact: true}).click();
+  await page.getByRole('button', {name: '10009.01', exact: true}).click();
+  const code = page.getByRole('dialog', {name: '10009.01', exact: true});
+  await expect(code.getByText('Approval: Pending')).toBeVisible();
+  await expect(code.getByRole('button', {name: 'Save recipe', exact: true})).toHaveCount(0);
+  await expect(code.getByRole('button', {name: 'Return Recipe Code', exact: true})).toBeDisabled();
+  await code.getByLabel('Review note').fill('Reduce salt');
+  await page.screenshot({path: info.outputPath('code-pending.png')});
+  await code.getByRole('button', {name: 'Return Recipe Code', exact: true}).click();
+  await expect
+    .poll(() => calls.find(c => c.path.endsWith('/code-review'))?.body)
+    .toMatchObject({
+      Action: 'Return',
+      Comment: 'Reduce salt'
+    });
+  await code.getByRole('button', {name: 'Approve Recipe Code', exact: true}).click();
+  await expect.poll(() => calls.filter(c => c.path.endsWith('/code-review')).length).toBe(2);
+});
 test('Recipe Code switches to the Ingredients Master data of its ingredients', async ({page}) => {
   const calls = await setup(page);
   await page.getByRole('navigation').getByRole('button', {name: 'Recipe Code', exact: true}).click();

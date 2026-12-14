@@ -1058,7 +1058,7 @@ test('response field help stays next to label text in both themes and on mobile'
     await page.setViewportSize({width, height: width === 1920 ? 1080 : 844});
     for (const theme of ['light', 'dark']) {
       await page.evaluate(theme => document.documentElement.setAttribute('data-theme', theme), theme);
-      const fields = editor.locator('.response-sections label>.field-label:has(>.info-tip):visible');
+      const fields = editor.locator('.response-sections label .field-label:has(>.info-tip):visible');
       await expect(fields).toHaveCount(7);
       for (const field of await fields.all()) {
         const text = (await field.locator('.field-label-text').boundingBox())!,

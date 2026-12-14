@@ -1,12 +1,12 @@
-"""Recipe Codes (migrations 169-171): Category code + 4-digit recipe number + "." + 2-digit version, e.g. 10001.01.
+"""Recipe Codes (migrations 169-171, 174): Category code + 4-digit recipe number + "." + 2-digit version, e.g. 10001.01.
 
-A recipe is one Category and NPD Description. Its official versions are manager-approved sheets. A sheet whose
+A recipe is one Category and NPD Description. Its official versions are the ones a manager approved (CodeStatus). A sheet whose
 ingredients, ratios and losses equal an official version of its recipe uses that version; any other content gets
 its own next version. The same content may not become official under two recipes. A request item may also reuse a
 version: it then keeps that code, and its ingredients, ratios and losses are locked.
 
-A Recipe Code created without a request has no approval of its own. Recipe Sheets can select it before it is
-approved; they follow its changes, and it takes its approval from them (follow).
+A recipe is submitted and approved on its own, before any Recipe Sheet that uses it. Recipe Sheets can select a
+Recipe Code created without a request before it is approved; they follow its changes and its approval (follow).
 """
 
 import hashlib
@@ -48,14 +48,14 @@ def duplicate(cur, row, recipe_id, content):
     A request may repeat an official version of its own recipe; a recipe without a request may not."""
     manual = row["RequestItemID"] is None
     if not manual and recipe_id and cur.execute(
-        "SELECT TOP(1) ID FROM dbo.NPDRecipeSheet WHERE RecipeID=? AND RecipeSignature=? AND ApprovalStatus='Approved'", recipe_id, content
+        "SELECT TOP(1) ID FROM dbo.NPDRecipeSheet WHERE RecipeID=? AND RecipeSignature=? AND CodeStatus='Approved'", recipe_id, content
     ).fetchone():
         return None
     found = cur.execute(
-        """SELECT TOP(1) s.RecipeCode,r.Description,s.ApprovalStatus,s.RecipeID FROM dbo.NPDRecipeSheet s JOIN dbo.NPDRecipe r ON r.ID=s.RecipeID
+        """SELECT TOP(1) s.RecipeCode,r.Description,s.CodeStatus,s.RecipeID FROM dbo.NPDRecipeSheet s JOIN dbo.NPDRecipe r ON r.ID=s.RecipeID
          WHERE s.RecipeSignature=? AND s.ID<>? AND (s.RecipeID<>? OR ?=1) AND (?=0 OR COALESCE(s.ReusedSheetID,0)<>?)
-          AND (s.ApprovalStatus='Approved' OR s.LinesJSON LIKE '%"Kind":"Seasoning"%') -- new drafts with only nuts are all alike
-         ORDER BY CASE s.ApprovalStatus WHEN 'Approved' THEN 0 ELSE 1 END,s.ApprovedAt,s.ID""",
+          AND (s.CodeStatus='Approved' OR s.LinesJSON LIKE '%"Kind":"Seasoning"%') -- new drafts with only nuts are all alike
+         ORDER BY CASE s.CodeStatus WHEN 'Approved' THEN 0 ELSE 1 END,s.CodeApprovedAt,s.ID""",
         content,
         row["ID"],
         recipe_id or 0,
@@ -66,21 +66,15 @@ def duplicate(cur, row, recipe_id, content):
     return dict(RecipeCode=found[0], NPDDescription=found[1], Official=found[2] == "Approved", SameRecipe=found[3] == recipe_id) if found else None
 
 
-def follow(cur, code_id, ctx):
-    """Give an unapproved Recipe Code without a request the approval of the Recipe Sheets that selected it. Once approved it stays approved."""
-    from npd_api import audit
-
-    if not code_id or not cur.execute("SELECT ID FROM dbo.NPDRecipeSheet WHERE ID=? AND RequestItemID IS NULL AND ApprovalStatus<>'Approved'", code_id).fetchone():
-        return
-    found = cur.execute(
-        """SELECT TOP(1) s.ApprovalStatus,s.ApprovedBy,s.ApprovedAt FROM dbo.NPDRecipeSheet s JOIN dbo.NPDRecipeRequestItem i ON i.ID=s.RequestItemID
-         WHERE s.ReusedSheetID=? AND (i.IsLinked=1 OR s.ApprovalStatus='Approved')
-         ORDER BY CASE s.ApprovalStatus WHEN 'Approved' THEN 0 WHEN 'Pending' THEN 1 WHEN 'Returned' THEN 2 ELSE 3 END,s.ApprovedAt,s.ID""",
+def follow(cur, code_id):
+    """Sheets that selected this Recipe Code without a request show its approval; its own record keeps one status."""
+    cur.execute("UPDATE dbo.NPDRecipeSheet SET ApprovalStatus=CodeStatus,ApprovedBy=CodeApprovedBy,ApprovedAt=CodeApprovedAt WHERE ID=? AND RequestItemID IS NULL", code_id)
+    cur.execute(
+        """UPDATE s SET CodeStatus=c.CodeStatus,CodeSubmittedBy=c.CodeSubmittedBy,CodeSubmittedAt=c.CodeSubmittedAt,CodeApprovedBy=c.CodeApprovedBy,
+         CodeApprovedAt=c.CodeApprovedAt,CodeComment=c.CodeComment FROM dbo.NPDRecipeSheet s JOIN dbo.NPDRecipeSheet c ON c.ID=s.ReusedSheetID
+         WHERE c.ID=? AND c.RequestItemID IS NULL AND s.CodeStatus<>c.CodeStatus""",
         code_id,
-    ).fetchone()
-    status, by, at = found if found and found[0] == "Approved" else (found[0] if found else "Draft", None, None)
-    if cur.execute("UPDATE dbo.NPDRecipeSheet SET ApprovalStatus=?,ApprovedBy=?,ApprovedAt=? WHERE ID=? AND ApprovalStatus<>?", status, by, at, code_id, status).rowcount:
-        audit(cur, "Sheet", code_id, "Follow", {"ApprovalStatus": status}, ctx)
+    )
 
 
 def lock(cur):
@@ -89,27 +83,66 @@ def lock(cur):
       IF @Result<0 THROW 53054,'Recipe Codes are busy. Retry after refreshing.',1;""")
 
 
-def assign(cur, row, category, description, content, ctx, official=False):
-    """Give the sheet its recipe and version inside the caller's transaction. official: submitting or approving, where a duplicate is refused."""
+def number_of(row):
+    """The 4-digit recipe number in a saved Recipe Code, or None."""
+    return int(row["RecipeCode"].split(".")[0][-4:]) if row.get("RecipeCode") else None
+
+
+def next_number(cur, category):
+    """Highest number of the Category plus one. Once 9999 is taken (it may be typed by hand), the lowest free number."""
+    number = cur.execute("SELECT COALESCE(MAX(RecipeNo),0)+1 FROM dbo.NPDRecipe WHERE CategoryID=?", category).fetchval()
+    if number > 9999:
+        number = cur.execute(
+            """SELECT MIN(n.RecipeNo)+1 FROM (SELECT 0 RecipeNo UNION ALL SELECT RecipeNo FROM dbo.NPDRecipe WHERE CategoryID=?) n
+             WHERE NOT EXISTS(SELECT 1 FROM dbo.NPDRecipe r WHERE r.CategoryID=? AND r.RecipeNo=n.RecipeNo+1)""",
+            category,
+            category,
+        ).fetchval()
+        if number > 9999:
+            raise ValueError("This Category has used all 9999 recipe numbers.")
+    return number
+
+
+# Sheets other than this one. Those that selected a Recipe Code without a request take its number with it.
+OTHERS = "ID<>? AND (ReusedSheetID IS NULL OR ReusedSheetID<>?)"
+
+
+def resolve(cur, row, category, description, number=None):
+    """(recipe ID or None for a new one, its number, whether only this sheet uses its current recipe).
+
+    number is typed by NPD; None numbers automatically. All versions of a recipe share its number."""
+    current, recipe = row.get("RecipeID"), find(cur, category, description)
+    linked = row["ID"] if row["RequestItemID"] is None else 0
+    alone = bool(current) and not cur.execute("SELECT TOP(1) ID FROM dbo.NPDRecipeSheet WHERE RecipeID=? AND " + OTHERS, current, row["ID"], linked).fetchone()
+    if alone and category == row["RecipeCategoryID"] and recipe is None:
+        recipe = current
+    own = cur.execute("SELECT RecipeNo FROM dbo.NPDRecipe WHERE ID=?", recipe).fetchval() if recipe else None
+    if number is None or number == own:
+        return recipe, own or next_number(cur, category), alone
+    if recipe and not (alone and recipe == current):
+        raise ValueError(f"NPD Description {description} already has number {own:04d} in this Category, and all its versions share that number. Use {own:04d} or another NPD Description.")
+    taken = cur.execute("SELECT Description FROM dbo.NPDRecipe WHERE CategoryID=? AND RecipeNo=?", category, number).fetchval()
+    if taken:
+        raise ValueError(f"Number {number:04d} is already used by {taken} in this Category. Enter another number, or leave it empty for the next one.")
+    return recipe, number, alone
+
+
+def assign(cur, row, category, description, content, ctx, official=False, number=None):
+    """Give the sheet its recipe and version inside the caller's transaction. official: submitting or approving, where a duplicate is refused.
+
+    number: the recipe number typed by NPD; None keeps the recipe's number or takes the next one."""
     if not category or not description:
         raise ValueError("Choose a Category and enter the NPD Description.")
     lock(cur)
     chosen = cur.execute("SELECT CategoryCode,Status FROM dbo.RecipeCategory WHERE ID=?", category).fetchone()
     if not chosen or chosen[1] != "Active" and category != row.get("RecipeCategoryID"):
         raise ValueError("Choose an active Category.")
-    current, recipe = row.get("RecipeID"), find(cur, category, description)
-    # Sheets that selected a Recipe Code without a request take its number with it.
-    linked = row["ID"] if row["RequestItemID"] is None else 0
-    others = "ID<>? AND (ReusedSheetID IS NULL OR ReusedSheetID<>?)"
-    alone = current and not cur.execute("SELECT TOP(1) ID FROM dbo.NPDRecipeSheet WHERE RecipeID=? AND " + others, current, row["ID"], linked).fetchone()
-    if alone and category == row["RecipeCategoryID"] and recipe in (None, current):
-        # Nothing else uses this recipe yet: correcting its description keeps the number.
-        recipe = current
-        cur.execute("UPDATE dbo.NPDRecipe SET Description=? WHERE ID=?", description, recipe)
+    current, linked = row.get("RecipeID"), row["ID"] if row["RequestItemID"] is None else 0
+    recipe, number, alone = resolve(cur, row, category, description, number)
+    if alone and recipe == current:
+        # Nothing else uses this recipe yet: correcting its description keeps the number, and NPD may change the number.
+        cur.execute("UPDATE dbo.NPDRecipe SET Description=?,RecipeNo=? WHERE ID=?", description, number, recipe)
     elif recipe is None:
-        number = cur.execute("SELECT COALESCE(MAX(RecipeNo),0)+1 FROM dbo.NPDRecipe WHERE CategoryID=?", category).fetchval()
-        if number > 9999:
-            raise ValueError("This Category has used all 9999 recipe numbers.")
         recipe = cur.execute(
             "INSERT dbo.NPDRecipe(CategoryID,RecipeNo,Description,CreatedBy) OUTPUT INSERTED.ID VALUES(?,?,?,?)", category, number, description, ctx.user_id
         ).fetchval()
@@ -117,22 +150,40 @@ def assign(cur, row, category, description, content, ctx, official=False):
     if match and match["Official"] and official:
         raise HTTPException(409, duplicate_message(match))
     version = cur.execute(
-        "SELECT MIN(RecipeVersion) FROM dbo.NPDRecipeSheet WHERE RecipeID=? AND RecipeSignature=? AND ApprovalStatus='Approved' AND ID<>?",
+        "SELECT MIN(RecipeVersion) FROM dbo.NPDRecipeSheet WHERE RecipeID=? AND RecipeSignature=? AND CodeStatus='Approved' AND ID<>?",
         recipe,
         content,
         row["ID"],
     ).fetchval()
+    # Using an approved version needs no second approval. Anything else does.
+    approved = version is not None and not linked
     if version is None:
         version = row.get("RecipeVersion") if current == recipe else None
-        if not version or cur.execute("SELECT TOP(1) ID FROM dbo.NPDRecipeSheet WHERE RecipeID=? AND RecipeVersion=? AND " + others, recipe, version, row["ID"], linked).fetchone():
-            version = cur.execute("SELECT COALESCE(MAX(RecipeVersion),0)+1 FROM dbo.NPDRecipeSheet WHERE RecipeID=? AND " + others, recipe, row["ID"], linked).fetchval()
+        if not version or cur.execute("SELECT TOP(1) ID FROM dbo.NPDRecipeSheet WHERE RecipeID=? AND RecipeVersion=? AND " + OTHERS, recipe, version, row["ID"], linked).fetchone():
+            version = cur.execute("SELECT COALESCE(MAX(RecipeVersion),0)+1 FROM dbo.NPDRecipeSheet WHERE RecipeID=? AND " + OTHERS, recipe, row["ID"], linked).fetchval()
             if version > 99:
                 raise ValueError("This recipe has used all 99 versions. Use a new NPD Description.")
-    number = cur.execute("SELECT RecipeNo FROM dbo.NPDRecipe WHERE ID=?", recipe).fetchval()
     code = f"{chosen[0]}{number:04d}.{version:02d}"
-    cur.execute("UPDATE dbo.NPDRecipeSheet SET RecipeID=?,RecipeVersion=?,RecipeCode=?,RecipeSignature=? WHERE ID=?", recipe, version, code, content, row["ID"])
+    cur.execute(
+        """UPDATE s SET RecipeID=?,RecipeVersion=?,RecipeCode=?,RecipeSignature=?,CodeStatus=COALESCE(o.CodeStatus,'Draft'),CodeSubmittedBy=NULL,CodeSubmittedAt=NULL,
+         CodeApprovedBy=o.CodeApprovedBy,CodeApprovedAt=o.CodeApprovedAt,CodeComment=NULL
+         FROM dbo.NPDRecipeSheet s OUTER APPLY (SELECT TOP(1) a.CodeStatus,a.CodeApprovedBy,a.CodeApprovedAt FROM dbo.NPDRecipeSheet a
+          WHERE ?=1 AND a.RecipeID=? AND a.RecipeSignature=? AND a.CodeStatus='Approved' AND a.ID<>s.ID ORDER BY a.CodeApprovedAt,a.ID) o WHERE s.ID=?""",
+        recipe,
+        version,
+        code,
+        content,
+        int(approved),
+        recipe,
+        content,
+        row["ID"],
+    )
     if linked:
         cur.execute("UPDATE dbo.NPDRecipeSheet SET RecipeID=?,RecipeVersion=?,RecipeCode=? WHERE ReusedSheetID=?", recipe, version, code, linked)
+    if row.get("RecipeCode") and row["RecipeCode"] != code:
+        from npd_api import audit
+
+        audit(cur, "Sheet", row["ID"], "RecipeCodeNumber", {"From": row["RecipeCode"], "To": code}, ctx)
     if alone and current != recipe:
         cur.execute("DELETE dbo.NPDRecipe WHERE ID=?", current)
     return match

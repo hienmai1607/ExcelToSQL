@@ -582,14 +582,16 @@ export function PkgPricing({
               </section>
               <label>
                 Find material
-                {canCreateMaster(session, 'prices') && (
-                  <AddMasterButton entity="prices" onClick={() => setNewPriceMaterial('')} />
-                )}
-                <input
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  placeholder="Material code, name or type"
-                />
+                <span className="pricing-type-field">
+                  <input
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                    placeholder="Material code, name or type"
+                  />
+                  {canCreateMaster(session, 'prices') && (
+                    <AddMasterButton entity="prices" onClick={() => setNewPriceMaterial('')} />
+                  )}
+                </span>
               </label>
               <div className="pricing-catalog">
                 <table>

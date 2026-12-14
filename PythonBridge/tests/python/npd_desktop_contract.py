@@ -15,6 +15,17 @@ from fastapi import HTTPException
 import npd_api as api
 from npd_recipes import RecipeLine,raw_grades,obj,awarded_mt
 
+def submit(identity,version,ctx):
+ """Submit a Recipe Sheet. Its Recipe Code is approved first when needed (migration 174)."""
+ row=api.sheet_read(identity,ctx)['row']
+ if row['CodeStatus']!='Approved' and row['RecipeCode']:
+  assert row['RowVersion']==version
+  code=row if not row['ReusedSheetID'] else api.sheet_read(row['ReusedSheetID'],ctx)['row']
+  for action in ('Submit','Approve'):
+   if code['CodeStatus']!='Approved':code=api.code_review(code['ID'],api.CodeReview(RowVersion=code['RowVersion'],Action=action),ctx)['row']
+  version=api.sheet_read(identity,ctx)['row']['RowVersion']
+ return api.sheet_review(identity,api.Review(RowVersion=version,Action='Submit'),ctx)
+
 class Desktop(unittest.TestCase):
  def setUp(self):
   self.connection=engine.raw_connection();self.cur=self.connection.cursor()
@@ -59,7 +70,7 @@ class Desktop(unittest.TestCase):
  def test_full_flow_publishes_only_after_manager_and_sales_review_and_keeps_grades(self):
   self.setup_recipe()
   self.assertEqual(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'],self.original)
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   self.assertEqual(pending['ApprovalStatus'],'Pending')
   self.assertEqual(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'],self.original)
   approved=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)['row']
@@ -93,7 +104,7 @@ class Desktop(unittest.TestCase):
   denied=AccessContext(self.admin.user_id,self.admin.username,frozenset({'Opportunity'}),{'recipe-requests':'none'})
   with self.assertRaises(HTTPException) as error:api.request_read(self.request['ID'],denied)
   self.assertEqual(error.exception.status_code,403)
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   self.assertIsNone(linked()['RecipeSheetID'])
   api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)
   self.accept_sheet(self.sheet['ID'])
@@ -140,7 +151,7 @@ class Desktop(unittest.TestCase):
   reader=AccessContext(self.admin.user_id,self.admin.username,frozenset({'Opportunity'}),{'recipe-sheets':'display','recipe-requests':'display'})
   def history(ctx=self.admin):return api.request_items(self.request['ID'],ctx)['rows'][0]
   self.assertIsNone(linked());self.assertEqual(len(history()['SheetVersions']),1);self.assertEqual(history(reader)['SheetVersions'],[])
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   approved=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)['row']
   self.accept_sheet(self.sheet['ID'])
   original_json=approved['CalculationJSON']
@@ -152,11 +163,11 @@ class Desktop(unittest.TestCase):
   denied=AccessContext(self.admin.user_id,self.admin.username,frozenset({'Opportunity'}),{'recipe-requests':'display','recipe-sheets':'none'})
   self.assertEqual(history(denied)['SheetVersions'],[])
   saved=api.sheet_save(revision['ID'],api.SheetSave(RowVersion=revision['RowVersion'],Status='Price Ready',Lines=[RecipeLine(**r) for r in self.saved['lines']]),self.admin)['row']
-  pending=api.sheet_review(saved['ID'],api.Review(RowVersion=saved['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(saved['ID'],saved['RowVersion'],self.admin)['row']
   self.assertEqual(linked(),approved['ID'])
   returned=api.sheet_review(saved['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Return',Comment='Revise'),self.admin)['row']
   self.assertEqual(linked(),approved['ID']);self.assertEqual(history()['SheetVersions'][0]['ApprovalStatus'],'Returned')
-  pending=api.sheet_review(saved['ID'],api.Review(RowVersion=returned['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(saved['ID'],returned['RowVersion'],self.admin)['row']
   api.sheet_review(saved['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)
   self.accept_sheet(saved['ID'])
   self.assertEqual(linked(),saved['ID']);self.assertEqual([s['IsCurrentApproved'] for s in history()['SheetVersions']],[True,False])
@@ -175,7 +186,7 @@ class Desktop(unittest.TestCase):
    self.assertEqual(error.exception.status_code,422)
   reader=AccessContext(self.admin.user_id,self.admin.username,frozenset({'Opportunity'}),{'recipe-sheets':'display'})
   self.assertEqual(api.sheet_list(**{**args,'ctx':reader})['total'],0)
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   self.assertEqual(api.sheet_list(**{**args,'status':'Pending'})['total'],1)
   self.assertEqual(api.sheet_list(**{**args,'ctx':reader,'status':'Pending'})['total'],0)
   api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)
@@ -189,7 +200,7 @@ class Desktop(unittest.TestCase):
    row=next(r for r in rows if r['ItemID']==self.source['OpportunityItemID'])
    return json.loads(row['StageSummaryJSON'])['Recipe']
   self.assertEqual(progress()['State'],'Assigned');self.assertEqual(progress()['PIC'],self.admin.username);self.assertTrue(progress()['RequestedAt'])
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   self.assertEqual(progress()['State'],'Submitted');self.assertTrue(progress()['SubmittedAt']);self.assertFalse(progress()['Reviewed'])
   api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Return',Comment='Private review detail'),self.admin)
   self.assertEqual(progress()['State'],'Returned');self.assertTrue(progress()['ReviewedAt']);self.assertEqual(progress()['ReviewedBy'],self.admin.username)
@@ -197,13 +208,13 @@ class Desktop(unittest.TestCase):
   self.assertEqual(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'],self.original)
  def test_submitted_item_exposes_review_state_and_blocks_pic_until_returned(self):
   self.setup_recipe()
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   item=api.request_items(self.request['ID'],self.admin)['rows'][0]
   self.assertEqual(item['Status'],'Submitted');self.assertEqual(item['LatestSheetApprovalStatus'],'Pending');self.assertEqual(item['LatestSheetID'],self.sheet['ID']);self.assertFalse(item['CanAssignPIC'])
   with self.assertRaisesRegex(HTTPException,'Resolve the pending manager or Sales review'):api.assign(item['ID'],api.Assignment(RowVersion=item['RowVersion'],PICUserID=self.admin.user_id),self.admin)
  def test_returned_item_allows_pic_reassignment(self):
   self.setup_recipe()
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Return',Comment='Revise recipe'),self.admin)
   item=api.request_items(self.request['ID'],self.admin)['rows'][0]
   self.assertEqual(item['Status'],'Returned');self.assertTrue(item['CanAssignPIC'])
@@ -211,7 +222,7 @@ class Desktop(unittest.TestCase):
   self.assertEqual(assigned['PICUserID'],self.admin.user_id)
  def test_approved_item_keeps_pic_and_separate_approver_and_blocks_reassignment(self):
   self.setup_recipe()
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)
   self.accept_sheet(self.sheet['ID'])
   item=api.request_items(self.request['ID'],self.admin)['rows'][0]
@@ -227,7 +238,7 @@ class Desktop(unittest.TestCase):
   return api.SheetSave(RowVersion=pending['RowVersion'],Status='Final',ExchangeRateVNDPerUSD='25000',Lines=lines)
  def test_manager_saves_pending_changes_without_publishing_or_changing_pic(self):
   self.setup_recipe();manager=self.review_manager()
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   saved=api.sheet_save(self.sheet['ID'],self.changed_recipe(pending),manager)
   self.assertEqual(saved['row']['ApprovalStatus'],'Pending');self.assertEqual(saved['row']['Status'],'Final');self.assertEqual(saved['row']['SubmittedBy'],pending['SubmittedBy']);self.assertEqual(saved['row']['UpdatedBy'],manager.user_id)
   self.assertEqual(self.row('NPDRecipeRequestItem',self.item['ID'])['PICUserID'],self.admin.user_id)
@@ -239,7 +250,7 @@ class Desktop(unittest.TestCase):
   self.assertEqual(self.row('NPDRecipeSheet',self.sheet['ID'])['ApprovedBy'],manager.user_id)
  def test_manager_modifies_and_approves_atomically_with_final_values(self):
   self.setup_recipe();manager=self.review_manager()
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   result=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve',Comment='Approved changes',Changes=self.changed_recipe(pending)),manager)['row']
   self.accept_sheet(self.sheet['ID'])
   self.assertEqual(result['ApprovalStatus'],'Approved');self.assertEqual(result['ApprovedBy'],manager.user_id);self.assertEqual(result['Status'],'Final');self.assertEqual(result['ReviewComment'],'Approved changes')
@@ -247,16 +258,16 @@ class Desktop(unittest.TestCase):
   item=self.row('NPDRecipeRequestItem',self.item['ID']);self.assertEqual(item['PICUserID'],self.admin.user_id);self.assertEqual(item['ActiveSheetID'],self.sheet['ID']);self.assertFalse(item['IsOpen'])
   published=obj(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo']);self.assertEqual(Decimal(published['NPDRecipe']['SeasoningUSDPerLb'])*Decimal(published['NPDRecipe']['SeasoningRatio'])/100,Decimal('.45359237'));self.assertEqual(published['NPDRecipe']['ApprovedBy'],manager.username)
  def test_submitted_pic_cannot_save_changes_without_manager_permission(self):
-  self.setup_recipe();pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  self.setup_recipe();pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   member=AccessContext(self.admin.user_id,self.admin.username,frozenset({'NPD'}),{'recipe-sheets':'edit','recipe-requests':'display'})
   with self.assertRaisesRegex(HTTPException,'edit access'):api.sheet_save(self.sheet['ID'],self.changed_recipe(pending),member)
  def test_manager_cannot_approve_invalid_modified_recipe(self):
-  self.setup_recipe();manager=self.review_manager();pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  self.setup_recipe();manager=self.review_manager();pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   changes=self.changed_recipe(pending);changes.Lines[-1].RatioPct=Decimal(6)
   with self.assertRaisesRegex(HTTPException,'100%'):api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve',Changes=changes),manager)
   self.assertEqual(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'],self.original)
  def test_manager_approval_changes_check_inner_rowversion(self):
-  self.setup_recipe();manager=self.review_manager();pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  self.setup_recipe();manager=self.review_manager();pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   changes=self.changed_recipe(pending);changes.RowVersion=self.sheet['RowVersion']
   with self.assertRaises(HTTPException) as error:api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve',Changes=changes),manager)
   self.assertEqual(error.exception.status_code,409)
@@ -274,7 +285,7 @@ class Desktop(unittest.TestCase):
   self.setup_recipe();lines=[RecipeLine(**r) for r in self.saved['lines']];lines[-1].LossPct=Decimal(96)
   saved=api.sheet_save(self.sheet['ID'],api.SheetSave(RowVersion=self.sheet['RowVersion'],Status='Price Ready',Lines=lines),self.admin)
   self.assertEqual(Decimal(saved['row']['SeasoningLossPct']),120)
-  with self.assertRaisesRegex(HTTPException,'below 100%'):api.sheet_review(self.sheet['ID'],api.Review(RowVersion=saved['row']['RowVersion'],Action='Submit'),self.admin)
+  with self.assertRaisesRegex(HTTPException,'below 100%'):submit(self.sheet['ID'],saved['row']['RowVersion'],self.admin)
   self.assertEqual(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'],self.original)
 
  def test_direct_price_without_master_survives_reopen_and_approval(self):
@@ -287,7 +298,7 @@ class Desktop(unittest.TestCase):
   self.assertEqual(reopened['lines'][-1]['DirectPriceCurrency'],'VND')
   self.assertEqual(Decimal(reopened['lines'][-1]['DirectPricePerKg']),265000)
   self.assertEqual(Decimal(result['calculation']['SeasoningUSDPerLb']),Decimal('.226796185'))
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=result['row']['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],result['row']['RowVersion'],self.admin)['row']
   self.assertEqual(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'],self.original)
   api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)
   self.accept_sheet(self.sheet['ID'])
@@ -298,7 +309,7 @@ class Desktop(unittest.TestCase):
   self.setup_recipe();lines=[RecipeLine(**r) for r in self.saved['lines']]
   lines[-1].PriceID=None;lines[-1].DirectPricePerKg=Decimal(10);lines[-1].DirectPriceCurrency='USD'
   result=api.sheet_save(self.sheet['ID'],api.SheetSave(RowVersion=self.sheet['RowVersion'],Status='Price Ready',Lines=lines),self.admin)
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=result['row']['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],result['row']['RowVersion'],self.admin)['row']
   self.cur.execute("UPDATE dbo.NPDIngredient SET Status='Block' WHERE ID=?",self.ingredient['ID'])
   with self.assertRaisesRegex(HTTPException,'active ingredient'):api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)
   self.assertEqual(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'],self.original)
@@ -310,7 +321,7 @@ class Desktop(unittest.TestCase):
   reopened=api.sheet_read(self.sheet['ID'],self.admin)
   self.assertEqual(reopened['lines'][0]['IngredientNote'],'Oil roasted nuts');self.assertEqual(reopened['lines'][-1]['Note'],'Seasoning note')
   self.assertGreater(Decimal(result['calculation']['CostFGUSDPerKg']),Decimal(result['calculation']['SeasoningUSDPerKg']))
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=result['row']['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],result['row']['RowVersion'],self.admin)['row']
   api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)
   self.accept_sheet(self.sheet['ID'])
   after=obj(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'])
@@ -348,7 +359,7 @@ class Desktop(unittest.TestCase):
   ready=api.sheet_save(self.sheet['ID'],api.SheetSave(RowVersion=draft['row']['RowVersion'],Status='Price Ready',Lines=lines),self.admin)
   self.assertEqual(ready['row']['Status'],'Price Ready')
   self.assertTrue(any('direct ingredient price' in i for i in ready['calculation']['Issues']))
-  with self.assertRaisesRegex(HTTPException,'direct ingredient price'):api.sheet_review(self.sheet['ID'],api.Review(RowVersion=ready['row']['RowVersion'],Action='Submit'),self.admin)
+  with self.assertRaisesRegex(HTTPException,'direct ingredient price'):submit(self.sheet['ID'],ready['row']['RowVersion'],self.admin)
  def test_inapplicable_selected_price_keeps_master_details_and_explains_quantity(self):
   self.setup_recipe();required=Decimal(self.saved['calculation']['Lines'][-1]['Price']['RequiredQuantity'])
   self.cur.execute('UPDATE dbo.NPDIngredientPrice SET QuantityFrom=? WHERE ID=?',required+1,self.price['ID'])
@@ -356,15 +367,15 @@ class Desktop(unittest.TestCase):
   line=preview['Lines'][-1];self.assertEqual(line['SelectedPrice']['ID'],self.price['ID']);self.assertIn('after buffer',line['PriceIssue']);self.assertIsNone(line['Price'])
 
  def test_return_does_not_publish(self):
-  self.setup_recipe();pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  self.setup_recipe();pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   returned=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Return',Comment='Review seasoning'),self.admin)['row']
   self.assertEqual(returned['ApprovalStatus'],'Returned');self.assertEqual(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'],self.original)
  def test_changed_quote_blocks_approval_without_publishing(self):
-  self.setup_recipe();pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  self.setup_recipe();pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   self.cur.execute('UPDATE dbo.NPDIngredientPrice SET UnitPrice=11 WHERE ID=?',self.price['ID'])
   with self.assertRaisesRegex(HTTPException,'changed'):api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)
  def test_approved_sheet_is_immutable(self):
-  self.setup_recipe();pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  self.setup_recipe();pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   approved=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)['row']
   self.accept_sheet(self.sheet['ID'])
   with self.assertRaisesRegex(HTTPException,'locked'):api.sheet_save(self.sheet['ID'],api.SheetSave(RowVersion=approved['RowVersion'],Status='Draft',Lines=[RecipeLine(**r) for r in self.saved['lines']]),self.admin)

@@ -50,9 +50,12 @@ def catalog(cur,include_unpriced=False):
         base=next((b for b in bases if b['ID']==row['ID']),None)
         row['Dimensions']=base['Dimensions'] if base else None
         result.append(row)
+    listed={row['MaterialID'] for row in result if row['IsPallet']}
     for material in pallet_prices_from_cursor(cur,include_unpriced=True) if include_unpriced else []:
-        if material['ID'] is not None:continue
-        result.append({**material,'IsPallet':True,'PackagingType':'Pallet','PackagingOrder':'Pallet',
+        # Also a pallet whose only prices are not per EA: it stays listed so an EA price can be added.
+        if material['MaterialID'] in listed:continue
+        listed.add(material['MaterialID'])
+        result.append({**material,'ID':None,'RowVersion':None,'QuantityFrom':None,'QuantityTo':None,'UnitUSDPrice':None,'VendorName':None,'IsPallet':True,'PackagingType':'Pallet','PackagingOrder':'Pallet',
             'UnitPrice':None,'CurrencyCode':None,'EffectiveFrom':None,'EffectiveTo':None,'TareNeedsArea':False})
     return result
 

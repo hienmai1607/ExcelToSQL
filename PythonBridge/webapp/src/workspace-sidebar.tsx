@@ -81,6 +81,12 @@ export function navigationGroups(session: Session) {
           icon: 'notes',
           allowed: has('NPD', 'NPDManager', 'Opportunity')
         },
+        {
+          key: 'sample-tracking',
+          label: 'Sample Tracking',
+          icon: 'package',
+          allowed: has('NPD', 'NPDManager', 'Opportunity', 'Packaging', 'PackagingManager')
+        },
         {key: 'npd-categories', label: 'NPD Category', icon: 'grade', allowed: has('NPD', 'NPDManager')},
         {key: 'ingredient-groups', label: 'Ingredient Group', icon: 'grade', allowed: has('NPD', 'NPDManager')}
       ]

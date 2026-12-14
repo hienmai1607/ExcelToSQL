@@ -331,7 +331,67 @@ test('linked Recipe Request protects grade and requirement controls in Opportuni
   await expect(opportunity.getByRole('button', {name: 'Edit Opportunity grade snapshot', exact: true})).toHaveCount(0);
   await opportunity.getByText('Recipe requirements', {exact: true}).click();
   await expect(opportunity.getByLabel('Recipe special comments item 1', {exact: true})).toBeDisabled();
+  // A sample can still be asked for after the recipe is requested.
+  await expect(opportunity.getByLabel('Recipe sample required item 1', {exact: true})).toBeEnabled();
 });
+test('Sample required is ticked in the Recipe and Packaging requirements and shown when requesting', async ({
+  page
+}, info) => {
+  let saved: Record<string, unknown> = {};
+  await setup(page, false, true);
+  await page.route('**/api/opportunity/batch', route => {
+    saved = route.request().postDataJSON().item_rows[0];
+    return route.fulfill({
+      json: {header_results: [{RowNum: 1, Status: 'OK'}], item_results: [{RowNum: 2, Status: 'OK'}]}
+    });
+  });
+  await page.getByRole('button', {name: 'Edit Opportunity OPP-RECIPE', exact: true}).click();
+  const opportunity = page.getByRole('dialog', {name: 'Edit Opportunity', exact: true});
+  await opportunity.getByText('Recipe requirements', {exact: true}).click();
+  await opportunity.getByText('Packaging requirements', {exact: true}).click();
+  await opportunity.getByLabel('Recipe sample required item 1', {exact: true}).check();
+  await opportunity.getByLabel('Packaging sample required item 1', {exact: true}).check();
+  await page.screenshot({path: info.outputPath('sample-required.png')});
+  await opportunity.getByRole('button', {name: 'Review & save', exact: true}).click();
+  await page
+    .getByRole('button', {name: /^(Save|Confirm)/})
+    .last()
+    .click();
+  await expect.poll(() => saved.RecipeSampleRequired).toBe(true);
+  expect(saved.PackagingSampleRequired).toBe(true);
+});
+for (const [tab, name] of [
+  ['Packaging Request', 'Opportunity items'],
+  ['Recipe Request', 'Opportunity Recipe Request items']
+])
+  test('the ' + tab + ' tab marks items whose sample is required', async ({page}, info) => {
+    await setup(page, false, true);
+    await page.route('**/api/opportunity/grid*', route =>
+      route.fulfill({
+        json: {
+          rows: [
+            {
+              ...item,
+              RecipeSampleRequired: true,
+              PackagingSampleRequired: true,
+              ProductGradeSnapshot: JSON.stringify({...snapshot, RequiresRecipeConfirmation: true})
+            }
+          ],
+          total: 1,
+          page: 1
+        }
+      })
+    );
+    await page.reload();
+    const signIn = page.getByRole('button', {name: 'Sign in', exact: true});
+    await signIn.click({timeout: 3000}).catch(() => {});
+    await page.getByRole('button', {name: 'View details', exact: true}).click();
+    await page.getByRole('button', {name: tab, exact: true}).click();
+    const table = page.getByRole('table', {name, exact: true});
+    await expect(table.getByRole('columnheader', {name: 'Sample', exact: true})).toBeVisible();
+    await expect(table.getByText('Sample required')).toBeVisible();
+    await page.screenshot({path: info.outputPath('indicator.png')});
+  });
 
 test('Opportunity opens linked request and sheet in read-only views without leaving its items', async ({page}) => {
   const writes = await setup(page, true);

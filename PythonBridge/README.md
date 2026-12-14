@@ -10,7 +10,7 @@ Test suite status: [November 2026 refresh, fixes and known failing specs](docs/t
 
 Architecture and performance: [November 2026 measured improvements, CI, formatting and screen addresses](docs/architecture-performance-2026-11.md).
 
-Next migration, not yet in a VM bundle: [172 (Vendor master shared with NPD)](docs/vendor-master-npd.md); apply it after 167-171.
+Next migrations, not yet in a VM bundle; apply them in order after 167-171: [172 (Vendor master shared with NPD)](docs/vendor-master-npd.md), [173 (Sample Tracking)](docs/sample-tracking.md) and [174 (Recipe Code approval)](docs/recipe-codes.md#approval).
 
 Latest VM upgrade: [migrations 167-171 (Ingredient profile, Recipe Codes, NPD masters)](docs/vm-upgrade-167-to-171.md), for databases through 166.
 

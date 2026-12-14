@@ -22,6 +22,14 @@ test('mix child pricing does not require Shipping D3 even on its last packaging 
   await editor.getByLabel('Secondary Type', {exact: true}).selectOption('Carton');
   await editor.getByRole('button', {name: 'Secondary Pricing Calculator', exact: true}).click();
   const calculator = page.getByRole('dialog', {name: 'Secondary Pricing Calculator', exact: true});
+  // The help tip beside the title opens on request, not with the window.
+  const tip = calculator.getByRole('tooltip').filter({hasText: 'Effective prices today'});
+  await expect(calculator.getByLabel('Close pricing calculator')).toBeVisible();
+  await expect(tip).toBeHidden();
+  await page.keyboard.press('Tab');
+  await expect(tip).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(tip).toBeHidden();
   await calculator.getByRole('button', {name: 'Add PKG-Jar price 2'}).click();
   await expect(calculator.getByLabel('Parent D3', {exact: true})).not.toHaveAttribute('required', '');
   await calculator.getByRole('button', {name: 'Calculate pricing', exact: true}).click();

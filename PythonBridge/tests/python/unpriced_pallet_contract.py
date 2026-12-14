@@ -33,6 +33,13 @@ class UnpricedPallet(unittest.TestCase):
   self.assertIsNone(catalog['ID'])
   self.assertTrue(catalog['IsPallet'])
   self.assertIsNotNone(self.cur.execute("SELECT ID FROM dbo.v_PalletSizeChoice WHERE PalletSize=? AND ChoiceSource='Material'",row['PalletSize']).fetchval())
+ def test_pallet_priced_only_per_area_stays_listed_without_a_price(self):
+  currency=self.cur.execute("SELECT ID FROM dbo.Currency WHERE CurrencyCode='USD'").fetchval()
+  self.cur.execute("INSERT dbo.PackagingPrice(MaterialID,CurrencyID,PriceBasis,QuantityFrom,UnitPrice,EffectiveFrom,Status,CreatedBy) VALUES(?,?,'m2',0,15,'2000-01-01','Active',?)",self.mid,currency,self.ctx.user_id)
+  rows=[r for r in api.catalog(self.cur,include_unpriced=True) if r['MaterialID']==self.mid]
+  self.assertEqual(len(rows),1)
+  self.assertIsNone(rows[0]['ID'])
+  self.assertIsNone(rows[0]['UnitPrice'])
  def test_new_price_becomes_calculable_without_recreating_material(self):
   from packaging_api import price_save,PackagingPriceBatch
   currency=self.cur.execute("SELECT ID FROM dbo.Currency WHERE CurrencyCode='USD'").fetchval()

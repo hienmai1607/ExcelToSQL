@@ -18,7 +18,9 @@ const fields: Record<string, string> = {
   ItemDescription: 'Item description',
   AnnualUnit: 'Annual units',
   EstPctAwarded: 'Estimated award %',
-  ShelfPrice: 'Shelf price'
+  ShelfPrice: 'Shelf price',
+  RecipeSampleRequired: 'Recipe sample required',
+  PackagingSampleRequired: 'Packaging sample required'
 };
 const value = (v: unknown) => (v === null ? '(blank)' : v === '' ? '(empty text)' : String(v ?? ''));
 export function OpportunityChanges(props: {id: number; number: string; onClose: () => void}) {

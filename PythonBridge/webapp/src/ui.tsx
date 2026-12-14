@@ -332,8 +332,14 @@ export function Modal({
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const node = ref.current!;
-    if (!hidden) node.showModal();
-    else node.close();
+    if (!hidden) {
+      node.showModal();
+      // The browser focuses the first control. When that is a help icon its tip would open by itself.
+      if (document.activeElement?.matches('.info-tip')) {
+        node.tabIndex = -1;
+        node.focus();
+      }
+    } else node.close();
     return () => node.close();
   }, [hidden]);
   // Ctrl+S (Cmd+S) saves from anywhere in the dialog: it presses the dialog's own enabled save button,

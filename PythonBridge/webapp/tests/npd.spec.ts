@@ -135,6 +135,7 @@ async function setup(page: Page, role = 'member', approval = 'Draft') {
     RequestItemID: 11,
     Status: 'Price Ready',
     ApprovalStatus: approval,
+    CodeStatus: 'Approved',
     ...item,
     ID: 21,
     AnnualUnit: '100000',
@@ -348,7 +349,8 @@ test('manager modifies a submitted recipe and approves its current edits without
   await page.getByRole('navigation').getByRole('button', {name: 'Recipe Sheets', exact: true}).click();
   await page.getByRole('button', {name: 'RCP-1', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'RCP-1', exact: true});
-  await expect(dialog.getByRole('button', {name: 'Create Recipe Code', exact: true})).toBeEnabled();
+  // The recipe was approved before the sheet was submitted: the manager changes prices here, not the recipe.
+  await expect(dialog.getByRole('button', {name: 'Create Recipe Code', exact: true})).toHaveCount(0);
   await expect(dialog.getByRole('button', {name: 'Save changes', exact: true})).toBeVisible();
   await expect(dialog.getByRole('button', {name: 'Submit for approval', exact: true})).toHaveCount(0);
   await dialog.getByLabel('Price line 3', {exact: true}).selectOption('direct');

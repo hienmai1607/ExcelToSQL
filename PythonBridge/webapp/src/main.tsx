@@ -1,6 +1,6 @@
 // Must stay first: fixes the stylesheet cascade order before any page module loads.
 import './styles';
-import {useSalesReviews, SalesReviewCell} from './sales-response-review';
+import {useSalesReviews, SalesReviewCell, pendingPackagingReview} from './sales-response-review';
 import {OpportunityRecipeRequests} from './opportunity-recipe-requests';
 
 import {DateInput} from './date-input';
@@ -20,6 +20,7 @@ import {newId} from './id';
 import {ResizableTable, ColumnResizer, columnWidth} from './column-widths';
 import {mixItemTree} from './opportunity-mix';
 import {opportunityDisplay} from './number-format';
+import {SampleMark} from './sample-flag';
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {lazyComponent} from './lazy-component';
@@ -30,6 +31,7 @@ import {goTo, readRoute, useRoute} from './route';
 // (build.cssCodeSplit=false) so the stylesheet cascade order is unchanged.
 const NPDWorkspace = lazyComponent(() => import('./npd').then(m => m.NPDWorkspace));
 const NPDMasters = lazyComponent(() => import('./npd-masters').then(m => m.NPDMasters));
+const SampleTracking = lazyComponent(() => import('./sample-tracking').then(m => m.SampleTracking));
 const PackagingConfigs = lazyComponent(() => import('./packaging-configs').then(m => m.PackagingConfigs));
 const Administrator = lazyComponent(() => import('./administrator').then(m => m.Administrator));
 const ContainerMaster = lazyComponent(() => import('./container-master').then(m => m.ContainerMaster));
@@ -148,6 +150,7 @@ function App() {
               'recipe-requests',
               'recipe-sheets',
               'recipe-codes',
+              'sample-tracking',
               'npd-categories',
               'ingredient-groups',
               'grade-densities',
@@ -214,6 +217,8 @@ function App() {
                 <NPDWorkspace key={tab} page={tab} session={session} />
               ) : tab === 'npd-categories' || tab === 'ingredient-groups' ? (
                 <NPDMasters key={tab} entity={tab} canWrite={pageAccess(session, tab, true)} />
+              ) : tab === 'sample-tracking' ? (
+                <SampleTracking />
               ) : tab === 'packaging-configs' ? (
                 <PackagingConfigs />
               ) : tab === 'containers' && session.is_admin ? (
@@ -277,7 +282,7 @@ function Opportunities({session}: {session: Session}) {
   const [recipeTab, setRecipeTab] = useState(false);
   const [expandedMixes, setExpandedMixes] = useState<Set<number>>(new Set());
   const [summaryItem, setSummaryItem] = useState<Row | null>(null);
-  const [linkedRequest, setLinkedRequest] = useState<{id: number; number: string} | null>(null);
+  const [linkedRequest, setLinkedRequest] = useState<{id: number; number: string; itemID: number} | null>(null);
   const [allLossRows, setAllLossRows] = useState<Row[] | null>(null);
   const itemSettingsSaved = useRef(false);
   const [log, setLog] = useState<{id: number; number: string} | null>(null);
@@ -289,7 +294,7 @@ function Opportunities({session}: {session: Session}) {
   const [stageSummary, setStageSummary] = useState(false);
   const itemColumns =
       itemTab === 'packaging'
-        ? ['ProductCode', 'ProductName', 'RequestedLayerCount', 'PackagingRequestNumber']
+        ? ['ProductCode', 'PackagingSampleRequired', 'ProductName', 'RequestedLayerCount', 'PackagingRequestNumber']
         : itemTabColumns(itemView.view, itemTab),
     showPackaging = itemTab === 'packaging';
   const headerSort = JSON.stringify(headerView.view.sort),
@@ -586,6 +591,8 @@ function Opportunities({session}: {session: Session}) {
           id={linkedRequest.id}
           number={linkedRequest.number}
           onClose={() => setLinkedRequest(null)}
+          review={pendingPackagingReview(salesReviews.packaging, linkedRequest.id, linkedRequest.itemID)}
+          onReviewed={refreshSales}
         />
       )}
       {summaryItem && selected && (
@@ -928,7 +935,7 @@ function Opportunities({session}: {session: Session}) {
                   aria-label="Opportunity items"
                   disabled={!itemView.canSave}
                   columns={itemColumns}
-                  widths={itemView.view.column_widths}
+                  widths={{...itemView.view.column_widths, PackagingSampleRequired: 90}}
                   leading={[showPackaging ? 144 : 200]}
                   trailing={showPackaging ? [340] : []}
                   onResize={(key, width) =>
@@ -952,9 +959,13 @@ function Opportunities({session}: {session: Session}) {
                       <th>
                         <span className="sr-only">{showPackaging ? 'Select' : 'Packaging status'}</span>
                       </th>
-                      {itemColumns.map(c => (
-                        <ViewHeading key={c} column={c} control={itemView} />
-                      ))}
+                      {itemColumns.map(c =>
+                        c === 'PackagingSampleRequired' ? (
+                          <th key={c}>Sample</th>
+                        ) : (
+                          <ViewHeading key={c} column={c} control={itemView} />
+                        )
+                      )}
                       {showPackaging && <th>Response / Sales review</th>}
                     </tr>
                   </thead>
@@ -1035,6 +1046,8 @@ function Opportunities({session}: {session: Session}) {
                             <td key={c}>
                               {c === 'ItemStage' ? (
                                 <Badge value={item[c]} />
+                              ) : c === 'PackagingSampleRequired' ? (
+                                <SampleMark kind="Packaging" show={item[c]} />
                               ) : c === 'PackagingRequestNumber' &&
                                 String(item[c] ?? '').trim() &&
                                 Number.isSafeInteger(Number(item.PackagingRequestID)) &&
@@ -1044,7 +1057,11 @@ function Opportunities({session}: {session: Session}) {
                                   className="record-link"
                                   aria-label={'View Packaging Request ' + item[c]}
                                   onClick={() =>
-                                    setLinkedRequest({id: Number(item.PackagingRequestID), number: String(item[c])})
+                                    setLinkedRequest({
+                                      id: Number(item.PackagingRequestID),
+                                      number: String(item[c]),
+                                      itemID: id
+                                    })
                                   }
                                 >
                                   {text(item[c])}

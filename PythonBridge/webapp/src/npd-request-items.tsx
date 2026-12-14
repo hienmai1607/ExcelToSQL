@@ -4,6 +4,7 @@ import {useEffect, useRef, useState} from 'react';
 import {date, text, type Row} from './api';
 import {IconButton} from './icons';
 import {Badge, Notification, Pager} from './ui';
+import {SampleMark} from './sample-flag';
 import {npd, recipeRequestState, type NPDRow} from './npd-model';
 
 const tabs = {all: 'All Fields', product: 'Product Info', requirements: 'Recipe Request', sheets: 'Recipe Sheet'};
@@ -196,6 +197,12 @@ export function RecipeRequestItems({
         label
       );
     }
+    if (key === 'ProductName')
+      return (
+        <>
+          {text(item[key])} <SampleMark kind="Recipe" show={item.RecipeSampleRequired} />
+        </>
+      );
     if (key === 'LaunchingDate') return date(item[key]);
     if (['AnnualUnit', 'WeightGrams', 'EstimatedAwardedMT'].includes(key)) return numeric(item[key]);
     return text(item[key]);

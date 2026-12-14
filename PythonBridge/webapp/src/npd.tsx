@@ -14,12 +14,17 @@ import {IngredientEditor, loadIngredientOptions, type IngredientOptions, type In
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {call, date, text, type Row, type Session} from './api';
 import {Icon, IconButton} from './icons';
+import {SalesDecision} from './sales-decision';
+import type {SalesReview} from './sales-response-review';
+import {SampleMark} from './sample-flag';
 import {Badge, Modal, Notification, Pager, InfoTip, SaveHint} from './ui';
 import {AddMasterButton, canCreateMaster} from './add-master-button';
 import {InlineMasterCreate} from './inline-master-create';
 import {pageAccess, workspacePages} from './workspace-access';
 import {
   isManual,
+  recipeNo,
+  recipeNoDigits,
   kgUnit,
   recipeMT,
   npd,
@@ -34,7 +39,8 @@ import {
   type NPDLookups,
   type RecipeLine,
   type RecipeCalculation,
-  type RecipeDuplicate
+  type RecipeDuplicate,
+  type RecipeNumbering
 } from './npd-model';
 import './npd.css';
 import {goTo, readRoute, sheetIdFrom, sheetNumber, useRoute} from './route';
@@ -124,13 +130,13 @@ function MasterButton({
 
 /** One sentence telling the viewer why a Recipe Sheet or Recipe Code cannot be edited. */
 function readOnlyReason(row: NPDRow, viewOnly: boolean, recipeOnly: boolean) {
-  const approval = String(row.ApprovalStatus ?? '');
+  const approval = String((recipeOnly ? row.CodeStatus : row.ApprovalStatus) ?? '');
   if (approval === 'Approved' && recipeOnly) return 'Approved — read-only. To change it, create a new version.';
   if (approval === 'Approved')
     return 'Approved — values are read-only. To change them, add a new Recipe Sheet from its Recipe Request.';
   if (recipeOnly && row.ReusedSheetID) return 'Read-only — this recipe is selected from a Recipe Code.';
   if (approval === 'Pending' && recipeOnly)
-    return 'Its Recipe Sheet is waiting for approval — read-only until the manager returns that sheet.';
+    return 'Waiting for approval — read-only until the manager approves or returns this Recipe Code.';
   if (approval === 'Pending') return 'Submitted for approval — read-only until the manager returns it.';
   if (viewOnly) return 'View only — open it from ' + (recipeOnly ? 'Recipe Code' : 'Recipe Sheets') + ' to edit it.';
   return 'Read-only — only the PIC can edit Draft or Returned recipes.';
@@ -1145,7 +1151,8 @@ function RequestDetail({
           <section className="npd-request-item" key={item.ID} id={'npd-request-item-' + item.ID}>
             <div className="npd-item-header">
               <h3 title={text(item.ProductCode) + ' - ' + text(item.ProductName)}>
-                {text(item.ProductCode)} · {text(item.ProductName)}
+                {text(item.ProductCode)} · {text(item.ProductName)}{' '}
+                <SampleMark kind="Recipe" show={item.RecipeSampleRequired} />
               </h3>
               <Field label="Net weight (g)">
                 <output>{number(item.WeightGrams)}</output>
@@ -1368,9 +1375,12 @@ function SheetEditor({
   editCode = false,
   draft,
   onSaved,
-  readOnly = false
+  readOnly = false,
+  headerActions
 }: {
   readOnly?: boolean;
+  /** Buttons in the header, before Close (the Sales decision). */
+  headerActions?: ReactNode;
   /** The Recipe Code only: the recipe is edited here, without request details or prices. A Recipe Sheet edits only prices. */
   code?: boolean;
   /** Open the Recipe Code popup of a new Recipe Sheet. */
@@ -1394,7 +1404,13 @@ function SheetEditor({
     [calculation, setCalculation] = useState<RecipeCalculation | null>(null),
     [status, setStatus] = useState('Draft'),
     [exchangeRate, setExchangeRate] = useState(''),
-    [recipe, setRecipe] = useState({category: '', description: ''}),
+    // number: typed by NPD; null or empty = automatic.
+    [recipe, setRecipe] = useState<{category: string; description: string; number: string | null}>({
+      category: '',
+      description: '',
+      number: null
+    }),
+    [numbering, setNumbering] = useState<RecipeNumbering>(null),
     [reusing, setReusing] = useState(false),
     [duplicate, setDuplicate] = useState<RecipeDuplicate>(null),
     [busy, setBusy] = useState(false),
@@ -1462,8 +1478,10 @@ function SheetEditor({
     setExchangeRate(String(result.row.ExchangeRateVNDPerUSD ?? ''));
     setRecipe({
       category: String(result.row.RecipeCategoryID ?? ''),
-      description: String(result.row.NPDDescription ?? '')
+      description: String(result.row.NPDDescription ?? ''),
+      number: null
     });
+    setNumbering(null);
     setDuplicate(preview.duplicate ?? null);
     setCalculation(current?.Lines ? current : null);
     setDirty(next.some((line, index) => line !== result.lines[index]));
@@ -1500,18 +1518,40 @@ function SheetEditor({
         }))
     ];
   };
-  // A Recipe Code without a request is approved with the Recipe Sheets that select it.
+  // The recipe is approved first, in its Recipe Code; then the Recipe Sheet with its prices.
+  const codeStatus = String(row?.CodeStatus ?? 'Draft'),
+    ownCode = !readOnly && !draft && !!row?.RecipeCode && !reused,
+    canSubmitCode = ownCode && owns(session, row!) && ['Draft', 'Returned'].includes(codeStatus),
+    canReviewCode = ownCode && codeStatus === 'Pending' && manager(session);
+  const codeBlocked =
+    !row || recipeOnly || codeStatus === 'Approved'
+      ? ''
+      : !row.RecipeCode
+        ? 'Create the Recipe Code first.'
+        : codeStatus === 'Pending'
+          ? `Recipe Code ${row.RecipeCode} is waiting for approval.`
+          : `Recipe Code ${row.RecipeCode} must be approved first.`;
   const managerReview = !readOnly && !!row && !manualRecipe && row.ApprovalStatus === 'Pending' && manager(session);
   const canWrite =
     !readOnly &&
     !!row &&
     !(code && reused) &&
+    // An approved recipe changes only from its Recipe Sheet, or as a new version.
+    !(recipeOnly && (codeStatus === 'Pending' || (codeStatus === 'Approved' && !draft))) &&
     ((owns(session, row) && ['Draft', 'Returned'].includes(String(row.ApprovalStatus))) ||
-      (managerReview && editable(session, 'recipe-sheets')));
+      (managerReview && !recipeOnly && editable(session, 'recipe-sheets')));
   const recipeBody = () => ({
     RecipeCategoryID: Number(recipe.category) || null,
-    NPDDescription: recipe.description.trim() || null
+    NPDDescription: recipe.description.trim() || null,
+    ...(Number(recipe.number) ? {RecipeNo: Number(recipe.number)} : {})
   });
+  // Until a preview says which number a save gives, show the saved one.
+  const savedNumber = row?.RecipeCode ? String(row.RecipeCode).split('.')[0].slice(-4) : '',
+    autoNumber = numbering?.RecipeNo
+      ? recipeNo(numbering.RecipeNo)
+      : recipe.category === String(row?.RecipeCategoryID ?? '')
+        ? savedNumber
+        : '';
   function changeRecipe(patch: Partial<typeof recipe>) {
     setRecipe(r => ({...r, ...patch}));
     setDirty(true);
@@ -1525,19 +1565,21 @@ function SheetEditor({
   async function refreshPricing(nextLines: RecipeLine[], sequence: number, recipeDetails = details) {
     setPricing(true);
     try {
-      const result = await call<{calculation: RecipeCalculation; duplicate?: RecipeDuplicate}>(
-        `/api/npd/sheets/${id}/preview`,
-        {
-          RowVersion: row?.RowVersion,
-          Status: 'Draft',
-          ExchangeRateVNDPerUSD: exchangeRate || null,
-          Lines: nextLines,
-          RecipeDetails: recipeDetails,
-          ...recipeBody()
-        }
-      );
+      const result = await call<{
+        calculation: RecipeCalculation;
+        duplicate?: RecipeDuplicate;
+        number?: RecipeNumbering;
+      }>(`/api/npd/sheets/${id}/preview`, {
+        RowVersion: row?.RowVersion,
+        Status: 'Draft',
+        ExchangeRateVNDPerUSD: exchangeRate || null,
+        Lines: nextLines,
+        RecipeDetails: recipeDetails,
+        ...recipeBody()
+      });
       if (sequence === pricingSequence.current) {
         setDuplicate(result.duplicate ?? null);
+        setNumbering(result.number ?? null);
         setCalculation(result.calculation);
         setLines(current => {
           const next = recipeDetails ? recipeLines(result.calculation.Lines) : current;
@@ -1604,6 +1646,8 @@ function SheetEditor({
       if (save && result.row) {
         setDetails(result.calculation.RecipeDetails ?? details);
         setRow(result.row);
+        setRecipe(r => ({...r, number: null}));
+        setNumbering(null);
         setLines(result.lines || recipeLines(result.calculation.Lines));
         setDirty(false);
         onSaved?.();
@@ -1685,6 +1729,25 @@ function SheetEditor({
       setBusy(false);
     }
   }
+  async function reviewCode(Action: 'Submit' | 'Approve' | 'Return') {
+    cancelPreview();
+    setBusy(true);
+    setError('');
+    try {
+      await npd.save(`sheets/${id}/code-review`, {
+        RowVersion: row?.RowVersion,
+        Action,
+        Comment: Action === 'Submit' ? null : comment.trim() || null
+      });
+      setComment('');
+      if (code && onSaved) onSaved();
+      else await load();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function masterSaved(saved: NPDRow) {
     const target = master!;
     setMaster(null);
@@ -1740,7 +1803,9 @@ function SheetEditor({
   const people = row && (
     <>
       <Fact label="PIC">{text(row.PIC)}</Fact>
-      {row.ApprovalStatus === 'Approved' && <Fact label="Approved by">{text(row.ApprovedByName)}</Fact>}
+      {(recipeOnly ? codeStatus : row.ApprovalStatus) === 'Approved' && (
+        <Fact label="Approved by">{text(recipeOnly ? row.CodeApprovedByName : row.ApprovedByName)}</Fact>
+      )}
     </>
   );
   const heading = text(row?.ProductCode) + ' · ' + text(row?.ProductName);
@@ -1825,25 +1890,49 @@ function SheetEditor({
                   ) : (
                     '—'
                   )}
-                  {canWrite && !reused && (
+                  {!!row.RecipeCode && (
+                    <span
+                      className={'badge ' + codeStatus.toLowerCase()}
+                      aria-label={'Recipe Code approval: ' + codeStatus}
+                      title="The Recipe Code is approved before its Recipe Sheet"
+                    >
+                      {codeStatus}
+                    </span>
+                  )}
+                  {canWrite && !managerReview && !reused && (
                     <IconButton
                       icon={row.RecipeCode ? 'edit' : 'plus'}
                       label={row.RecipeCode ? 'Edit Recipe Code' : 'Create Recipe Code'}
-                      disabled={busy}
+                      title={
+                        codeStatus === 'Pending'
+                          ? 'This Recipe Code is waiting for approval'
+                          : codeStatus === 'Approved'
+                            ? 'Edit Recipe Code: a change becomes a new version that needs approval'
+                            : undefined
+                      }
+                      disabled={busy || codeStatus === 'Pending'}
                       onClick={() => setPopup('edit')}
+                    />
+                  )}
+                  {!readOnly && linkedCode && linkedCode.CodeStatus === 'Pending' && manager(session) && (
+                    <IconButton
+                      icon="check"
+                      label="Review Recipe Code"
+                      disabled={busy || dirty}
+                      onClick={() => setPopup('linked')}
                     />
                   )}
                   {canWrite && !managerReview && linkedCode && owns(session, linkedCode) && (
                     <IconButton
                       icon="edit"
                       label="Edit Recipe Code"
-                      disabled={busy || dirty || linkedCode.ApprovalStatus === 'Pending'}
+                      disabled={busy || dirty || linkedCode.CodeStatus === 'Pending'}
                       title={
-                        linkedCode.ApprovalStatus === 'Pending'
-                          ? 'Another Recipe Sheet with this Recipe Code is waiting for approval'
+                        linkedCode.CodeStatus === 'Pending'
+                          ? 'This Recipe Code is waiting for approval'
                           : dirty
                             ? 'Edit Recipe Code: save the Recipe Sheet first'
-                            : 'Edit Recipe Code'
+                            : 'Edit Recipe Code, or submit it for approval'
                       }
                       onClick={() => setPopup('linked')}
                     />
@@ -1853,7 +1942,7 @@ function SheetEditor({
                       icon="search"
                       label="Select Recipe Code"
                       title="Select another Recipe Code"
-                      disabled={busy}
+                      disabled={busy || (!reused && codeStatus === 'Pending')}
                       onClick={() => setReusing(true)}
                     />
                   )}
@@ -1871,19 +1960,20 @@ function SheetEditor({
             )}
             {!recipeOnly && <Badge value={row.Status} />}
             <span
-              className={'badge ' + String(row.ApprovalStatus).toLowerCase()}
-              aria-label={'Approval status: ' + text(row.ApprovalStatus)}
+              className={'badge ' + String(recipeOnly ? codeStatus : row.ApprovalStatus).toLowerCase()}
+              aria-label={'Approval status: ' + text(recipeOnly ? codeStatus : row.ApprovalStatus)}
               title={
                 recipeOnly
-                  ? 'A Recipe Code is approved together with its Recipe Sheet.'
+                  ? 'The NPD manager approves the recipe here, before the Recipe Sheets that use it.'
                   : 'Manager approval status. Draft means not yet submitted; Sales acceptance publishes manager-approved Price Ready or Final recipes to TCB.'
               }
             >
-              Approval: {text(row.ApprovalStatus)}
+              Approval: {text(recipeOnly ? codeStatus : row.ApprovalStatus)}
             </span>
             {!recipeOnly && row.SalesReviewStatus === 'Pending' && <Badge value="Awaiting Sales" />}
           </>
         )}
+        {row && headerActions}
         <IconButton icon="close" label={'Close ' + noun} onClick={onClose} />
       </header>
       <div className="npd-body">
@@ -1891,7 +1981,9 @@ function SheetEditor({
         {row && !canWrite && (
           <p className="npd-readonly-note" role="note">
             <Icon name="lock" />
-            {readOnlyReason(row, readOnly, recipeOnly)}
+            {headerActions
+              ? 'Approved by the NPD manager. Accept it for the Opportunity, or return it with a reason.'
+              : readOnlyReason(row, readOnly, recipeOnly)}
           </p>
         )}
         {row && (
@@ -1920,6 +2012,23 @@ function SheetEditor({
                     name="Name"
                     disabled={!canWrite || busy || locked}
                     onChange={category => changeRecipe({category})}
+                  />
+                </Field>
+                <Field label="Recipe No.">
+                  <input
+                    aria-label="Recipe No."
+                    className="npd-recipe-no"
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder="Auto"
+                    title="4-digit number in the Recipe Code. Leave it empty to number automatically."
+                    aria-invalid={!!numbering?.Error}
+                    value={recipe.number ?? autoNumber}
+                    disabled={!canWrite || busy || locked}
+                    onChange={e => changeRecipe({number: recipeNoDigits(e.target.value)})}
+                    onBlur={() =>
+                      setRecipe(r => ({...r, number: Number(r.number) ? recipeNo(Number(r.number)) : null}))
+                    }
                   />
                 </Field>
                 <Field label="NPD Description *">
@@ -1953,7 +2062,10 @@ function SheetEditor({
                     {
                       <span>
                         Uses {linkedCode ? '' : 'approved '}Recipe Code <strong>{text(row.RecipeCode)}</strong>
-                        {linkedCode && ' (PIC: ' + text(linkedCode.PIC) + '), which is approved with this Recipe Sheet'}
+                        {linkedCode &&
+                          ' (PIC: ' +
+                            text(linkedCode.PIC) +
+                            '), which must be approved before this Recipe Sheet is submitted'}
                         .
                       </span>
                     }
@@ -1975,6 +2087,11 @@ function SheetEditor({
                 <InfoTip text="Ratios must total 100%. Keep only the Level 1 grades involved in seasoning. Ratios describe those grades; ingredient quantities use the retained grades’ share of estimated awarded MT. Ingredient loss buffers required quantities and pricing tiers. Seasoning cost is added directly in TCB. TCB receives this sheet after manager approval and Sales acceptance." />
               </div>
             )}
+            {recipeOnly && numbering?.Error && (
+              <p className="field-error" role="alert">
+                {numbering.Error}
+              </p>
+            )}
             {!recipeOnly && (
               <div className="npd-sheet-header" aria-label={noun + ' header'}>
                 <Field label="Status">
@@ -1994,6 +2111,13 @@ function SheetEditor({
                     }}
                   />
                 </Field>
+                {!!row.RecipeSampleRequired && (
+                  <Field label="Customer sample">
+                    <output>
+                      <SampleMark kind="Recipe" show /> required
+                    </output>
+                  </Field>
+                )}
                 <Field label="Net weight (g)">
                   <output>
                     {Number(row.WeightGrams).toLocaleString(undefined, {
@@ -2137,7 +2261,8 @@ function SheetEditor({
               <RecipeIngredientChecks ids={lines.flatMap(l => l.IngredientID ?? [])} lookups={lookup} />
             )}
             {!!row.ReviewComment && <p>Review note: {text(row.ReviewComment)}</p>}
-            {managerReview && !recipeOnly && (
+            {!!row.CodeComment && <p>Recipe Code review note: {text(row.CodeComment)}</p>}
+            {((managerReview && !recipeOnly) || canReviewCode) && (
               <Field label="Review note">
                 <textarea rows={1} maxLength={2000} value={comment} onChange={e => setComment(e.target.value)} />
               </Field>
@@ -2193,7 +2318,7 @@ function SheetEditor({
           </span>
         </div>
         <div className="npd-actions">
-          {onOpen && recipeOnly && row?.ApprovalStatus === 'Approved' && editable(session, 'recipe-sheets') && (
+          {onOpen && recipeOnly && codeStatus === 'Approved' && editable(session, 'recipe-sheets') && (
             <button className="primary" disabled={busy} onClick={() => void act(newVersion)}>
               New version
             </button>
@@ -2206,7 +2331,7 @@ function SheetEditor({
                 </span>
               )}
               {/* Save stores edits only: enabled once something changed (a manager's Save changes keeps the sheet Pending). */}
-              <SaveHint reason={busy || dirty ? '' : 'No changes yet.'} />
+              <SaveHint reason={busy || dirty ? '' : codeBlocked || 'No changes yet.'} />
               <button
                 className="primary"
                 disabled={busy || !dirty}
@@ -2217,9 +2342,11 @@ function SheetEditor({
               </button>
               {!managerReview && !recipeOnly && (
                 <button
+                  title={codeBlocked || undefined}
                   disabled={
                     busy ||
                     dirty ||
+                    !!codeBlocked ||
                     status === 'Draft' ||
                     Number(
                       calculation?.LossWeightBasis === 'Recipe'
@@ -2232,6 +2359,34 @@ function SheetEditor({
                   Submit for approval
                 </button>
               )}
+            </>
+          )}
+          {canSubmitCode && (
+            <button
+              className={recipeOnly ? undefined : 'primary'}
+              title={
+                dirty
+                  ? 'Save changes before submitting the Recipe Code'
+                  : 'The NPD manager approves the recipe, without prices'
+              }
+              disabled={busy || dirty}
+              onClick={() => void reviewCode('Submit')}
+            >
+              Submit Recipe Code
+            </button>
+          )}
+          {canReviewCode && (
+            <>
+              <button
+                title="Return the recipe to the PIC with a review note"
+                disabled={busy || dirty || !comment.trim()}
+                onClick={() => void reviewCode('Return')}
+              >
+                Return Recipe Code
+              </button>
+              <button className="primary" disabled={busy || dirty} onClick={() => void reviewCode('Approve')}>
+                Approve Recipe Code
+              </button>
             </>
           )}
           {managerReview && !recipeOnly && (
@@ -2358,12 +2513,17 @@ export function LinkedRecipeRecord({
   kind,
   id,
   focusItem,
-  onClose
+  onClose,
+  reviews = [],
+  onReviewed
 }: {
   kind: 'request' | 'sheet';
   id: number;
   focusItem?: number;
   onClose: () => void;
+  /** Sales reviews: their Recipe Sheets show Accept / Return in the header to the person who decides. */
+  reviews?: SalesReview[];
+  onReviewed?: () => void;
 }) {
   const session = useSession(),
     [lookup, setLookup] = useState<NPDLookups | null>(null),
@@ -2390,11 +2550,30 @@ export function LinkedRecipeRecord({
       active = false;
     };
   }, [kind, id, retry]);
+  const decision = (sheetID: number) => {
+    const review = reviews.find(r => r.Kind === 'recipe' && r.CanReview && r.ID === sheetID);
+    return review ? (
+      <SalesDecision
+        review={review}
+        onDone={() => {
+          onClose();
+          onReviewed?.();
+        }}
+      />
+    ) : undefined;
+  };
   if (lookup && (kind === 'sheet' || request))
     return (
       <>
         {kind === 'sheet' ? (
-          <SheetEditor id={id} lookups={lookup} session={session} readOnly onClose={onClose} />
+          <SheetEditor
+            id={id}
+            lookups={lookup}
+            session={session}
+            readOnly
+            headerActions={decision(id)}
+            onClose={onClose}
+          />
         ) : (
           <RequestDetail
             row={request!}
@@ -2406,7 +2585,16 @@ export function LinkedRecipeRecord({
             onSheet={setSheet}
           />
         )}{' '}
-        {sheet && <SheetEditor id={sheet} lookups={lookup} session={session} readOnly onClose={() => setSheet(null)} />}
+        {sheet && (
+          <SheetEditor
+            id={sheet}
+            lookups={lookup}
+            session={session}
+            readOnly
+            headerActions={decision(sheet)}
+            onClose={() => setSheet(null)}
+          />
+        )}
       </>
     );
   return (

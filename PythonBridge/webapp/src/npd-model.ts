@@ -79,6 +79,11 @@ export type RecipeDuplicate = {
   /** Another version of this same recipe. */
   SameRecipe?: boolean;
 } | null;
+/** The recipe number a save would give, or why the typed one cannot be used. */
+export type RecipeNumbering = {RecipeNo?: number; Error?: string} | null;
+/** 1 -> 0001, as in Recipe Code 10001.01. */
+export const recipeNo = (value: number | string) => String(value).padStart(4, '0');
+export const recipeNoDigits = (value: string) => value.replace(/\D/g, '').slice(0, 4);
 /** A Recipe Code created without a Recipe Request has no product, quantity or prices. */
 export const isManual = (row: NPDRow | null) => row?.RequestItemID === null;
 export type NPDLookups = {

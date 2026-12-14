@@ -39,6 +39,7 @@ import {
 } from './opportunity-testing-layout';
 import './opportunity-testing-layout.css';
 import {GroupedInput} from './numeric-input';
+import {SampleRequired} from './sample-flag';
 
 // Hard rollback: disable the experiment; stored preferences cannot re-enable it.
 export const opportunityTestingLayoutEnabled = false;
@@ -47,6 +48,8 @@ export const defaultOpportunityTestingLayout = false;
 type Line = {
   refreshMix?: boolean;
   recipeLocked?: boolean;
+  recipeSample?: boolean;
+  packagingSample?: boolean;
   weight?: string;
   refreshWeight?: boolean;
   shipment: Record<string, string>;
@@ -118,6 +121,8 @@ export function OpportunityCreate({
           id: Number(r.ItemID),
           version: value(r.ItemRowVersion),
           recipeLocked: !!r.HasLinkedRecipeRequest,
+          recipeSample: !!r.RecipeSampleRequired,
+          packagingSample: !!r.PackagingSampleRequired,
           locked: r.ItemStage !== 'Draft' || !!r.HasOpenPackagingRequest,
           shipmentLocked: r.ItemStage !== 'Draft',
           parent: r.ParentItemID ? items.findIndex(p => p.ItemID === r.ParentItemID) + 2 : undefined,
@@ -504,6 +509,19 @@ export function OpportunityCreate({
           lookups.products.find(p => String(p.ID) === x.product)?.IsMix
         ? 'mix-parent'
         : 'all';
+  const recipeRequired = (x: Line) =>
+    !!(x.grade ?? parseGradeSnapshot(rows?.find(r => Number(r.ItemID) === x.id)?.ProductGradeSnapshot))
+      ?.RequiresRecipeConfirmation;
+  // Sent only when they differ from the saved item. A sample of a recipe the item no longer needs is dropped.
+  const sampleFlags = (x: Line) => {
+    const saved = originalById.get(x.id),
+      recipe = !!x.recipeSample && recipeRequired(x),
+      packaging = !!x.packagingSample && !x.parent;
+    return {
+      ...(recipe !== !!(x.id && saved?.recipeSample) ? {RecipeSampleRequired: recipe} : {}),
+      ...(packaging !== !!(x.id && saved?.packagingSample) ? {PackagingSampleRequired: packaging} : {})
+    };
+  };
   function itemWeight(x: Line): unknown {
     const children = lines.filter(c => c.parent === x.key);
     if (
@@ -926,6 +944,7 @@ export function OpportunityCreate({
               }
             : {
                 ...webRequirementPayload(x.requirements, !!x.parent),
+                ...sampleFlags(x),
                 ShipmentCostInfo: shipmentPayload(x.shipment, shipmentScope(x)),
                 ...(x.refreshMix ? {RefreshMixVersion: true} : {}),
                 ...(x.grade !== undefined ? {ProductGradeSnapshot: x.grade} : {}),
@@ -953,6 +972,7 @@ export function OpportunityCreate({
                           ProductID: Number(c.product),
                           ShipmentCostInfo: shipmentPayload(c.shipment, 'child-others'),
                           ...webRequirementPayload(c.requirements, true),
+                          ...sampleFlags(c),
                           ...(c.weight !== undefined ? {NetWeightGrams: c.weight} : {}),
                           ...(c.grade !== undefined ? {ProductGradeSnapshot: c.grade} : {})
                         }))
@@ -1577,61 +1597,68 @@ export function OpportunityCreate({
                                   </div>
                                 </section>
                               )}
-                              {(
-                                x.grade ??
-                                parseGradeSnapshot(rows?.find(r => Number(r.ItemID) === x.id)?.ProductGradeSnapshot)
-                              )?.RequiresRecipeConfirmation && (
+                              {recipeRequired(x) && (
                                 <details className="opportunity-requirements" onToggle={scrollExpandedSection}>
                                   <summary>Recipe requirements</summary>
-                                  <fieldset disabled={x.recipeLocked} className="recipe-requirement-fields">
-                                    {x.recipeLocked && (
-                                      <p>Grades and Recipe requirements are locked by the linked Recipe Request.</p>
-                                    )}
-                                    <label>
-                                      Special comments
-                                      <textarea
-                                        aria-label={'Recipe special comments item ' + number}
-                                        maxLength={2000}
-                                        rows={1}
-                                        value={
-                                          (
-                                            x.grade ??
-                                            parseGradeSnapshot(
-                                              rows?.find(r => Number(r.ItemID) === x.id)?.ProductGradeSnapshot
-                                            )
-                                          )?.RecipeRequirements?.SpecialComments ?? ''
-                                        }
-                                        onChange={e =>
-                                          setLines(xs =>
-                                            xs.map(y =>
-                                              y.key === x.key
-                                                ? {
-                                                    ...y,
-                                                    grade: {
-                                                      ...(y.grade ??
-                                                        parseGradeSnapshot(
-                                                          rows?.find(r => Number(r.ItemID) === y.id)
-                                                            ?.ProductGradeSnapshot
-                                                        ))!,
-                                                      RecipeRequirements: {
-                                                        ...(
-                                                          y.grade ??
+                                  <div className="recipe-requirement-row">
+                                    <fieldset disabled={x.recipeLocked} className="recipe-requirement-fields">
+                                      {x.recipeLocked && (
+                                        <p>Grades and Recipe requirements are locked by the linked Recipe Request.</p>
+                                      )}
+                                      <label>
+                                        Special comments
+                                        <textarea
+                                          aria-label={'Recipe special comments item ' + number}
+                                          maxLength={2000}
+                                          rows={1}
+                                          value={
+                                            (
+                                              x.grade ??
+                                              parseGradeSnapshot(
+                                                rows?.find(r => Number(r.ItemID) === x.id)?.ProductGradeSnapshot
+                                              )
+                                            )?.RecipeRequirements?.SpecialComments ?? ''
+                                          }
+                                          onChange={e =>
+                                            setLines(xs =>
+                                              xs.map(y =>
+                                                y.key === x.key
+                                                  ? {
+                                                      ...y,
+                                                      grade: {
+                                                        ...(y.grade ??
                                                           parseGradeSnapshot(
                                                             rows?.find(r => Number(r.ItemID) === y.id)
                                                               ?.ProductGradeSnapshot
-                                                          )
-                                                        )?.RecipeRequirements,
-                                                        SpecialComments: e.target.value || null
+                                                          ))!,
+                                                        RecipeRequirements: {
+                                                          ...(
+                                                            y.grade ??
+                                                            parseGradeSnapshot(
+                                                              rows?.find(r => Number(r.ItemID) === y.id)
+                                                                ?.ProductGradeSnapshot
+                                                            )
+                                                          )?.RecipeRequirements,
+                                                          SpecialComments: e.target.value || null
+                                                        }
                                                       }
                                                     }
-                                                  }
-                                                : y
+                                                  : y
+                                              )
                                             )
-                                          )
-                                        }
-                                      />
-                                    </label>
-                                  </fieldset>
+                                          }
+                                        />
+                                      </label>
+                                    </fieldset>
+                                    <SampleRequired
+                                      kind="Recipe"
+                                      item={String(number)}
+                                      checked={!!x.recipeSample}
+                                      onChange={recipeSample =>
+                                        setLines(xs => xs.map(y => (y.key === x.key ? {...y, recipeSample} : y)))
+                                      }
+                                    />
+                                  </div>
                                 </details>
                               )}
                               {testingLayout && entryTab === 'product' && children.length > 0 && (
@@ -1677,6 +1704,18 @@ export function OpportunityCreate({
                                     pallets={lookups.pallets}
                                     child={!!x.parent}
                                     shelfLife={shelfLife}
+                                    sample={
+                                      x.parent ? undefined : (
+                                        <SampleRequired
+                                          kind="Packaging"
+                                          item={String(number)}
+                                          checked={!!x.packagingSample}
+                                          onChange={packagingSample =>
+                                            setLines(xs => xs.map(y => (y.key === x.key ? {...y, packagingSample} : y)))
+                                          }
+                                        />
+                                      )
+                                    }
                                     row={{
                                       ...rows?.find(r => Number(r.ItemID) === x.id),
                                       PackagingLayerStart: children.length

@@ -5,7 +5,7 @@ from decimal import Decimal as D
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'core'))
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from tcb_costs import Inputs,calculate,leaves
-from npd_desktop_contract import Desktop
+from npd_desktop_contract import Desktop,submit
 import npd_api as api
 from npd_recipes import obj,RecipeLine,seasoning_inputs
 from recipe_components import validate_assignments,catalog,process_component_inputs,component_contribution
@@ -108,7 +108,7 @@ class ComponentWorkflow(Desktop):
   master=next(m for m in active_loss_masters(self.admin) if m['ProcessName']=='Seasoning')
   before['Inputs'].update(ProcessLosses=[{'Path':'0','Codes':[{'MasterID':master['MasterID'],'MasterVersion':master['MasterVersion'],'ProcessName':'Seasoning','Shared':True}],'Ratios':['0']}],ProcessLossMode='GradePath',ProcessLossLayout='Aligned',ProcessLossFormulas={})
   self.cur.execute('UPDATE dbo.OpportunityItem SET TCBCostInfo=? WHERE ID=?',json.dumps(before),self.source['OpportunityItemID'])
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=saved['row']['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],saved['row']['RowVersion'],self.admin)['row']
   api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)
   self.accept_sheet(self.sheet['ID'])
   item=item_read(self.source['OpportunityItemID'],self.admin);value=obj(item['TCBCostInfo'])
@@ -132,7 +132,7 @@ class ComponentWorkflow(Desktop):
   value=obj(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'])
   value['Inputs'].update(ProcessLosses=[{'Path':'0/1','Codes':[{'MasterID':master['MasterID'],'MasterVersion':master['MasterVersion'],'ProcessName':'Seasoning'}],'Ratios':['0']}],ProcessLossMode='GradePath',ProcessLossLayout='Aligned',ProcessLossFormulas={})
   self.cur.execute('UPDATE dbo.OpportunityItem SET TCBCostInfo=? WHERE ID=?',json.dumps(value),self.source['OpportunityItemID'])
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)
   self.accept_sheet(self.sheet['ID'])
   value=obj(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'])
@@ -177,7 +177,7 @@ class ComponentWorkflow(Desktop):
   self.setup_recipe()
   value=obj(self.source['TCBCostInfo']);value['Inputs']['ProcessLosses']=[]
   self.cur.execute('UPDATE dbo.OpportunityItem SET TCBCostInfo=? WHERE ID=?',json.dumps(value),self.source['OpportunityItemID'])
-  pending=api.sheet_review(self.sheet['ID'],api.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
   api.sheet_review(self.sheet['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)
   self.accept_sheet(self.sheet['ID'])
   value=obj(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'])
@@ -237,7 +237,7 @@ class ComponentWorkflow(Desktop):
   value['Inputs'].update(ProcessLosses=[{'Path':'0/1','Codes':[{'MasterID':master['MasterID'],'MasterVersion':master['MasterVersion'],'ProcessName':'Seasoning'}],'Ratios':['0']}],ProcessLossMode='GradePath',ProcessLossLayout='Aligned',ProcessLossFormulas={})
   self.cur.execute('UPDATE dbo.OpportunityItem SET TCBCostInfo=? WHERE ID=?',json.dumps(value),self.source['OpportunityItemID'])
   saved=api.sheet_save(self.sheet['ID'],api.SheetSave(RowVersion=self.sheet['RowVersion'],Status='Price Ready',SeasoningLossPct='2.5',Lines=[RecipeLine(**r) for r in self.saved['lines']]),self.admin)['row']
-  pending=api.sheet_review(saved['ID'],api.Review(RowVersion=saved['RowVersion'],Action='Submit'),self.admin)['row']
+  pending=submit(saved['ID'],saved['RowVersion'],self.admin)['row']
   api.sheet_review(saved['ID'],api.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)
   self.accept_sheet(saved['ID'])
   value=obj(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'])

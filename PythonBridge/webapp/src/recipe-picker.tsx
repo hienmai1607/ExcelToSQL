@@ -3,7 +3,7 @@ import {call, text} from './api';
 import {IconButton} from './icons';
 import {Modal, Notification, SaveHint} from './ui';
 import {newId} from './id';
-import {npd, type NPDLookups, type RecipeLine} from './npd-model';
+import {npd, recipeNo, recipeNoDigits, type NPDLookups, type RecipeLine} from './npd-model';
 import {detailsFromFlat, type NutRecipe, type RecipeDetails} from './recipe-levels';
 
 type Source = {
@@ -132,8 +132,8 @@ export function ReuseRecipePicker({
         )}
         {onCreate && <h3>Existing Recipe Code</h3>}
         <p>
-          Recipe Codes with the same nuts as {product}. You complete the prices. A code that is not approved yet is
-          approved with this Recipe Sheet.{replaces && ' It replaces the recipe now on this item.'}
+          Recipe Codes with the same nuts as {product}. You complete the prices. A code that is not approved yet must be
+          approved before this Recipe Sheet can be submitted.{replaces && ' It replaces the recipe now on this item.'}
           {pending && ' The sheet goes back to Draft, so its PIC can complete the prices and submit it again.'}
         </p>
         <Search label="Search Recipe Codes" value={search} onChange={setSearch} />
@@ -291,6 +291,7 @@ export function NewRecipeDialog({
   onCreated: (id: number) => void;
 }) {
   const [category, setCategory] = useState(''),
+    [number, setNumber] = useState(''),
     [description, setDescription] = useState(''),
     [nuts, setNuts] = useState<number[]>([]),
     [creationKey] = useState(() => newId()),
@@ -313,6 +314,7 @@ export function NewRecipeDialog({
         CreationKey: creationKey,
         RecipeCategoryID: Number(category),
         NPDDescription: description.trim(),
+        ...(Number(number) ? {RecipeNo: Number(number)} : {}),
         RawGradeIDs: nuts
       });
       onCreated(saved.row.ID);
@@ -325,7 +327,7 @@ export function NewRecipeDialog({
     <Modal
       label="New Recipe Code"
       className="dialog npd-dialog recipe-new"
-      dirty={!!(category || description || nuts.length)}
+      dirty={!!(category || number || description || nuts.length)}
       onClose={() => !busy && onClose()}
     >
       <header>
@@ -334,7 +336,7 @@ export function NewRecipeDialog({
       </header>
       <div className="npd-body">
         <Notification value={error} error />
-        <p>Created without a Recipe Request. Select it in a Recipe Sheet to add prices and get it approved.</p>
+        <p>Created without a Recipe Request. Submit it for approval, and select it in a Recipe Sheet to add prices.</p>
         <label>
           Category *
           <select aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>
@@ -347,6 +349,19 @@ export function NewRecipeDialog({
                 </option>
               ))}
           </select>
+        </label>
+        <label>
+          Recipe No.
+          <input
+            aria-label="Recipe No."
+            inputMode="numeric"
+            maxLength={4}
+            placeholder="Auto"
+            value={number}
+            onChange={e => setNumber(recipeNoDigits(e.target.value))}
+            onBlur={() => setNumber(n => (Number(n) ? recipeNo(Number(n)) : ''))}
+          />
+          <small>Leave empty for the next number of the Category.</small>
         </label>
         <label>
           NPD Description *

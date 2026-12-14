@@ -681,15 +681,16 @@ export function ResponseSections({
         <section aria-label="Product Info response">
           <h4>Product Info</h4>
           <div className="packaging-entry-grid">
-            <div className="response-product-summary">
-              <strong>
-                {text(product?.ProductCode)} · {text(product?.ProductName)}
-              </strong>
-              <span>
-                Net weight: {numberDisplay('WeightGrams', netWeight) ?? '—'} g
-                {!configurationOnly && <> · Annual units: {numberDisplay('AnnualUnit', product?.AnnualUnit) ?? '—'}</>}
-              </span>
+            <div className="response-product-fact">
+              <FieldLabel>Net weight (g)</FieldLabel>
+              <strong>{numberDisplay('WeightGrams', netWeight) ?? '—'}</strong>
             </div>
+            {!configurationOnly && (
+              <div className="response-product-fact">
+                <FieldLabel>Annual units</FieldLabel>
+                <strong>{numberDisplay('AnnualUnit', product?.AnnualUnit) ?? '—'}</strong>
+              </div>
+            )}
             <label>
               <FieldLabel
                 help={
@@ -714,10 +715,22 @@ export function ResponseSections({
             </label>
             <GradeSnapshotIcon mix={mix} value={parseGradeSnapshot(product?.ProductGradeSnapshot)} />
             {!mixParent && (
-              <label>
-                <FieldLabel help="Density defaults match the exact Nuts grade, nut type and final ratio. Changing this response does not overwrite an existing shared default unless you select Update.">
-                  {density.label}
-                </FieldLabel>
+              <label className="response-density-field">
+                <span className="response-label-line">
+                  <FieldLabel help="Density defaults match the exact Nuts grade, nut type and final ratio. Changing this response does not overwrite an existing shared default unless you select Update.">
+                    {density.label}
+                  </FieldLabel>
+                  {product?.NutDensityDefault != null && (
+                    <small>
+                      {values.NutDensityDefaultUpdate === '1'
+                        ? `Default changes to ${decimalDisplay(values.NutDensity, 6)} on save`
+                        : `Grade default: ${decimalDisplay(product.NutDensityDefault, 6)} g/ml`}
+                    </small>
+                  )}
+                  {product?.NutDensityCombinationAvailable && product.NutDensityDefault == null && (
+                    <small>New grade: default created on save</small>
+                  )}
+                </span>
                 <span className="response-density-input">
                   <ResponseInput
                     field={density}
@@ -749,15 +762,6 @@ export function ResponseSections({
                       />
                     )}
                 </span>
-                {product?.NutDensityDefault != null && (
-                  <small>
-                    Grade default: {decimalDisplay(product.NutDensityDefault, 6)} g/ml
-                    {values.NutDensityDefaultUpdate === '1' ? ' - will update on Confirm save' : ''}
-                  </small>
-                )}
-                {product?.NutDensityCombinationAvailable && product.NutDensityDefault == null && (
-                  <small>New grade combination: default created on save.</small>
-                )}
               </label>
             )}
             <label>
@@ -984,7 +988,14 @@ export function ResponseSections({
                   <div className="response-palletization-grid">
                     <div className="packaging-entry-grid response-pallet-specs">
                       <label>
-                        Pallet
+                        <span className="response-label-line">
+                          <span>Pallet</span>
+                          {palletMaterial?.MaxPayloadKG != null && (
+                            <small aria-label="Pallet max payload">
+                              Max payload: {decimalDisplay(palletMaterial.MaxPayloadKG, 3)} kg
+                            </small>
+                          )}
+                        </span>
                         <span className="pricing-type-field">
                           <select
                             aria-label="Pallet"
@@ -1035,11 +1046,6 @@ export function ResponseSections({
                             />
                           )}
                         </span>
-                        {palletMaterial?.MaxPayloadKG != null && (
-                          <small aria-label="Pallet max payload">
-                            Max payload: {decimalDisplay(palletMaterial.MaxPayloadKG, 3)} kg
-                          </small>
-                        )}
                       </label>
                       {loadInput('ResponsePalletStacking')}
                       {loadInput('ResponseMaxPalletHeightMM')}

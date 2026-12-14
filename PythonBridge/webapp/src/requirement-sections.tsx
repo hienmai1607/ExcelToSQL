@@ -1,5 +1,5 @@
 import {palletDimensionLabel} from './pallet-label';
-import {useState} from 'react';
+import {useState, type ReactNode} from 'react';
 import type {Row} from './api';
 import {FieldLabel} from './ui';
 import {parseMixStructure, mixFormula, type MixStructure} from './mix-structure';
@@ -154,7 +154,8 @@ export function RequirementSections({
   row,
   mix,
   view = 'all',
-  compact = false
+  compact = false,
+  sample
 }: {
   values: Record<string, string>;
   types?: Row[];
@@ -167,6 +168,8 @@ export function RequirementSections({
   mix?: MixStructure | null;
   view?: 'all' | 'packaging' | 'palletization';
   compact?: boolean;
+  /** "Sample required" beside the requested layers: a tick box, or the mark when read-only. */
+  sample?: ReactNode;
 }) {
   const readOnly = !onChange;
   const structure = child ? null : (mix ?? parseMixStructure(row?.ProductMixSnapshot ?? row?.MixStructure));
@@ -337,7 +340,7 @@ export function RequirementSections({
     );
   }
   return (
-    <div className="requirement-sections">
+    <div className={'requirement-sections' + (readOnly ? ' requirement-view' : '')}>
       {view !== 'palletization' && (
         <>
           <section aria-label="Packing Way request">
@@ -350,6 +353,7 @@ export function RequirementSections({
                   'Up to four packaging layers across child and parent.'
                 )}
               </div>
+              {sample}
             </div>
           </section>
           {compact && (

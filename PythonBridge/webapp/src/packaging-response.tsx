@@ -133,6 +133,7 @@ export function PackagingResponse({row, onClose, onSaved}: {row: Row; onClose: (
       <div className="customer-editor-heading">
         <h2>
           Packaging response — {row.ProductCode}
+          {row.ItemDescription ? ' · ' + String(row.ItemDescription) : ''}
           <InfoTip text="You can save an incomplete response. Type and calculated MOQ are required for every confirmed layer before submission. Packing Way needs the unit count for every non-final layer; the final layer is fixed at 1." />
         </h2>
         <IconButton icon="close" label="Close response" disabled={busy} onClick={close} />

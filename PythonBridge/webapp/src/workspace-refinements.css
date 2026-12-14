@@ -133,10 +133,12 @@ dialog .add-section{scroll-margin-block-end:80px}
 .packaging-type-fields>label[data-field="FinalComponent"]>.field-error:empty{display:none}
 
 .response-sections .response-efficiency-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
-.response-sections .response-pallet-specs{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px}
 @media(max-width:900px){.response-sections .response-efficiency-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .request-editor-family{min-width:0;border:1px solid var(--border);border-radius:12px;padding:12px;background:var(--surface,var(--surface))}
+/* One item needs no group frame around its own frame. */
+.request-editor-family.single{border:0;padding:0;background:none}
+.request-editor-family.single>.request-editor-item{margin-bottom:0!important}
 .request-editor-family>h3{display:flex;gap:12px;align-items:center;font-size:15px;margin:0 0 12px}
 .request-editor-family>h3 small,.request-child-label{font-size:13px;color:var(--muted)}
 .request-editor-family>.request-editor-child{margin-left:24px;border-left:3px solid var(--accent,var(--primary))}

@@ -72,7 +72,9 @@ test('unpriced pallet opens Add Pricing and becomes selectable after saving pric
   await price.getByLabel('Effective from', {exact: true}).fill('2020-01-01');
   await price.getByRole('button', {name: 'Review & save', exact: true}).click();
   await page.getByRole('button', {name: 'Confirm save', exact: true}).click();
-  await expect(calculator.getByRole('button', {name: 'Add PAL-NEW price 55', exact: true})).toBeEnabled();
+  // The new price is selected at once.
+  await expect(calculator.getByRole('button', {name: 'Add PAL-NEW price 55', exact: true})).toBeDisabled();
+  await expect(calculator.getByRole('button', {name: 'Calculate pallet', exact: true})).toBeEnabled();
   await expect(calculator.getByRole('button', {name: 'Edit Packaging Price master', exact: true})).toBeVisible();
   expect(priced).toBe(true);
 });
@@ -381,6 +383,76 @@ test('Pallet shortcuts create and edit the material master and show max payload'
   await master.getByRole('button', {name: 'Close form', exact: true}).click();
   await calculator.screenshot({path: info.outputPath('pallet-payload-master.png')});
   expect(writes).toEqual([]);
+});
+
+test('A pallet without a price gets one from New pallet price and is then selected', async ({page}, info) => {
+  const {editor} = await setup(page, 'Pallet load', {ResponsePalletSize: '1250x1250mm'});
+  const rv = 'AAAAAAAAAAE=';
+  const pallet = {
+    MaterialID: 421,
+    MaterialCode: 'PKG-1421',
+    MaterialName: 'Pallet 1250',
+    IsPallet: true,
+    UnitOfMeasure: 'EA',
+    TareWeight: 13,
+    TareWeightBasis: 'kg',
+    MaterialRowVersion: rv,
+    Dimensions: {length: '1250', width: '1250', height: '150'}
+  };
+  let rows: unknown[] = [];
+  let release = () => {};
+  const held = new Promise<void>(resolve => (release = resolve));
+  await page.route('**/api/pallet-pricing/items/1', async route => {
+    await held;
+    await route.fulfill({json: {rows}});
+  });
+  await page.route('**/api/workbench/masters/lookups*', route =>
+    route.fulfill({
+      json: {
+        materials: [
+          {ID: 421, MaterialCode: 'PKG-1421', MaterialName: 'Pallet 1250', UnitOfMeasure: 'EA', Status: 'Active'}
+        ],
+        currencies: [{ID: 1, CurrencyCode: 'USD', Status: 'Active'}],
+        creators: [],
+        packagingTypes: [],
+        uoms: [{ID: 1, UoMCode: 'EA', UoMName: 'Each', Status: 'Active'}],
+        vendors: [],
+        materialDimensions: []
+      }
+    })
+  );
+  await page.route('**/api/packaging/price/batch', route => {
+    rows = [
+      {
+        ...pallet,
+        ID: 90,
+        RowVersion: rv,
+        UnitPrice: 12,
+        CurrencyCode: 'USD',
+        QuantityFrom: 0,
+        EffectiveFrom: '2026-01-01'
+      }
+    ];
+    return route.fulfill({json: {results: [{RowNum: 1, Status: 'OK', NewID: 90}]}});
+  });
+  await editor.getByRole('button', {name: 'Pallet Pricing Calculator', exact: true}).click();
+  const calculator = page.getByRole('dialog', {name: 'Pallet Pricing Calculator', exact: true});
+  // Still loading is not "no price".
+  await expect(calculator.getByText('Loading pallet prices…')).toBeVisible();
+  release();
+  await expect(calculator.getByText(/No price for this pallet/)).toBeVisible();
+  await calculator.screenshot({path: info.outputPath('no-price.png')});
+  await calculator.getByRole('button', {name: 'New pallet price', exact: true}).click();
+  const price = page.getByRole('dialog', {name: 'New price', exact: true});
+  await price.getByLabel('Material', {exact: true}).selectOption('421');
+  await price.getByLabel('Vendor currency', {exact: true}).selectOption('1');
+  await price.getByLabel('Unit price (Vendor currency)', {exact: true}).fill('12');
+  await price.getByLabel('Effective from', {exact: true}).fill('2026-01-01');
+  await page.screenshot({path: info.outputPath('new-price.png')});
+  await price.getByRole('button', {name: 'Review & save', exact: true}).click();
+  await page.getByRole('button', {name: 'Confirm save', exact: true}).click();
+  await expect(calculator.getByRole('button', {name: 'Calculate pallet', exact: true})).toBeEnabled();
+  await expect(calculator.getByRole('button', {name: 'Add PKG-1421 price 90'})).toBeDisabled();
 });
 
 test('Pallet loading calculates cartons using Layers / pallet and no Layer / Container field', async ({page}) => {
@@ -1027,7 +1099,7 @@ for (const mixParent of [false, true])
           return {x: r.x, y: r.y, right: r.right};
         })
       );
-      expect(boxes).toHaveLength(6);
+      expect(boxes).toHaveLength(7);
       expect(Math.max(...boxes.map(r => r.y)) - Math.min(...boxes.map(r => r.y))).toBeLessThan(2);
       for (let i = 1; i < boxes.length; i++) expect(boxes[i].x - boxes[i - 1].right).toBeCloseTo(12, 0);
       const bounds = (await grid.boundingBox())!;
@@ -1096,7 +1168,7 @@ test('Density default is proposed, changed values require explicit update action
   await expect(editor.getByRole('button', {name: 'Update grade density default'})).toHaveCount(0);
   await density.fill('0.7');
   await editor.getByRole('button', {name: 'Update grade density default', exact: true}).click();
-  await expect(editor.getByText('Grade default: 0.6 g/ml - will update on Confirm save')).toBeVisible();
+  await expect(editor.getByText('Default changes to 0.7 on save')).toBeVisible();
   await editor.getByRole('button', {name: 'Review & save', exact: true}).click();
   await page.getByRole('button', {name: 'Confirm save', exact: true}).click();
   await expect(editor.getByRole('status')).toContainText('1 item(s) saved');
@@ -1119,7 +1191,7 @@ test('An ordinary density edit does not opt into changing the shared default', a
 });
 test('New grade combination shows automatic mapping notice', async ({page}) => {
   const {editor} = await setup(page, 'Pallet load', {NutDensityCombinationAvailable: true, NutDensityDefault: null});
-  await expect(editor.getByText('New grade combination: default created on save.')).toBeVisible();
+  await expect(editor.getByText('New grade: default created on save')).toBeVisible();
 });
 test('Mix parent applicable weight is read-only and sums child applicable weights', async ({page}) => {
   const {editor} = await setup(page, 'Pallet load', {

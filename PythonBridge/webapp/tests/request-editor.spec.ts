@@ -739,3 +739,46 @@ test('inline type edit refreshes response save validation for every item', async
   await editor.getByRole('button', {name: 'Review & save', exact: true}).click();
   await expect(page.getByRole('button', {name: 'Confirm save', exact: true})).toBeVisible();
 });
+
+test('Packaging confirms Sample ready in the request once Sales has accepted the item', async ({page}, info) => {
+  await setup(page);
+  const saved: {path: string; body: unknown}[] = [];
+  let fail = true;
+  const item = (id: number, stage: string, more = {}) => ({
+    RequestID: 1,
+    ItemID: id,
+    ProductCode: 'P' + id,
+    ItemDescription: 'Item ' + id,
+    ItemStage: stage,
+    PICUserID: 1,
+    PIC: 'Admin',
+    ItemRowVersion: 'AAAAAAAAAAE=',
+    PackagingSampleRequired: true,
+    ...more
+  });
+  await page.route('**/api/packaging/requests?*', route =>
+    route.fulfill({json: {rows: [item(1, 'Assigned'), item(2, 'Approved', {SampleReady: false})], total: 2, page: 1}})
+  );
+  await page.route('**/api/packaging/items/*/sample-ready', route => {
+    saved.push({path: new URL(route.request().url()).pathname, body: route.request().postDataJSON()});
+    if (fail) {
+      fail = false;
+      return route.fulfill({status: 403, json: {detail: 'Packaging access is required to confirm Sample ready.'}});
+    }
+    return route.fulfill({
+      json: {SampleReady: true, SampleReadyByName: 'Admin', SampleReadyAt: '2026-12-14T02:00:00'}
+    });
+  });
+  await page.getByRole('button', {name: 'Edit request PCR-1'}).click();
+  await expect(page.getByLabel('Sample ready item 1', {exact: true})).toBeDisabled();
+  const tick = page.getByLabel('Sample ready item 2', {exact: true});
+  await expect(tick).not.toBeChecked();
+  await tick.click();
+  await expect(page.getByText('Packaging access is required to confirm Sample ready.')).toBeVisible();
+  await expect(tick).not.toBeChecked();
+  await tick.click();
+  await expect(tick).toBeChecked();
+  expect(saved.at(-1)).toEqual({path: '/api/packaging/items/2/sample-ready', body: {SampleReady: true}});
+  await tick.scrollIntoViewIfNeeded();
+  await page.screenshot({path: info.outputPath('sample-ready.png')});
+});

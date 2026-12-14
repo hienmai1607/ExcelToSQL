@@ -7,7 +7,10 @@ Manager approval sends a response to **Awaiting Sales**. It remains open and doe
 - Submitted or manager-approved responses cannot be reassigned while awaiting review. Other Opportunity viewers can inspect manager-approved results without decision buttons.
 - Row versions protect every family member against stale or partial acceptance. Sales decisions record the actor, time and note separately from the manager's approval.
 - Packaging Request now contains the clickable Packaging response and Sales review; the separate Opportunity Packaging Responses tab is removed. Packaging's own workspace remains available.
-- Pending Sales reviews show a PCR link to the read-only Packaging Request, or RRQ and RCP links to the read-only Recipe Request and Sheet. The arrow opens the Sales decision controls. Accepted reviews show only the Accepted badge; the current linked record columns retain the accepted result until a replacement is accepted.
+- A pending Packaging review shows one PCR link. It opens the same view the Packaging team uses, read-only, with **Return** and **Accept** in the header for the requester or Admin. Return asks for a reason; Accept says whether an existing Packaging Config is reused. When the request holds several products, the view shows only the one under review (a Mix with its children) and says how many others there are.
+- A pending Recipe review shows one RCP link to the read-only Recipe Sheet, which has the same **Return** and **Accept** buttons in its header.
+- The reviewer needs view access to Packaging Requests and Recipe Sheets; the Opportunity role has it by default.
+- Accepted reviews show only the Accepted badge; the current linked record columns retain the accepted result until a replacement is accepted.
 
 ## Existing results and deployment
 
@@ -21,4 +24,4 @@ Migration 159 is applied to the desktop test database. VM deployment is not perf
 
 `tests/python/sales_response_review_contract.py` exercises the desktop database with rollback fixtures: manager approval withholding publication, requester/Admin permissions, stale decisions, preservation of an accepted recipe during replacement, family acceptance, Sales return and resubmission.
 
-`webapp/tests/sales-response-review.spec.ts` checks the merged tab, complete family preview, explicit confirmation, required return notes, preservation of the previous Recipe link and read-only viewing.
+`webapp/tests/sales-response-review.spec.ts` checks the merged tab, the reviewed family only, explicit confirmation, required return notes, preservation of the previous Recipe link and read-only viewing.

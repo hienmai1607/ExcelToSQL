@@ -494,7 +494,7 @@ export function RecipeIngredientTable({
                           <option value="">Choose ingredient</option>
                           <IngredientChoices rows={lookups.ingredients} />
                         </select>
-                        {canEditIngredients && (
+                        {canWrite && canEditIngredients && (
                           <IconButton
                             className="add-master-button npd-master-button"
                             icon={ingredient ? 'edit' : 'package'}
@@ -648,7 +648,8 @@ export function RecipeIngredientTable({
                             </option>
                           ))}
                         </select>
-                        {multiple ? (
+                        {/* A read-only recipe, such as the Sales review, has no master buttons. */}
+                        {multiple && (canWrite || canEditPrices) ? (
                           <IconButton
                             icon="calculator"
                             label={'View matching prices line ' + (index + 1)}
@@ -656,6 +657,7 @@ export function RecipeIngredientTable({
                             onClick={() => setPriceList(index)}
                           />
                         ) : (
+                          canWrite &&
                           canEditPrices && (
                             <IconButton
                               className="add-master-button npd-master-button"
@@ -690,7 +692,7 @@ export function RecipeIngredientTable({
                             </option>
                           ))}
                         </select>
-                        {canEditVendors && (
+                        {canWrite && canEditVendors && (
                           <AddMasterButton
                             entity="vendors"
                             selectedValue={line.DirectVendorID}

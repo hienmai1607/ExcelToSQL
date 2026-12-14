@@ -31,7 +31,7 @@ class SalesReview(unittest.TestCase):
 
     def approve_recipe(self):
         self.setup_recipe()
-        row=npd.sheet_review(self.sheet['ID'],npd.Review(RowVersion=self.sheet['RowVersion'],Action='Submit'),self.admin)['row']
+        row=fixture.submit(self.sheet['ID'],self.sheet['RowVersion'],self.admin)['row']
         return npd.sheet_review(row['ID'],npd.Review(RowVersion=row['RowVersion'],Action='Approve'),self.admin)['row']
 
     def decision(self,kind,row,action='Accept',ctx=None,comment=None,versions=None):
@@ -63,7 +63,7 @@ class SalesReview(unittest.TestCase):
         self.assertEqual(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'],self.original)
         returned=npd.sheet_row(self.cur,row['ID']);self.assertEqual(returned['ApprovalStatus'],'Returned')
         saved=npd.sheet_save(row['ID'],npd.SheetSave(RowVersion=returned['RowVersion'],Status='Price Ready',Lines=self.saved['lines']),self.admin)['row']
-        pending=npd.sheet_review(row['ID'],npd.Review(RowVersion=saved['RowVersion'],Action='Submit'),self.admin)['row']
+        pending=fixture.submit(row['ID'],saved['RowVersion'],self.admin)['row']
         approved=npd.sheet_review(row['ID'],npd.Review(RowVersion=pending['RowVersion'],Action='Approve'),self.admin)['row']
         self.assertEqual(approved['SalesReviewStatus'],'Pending')
         self.decision('recipe',approved)
@@ -89,7 +89,7 @@ class SalesReview(unittest.TestCase):
         item=self.row('NPDRecipeRequestItem',first['RequestItemID'])
         replacement=npd.sheet_create(item['ID'],npd.NewSheet(CreationKey=uuid4(),RowVersion=item['RowVersion']),self.admin)['row']
         replacement=npd.sheet_save(replacement['ID'],npd.SheetSave(RowVersion=replacement['RowVersion'],Status='Price Ready',Lines=self.saved['lines']),self.admin)['row']
-        replacement=npd.sheet_review(replacement['ID'],npd.Review(RowVersion=replacement['RowVersion'],Action='Submit'),self.admin)['row']
+        replacement=fixture.submit(replacement['ID'],replacement['RowVersion'],self.admin)['row']
         replacement=npd.sheet_review(replacement['ID'],npd.Review(RowVersion=replacement['RowVersion'],Action='Approve'),self.admin)['row']
         self.assertEqual(self.row('OpportunityItem',self.source['OpportunityItemID'])['TCBCostInfo'],published)
         self.assertEqual(self.row('NPDRecipeRequestItem',item['ID'])['ActiveSheetID'],first['ID'])

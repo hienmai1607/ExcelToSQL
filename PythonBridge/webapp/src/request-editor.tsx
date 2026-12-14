@@ -9,6 +9,7 @@ import {canRespondPackaging} from './packaging-access';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {goTo} from './route';
 import {PackagingConfigPicker} from './packaging-config-picker';
+import {SampleMark, SampleReady} from './sample-flag';
 import {pageAccess} from './workspace-access';
 import {api, call, ApiError, text, date, type Row} from './api';
 import {
@@ -119,7 +120,8 @@ export function RequestEditor({
   dialogLabel,
   banner,
   configLinks = true,
-  configurationOnly = false
+  configurationOnly = false,
+  headerActions
 }: {
   readOnly?: boolean;
   /** Item source; a Packaging Config passes its accepted snapshot instead of the live request. */
@@ -131,6 +133,8 @@ export function RequestEditor({
   configLinks?: boolean;
   /** A Packaging Config shows only the configuration: no request header, requirements or workflow. */
   configurationOnly?: boolean;
+  /** Buttons in the dialog header, before Close (the Sales decision). */
+  headerActions?: ReactNode;
   request: Row;
   canAssign: boolean;
   user: string;
@@ -505,6 +509,7 @@ export function RequestEditor({
       setConfirm(false);
     }
   }
+  const requestNote = String(request.RequestNotes ?? entries[0]?.row.RequestNotes ?? '').trim();
   return (
     <Modal
       label={dialogLabel ?? (readOnly ? 'Packaging request view' : 'Edit Packaging request')}
@@ -514,24 +519,31 @@ export function RequestEditor({
     >
       <div className="customer-editor-heading">
         <h2>{title ?? text(request.RequestNumber)}</h2>
+        {!configurationOnly && (
+          <div className="request-editor-header">
+            <strong>
+              {text(request.OpportunityNumber)} · {text(request.CustomerName)}
+            </strong>
+            <Badge value={request.RequestStatus} />
+            <span>
+              <small>Response due</small> {date(request.ResponseDue)}
+            </span>
+            <span>
+              <small>Requested by</small> {text(request.RequestedByName)}
+            </span>
+            {!!requestNote && (
+              <div className="request-header-note" title={requestNote}>
+                <small>Request note</small>
+                <p>{requestNote}</p>
+              </div>
+            )}
+          </div>
+        )}
+        {headerActions}
         <IconButton icon="close" label="Close request editor" disabled={busy} onClick={leave} />
       </div>
       <div className="record-dialog-content" ref={content}>
         {banner}
-        {!configurationOnly && (
-          <section className="panel request-editor-header">
-            <strong>
-              {text(request.OpportunityNumber)} · {text(request.CustomerName)}
-            </strong>
-            <span>Response due: {date(request.ResponseDue)}</span>
-            <span>Requested by: {text(request.RequestedByName)}</span>
-            <Badge value={request.RequestStatus} />
-            <div className="request-header-note">
-              <span>Request note</span>
-              <p>{text(request.RequestNotes ?? entries[0]?.row.RequestNotes)}</p>
-            </div>
-          </section>
-        )}
         <ErrorNote value={error || responseTypes.error} />
         <Notification value={message} severity={saveSeverity} onDismiss={() => setMessage('')} />
         {uncertain && <ErrorNote value="Save outcome uncertain. Close and refresh before making further changes." />}
@@ -541,7 +553,7 @@ export function RequestEditor({
           <div className="request-editor-list">
             {visibleGroups.map(group => (
               <section
-                className="request-editor-family"
+                className={'request-editor-family' + (group.length > 1 ? '' : ' single')}
                 key={String(group[0].row.ItemID)}
                 aria-label={'Item group ' + group[0].row.ItemID}
               >
@@ -599,6 +611,12 @@ export function RequestEditor({
                           )}
                           {text(r.ProductCode)} · {text(r.ItemDescription)}
                         </strong>
+                        {!configurationOnly && (
+                          <div className="request-item-samples">
+                            <SampleMark kind="Packaging" show={!r.ParentItemID && r.PackagingSampleRequired} />
+                            {!r.ParentItemID && <SampleReady row={r} readOnly={readOnly} onSaved={onSaved} />}
+                          </div>
+                        )}
                         <div className="request-item-assignment">
                           {showMatches &&
                             !r.ParentItemID &&
