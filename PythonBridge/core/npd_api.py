@@ -630,7 +630,7 @@ def code_list(page:int=Query(1,ge=1),page_size:int=Query(25,ge=1,le=200),search:
         if pic:source+=' AND pic.UserName LIKE ?';params.append(pic+'%')
         if status:source+=' AND s.CodeStatus=?';params.append(status)
         if not internal:source+=" AND s.ApprovalStatus='Approved'"
-        rows=query(cur,codes+"""SELECT s.ID,s.RecipeCode,category.CategoryName RecipeCategory,recipe.Description NPDDescription,pic.UserName PIC,s.CodeStatus ApprovalStatus,CASE WHEN s.CodeStatus='Approved' THEN code_approver.UserName END ApprovedByName,used.SheetCount,
+        rows=query(cur,codes+"""SELECT s.ID,s.RowVersion,s.RecipeCode,category.CategoryName RecipeCategory,recipe.Description NPDDescription,pic.UserName PIC,s.CodeStatus ApprovalStatus,CASE WHEN s.CodeStatus='Approved' THEN code_approver.UserName END ApprovedByName,used.SheetCount,
           s.LinesJSON,COALESCE(i.GradeSnapshot,s.ManualGrades) GradeSnapshot """+source+' ORDER BY '+order+' OFFSET ? ROWS FETCH NEXT ? ROWS ONLY',*params,(page-1)*page_size,page_size)
         for r in rows:
             used={l['GradePath'] for l in obj(r.pop('LinesJSON'),[]) if l['Kind']=='Raw'}
@@ -812,15 +812,22 @@ def recipe_create(body:NewRecipe,ctx:AccessContext=Depends(get_access_context)):
             snapshot=recipe_codes.nut_snapshot(cur,body.RawGradeIDs)
             lines=[dict(Kind='Raw',GradePath=g['GradePath'],RatioPct=g['RatioPct'],LossPct='0') for g in raw_grades(snapshot)]
             details=dict(Nuts=[dict(GradePath=l['GradePath'],BlendRatioPct=l['RatioPct'],Levels=[{}]) for l in lines])
-        identity=cur.execute('INSERT dbo.NPDRecipeSheet(CreationKey,Revision,LinesJSON,CreatedBy,SeasoningLossPct,ManualGrades) OUTPUT INSERTED.ID VALUES(?,1,?,?,0,?)',str(body.CreationKey),document(lines),ctx.user_id,document(snapshot)).fetchval()
-        row=sheet_row(cur,identity)
-        if source:use_recipe(cur,row,source,lines,details)
-        else:
-            from recipe_levels import RecipeDetails
-            result=calculation(cur,row,[RecipeLine(**l) for l in lines],'Draft',None,RecipeDetails(**details))
-            cur.execute('UPDATE dbo.NPDRecipeSheet SET CalculationJSON=? WHERE ID=?',document(result),identity)
-            recipe_codes.assign(cur,row,body.RecipeCategoryID,recipe_codes.choice(dict(NPDDescription=body.NPDDescription))[1],recipe_codes.signature(result['Lines'],row['GradeSnapshot']),ctx,number=body.RecipeNo)
+        identity=insert_code(cur,body.CreationKey,snapshot,lines,ctx)
+        if source:use_recipe(cur,sheet_row(cur,identity),source,lines,details)
+        else:first_recipe(cur,identity,lines,details,body.RecipeCategoryID,recipe_codes.choice(dict(NPDDescription=body.NPDDescription))[1],body.RecipeNo,ctx)
         result=sheet_row(cur,identity);audit(cur,'Sheet',identity,'Create',result,ctx);return {'row':result}
+
+def insert_code(cur,creation_key,snapshot,lines,ctx):
+    return cur.execute('INSERT dbo.NPDRecipeSheet(CreationKey,Revision,LinesJSON,CreatedBy,SeasoningLossPct,ManualGrades) OUTPUT INSERTED.ID VALUES(?,1,?,?,0,?)',str(creation_key),document(lines),ctx.user_id,document(snapshot)).fetchval()
+
+def first_recipe(cur,identity,lines,details,category,description,number,ctx):
+    """Calculate and number a Recipe Code just inserted without a request. Also used by the Excel upload."""
+    from recipe_levels import RecipeDetails
+    row=sheet_row(cur,identity)
+    result=calculation(cur,row,[RecipeLine(**l) for l in lines],'Draft',None,RecipeDetails(**details))
+    saved=[{k:v for k,v in line.items() if k in RecipeLine.model_fields} for line in result['Lines']]
+    cur.execute('UPDATE dbo.NPDRecipeSheet SET LinesJSON=?,CalculationJSON=?,SeasoningLossPct=? WHERE ID=?',document(saved),document(result),Decimal(result['SeasoningLossPct']).quantize(Decimal('.000000000001')),identity)
+    recipe_codes.assign(cur,row,category,description,recipe_codes.signature(result['Lines'],row['GradeSnapshot']),ctx,number=number)
 
 def new_revision(cur,item,creation_key,ctx):
     """Start the next Recipe Sheet revision of a request item, copying the latest one."""

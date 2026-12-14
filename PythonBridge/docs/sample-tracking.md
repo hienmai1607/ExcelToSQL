@@ -44,7 +44,7 @@ Page `sample-tracking`: NPD, NPD Manager and Admin edit; Sales, Packaging and Pa
 
 ## Deployment and checks
 
-Apply 172, 173 and 174 in that order, deploy `core/` and `webapp/dist/` together, restart the API and hard-refresh.
+Apply 172, 173 and 174 in that order (on the VM with the [combined file](vm-upgrade-172-to-174.md)), deploy `core/` and `webapp/dist/` together, restart the API and hard-refresh.
 
 ```powershell
 python tests/python/sample_tracking_desktop_contract.py   # desktop test DB, rolls back

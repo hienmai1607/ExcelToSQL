@@ -25,6 +25,7 @@ const paths = {
   edit: 'm16 3 5 5-12 12-6 1 1-6z M14 5l5 5',
   layout: 'M3 4h18v16H3z M9 4v16 M15 4v16',
   export: 'M12 3v12 m-4-4 4 4 4-4 M4 16v5h16v-5',
+  upload: 'M12 15V3 m-4 4 4-4 4 4 M4 16v5h16v-5',
   refresh: 'M20 7v5h-5 M4 17v-5h5 M6 7a7 7 0 0 1 12-2l2 2 M4 17l2 2a7 7 0 0 0 12-2',
   moon: 'M20 15A8 8 0 0 1 9 4a8 8 0 1 0 11 11',
   menu: 'M4 6h16 M4 12h16 M4 18h16',

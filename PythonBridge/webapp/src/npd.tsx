@@ -42,9 +42,11 @@ import {
   type RecipeDuplicate,
   type RecipeNumbering
 } from './npd-model';
+import {lazyComponent} from './lazy-component';
 import './npd.css';
 import {goTo, readRoute, sheetIdFrom, sheetNumber, useRoute} from './route';
 
+const RecipeCodeUpload = lazyComponent(() => import('./recipe-code-upload').then(m => m.RecipeCodeUpload));
 const number = (value: unknown, digits = 6) =>
   value == null ? '—' : Number(value).toLocaleString(undefined, {maximumFractionDigits: digits});
 const percentage = (value: unknown) =>
@@ -185,9 +187,45 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
     [selected, setSelected] = useState<NPDRow | null>(null),
     [focusItem, setFocusItem] = useState<number | undefined>(),
     [creating, setCreating] = useState(false),
+    [uploading, setUploading] = useState(false),
+    [chosen, setChosen] = useState<number[]>([]),
+    [notice, setNotice] = useState(''),
     [sheet, setSheet] = useState<number | null>(null),
     [newCode, setNewCode] = useState<number | null>(null);
   const refresh = () => setRevision(n => n + 1);
+  // Recipe Codes the user can submit (own Draft or Returned) or approve (Pending, manager) from the list.
+  const reviewAction = (row: NPDRow) =>
+    !codes || !editable(session, 'recipe-sheets')
+      ? null
+      : (row.ApprovalStatus === 'Draft' || row.ApprovalStatus === 'Returned') &&
+          (session.is_admin || String(row.PIC ?? '').toLowerCase() === session.username.toLowerCase())
+        ? 'Submit'
+        : row.ApprovalStatus === 'Pending' && manager(session)
+          ? 'Approve'
+          : null;
+  const reviewable = rows.filter(reviewAction),
+    chosenRows = reviewable.filter(r => chosen.includes(Number(r.ID)));
+  async function reviewChosen(action: 'Submit' | 'Approve') {
+    const picked = chosenRows.filter(r => reviewAction(r) === action);
+    setBusy(true);
+    setError('');
+    setNotice('');
+    let failure = '';
+    try {
+      const result = await npd.reviewCodes(action, picked),
+        failed = result.rows.filter(r => r.Error),
+        ok = result.rows.length - failed.length;
+      if (ok)
+        setNotice(ok + ' Recipe Code' + (ok === 1 ? '' : 's') + (action === 'Submit' ? ' submitted.' : ' approved.'));
+      failure = failed.map(f => picked.find(r => r.ID === f.ID)?.RecipeCode + ': ' + f.Error).join(' ');
+    } catch (e) {
+      failure = message(e) + ' Check the status in the list before you retry.';
+    }
+    reviewError.current = failure;
+    refresh();
+  }
+  // Reading the list again clears its error; the refusals are shown after it.
+  const reviewError = useRef('');
   // On Recipe Sheets, Recipe Code and Recipe Requests, /workbench/<page>/RCP-<id> opens that sheet (bookmark, shared link,
   // Back/Forward) and opening or closing a sheet updates the address; a sheet opened from a request keeps the
   // Recipe Requests page. The first render never rewrites the address.
@@ -232,8 +270,11 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
       .then(([data, lookup]) => {
         if (active) {
           setRows(data.rows);
+          setChosen([]);
           setTotal(data.total);
           setLookups(lookup);
+          if (reviewError.current) setError(reviewError.current);
+          reviewError.current = '';
         }
       })
       .catch(e => {
@@ -409,6 +450,9 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
         ) : (
           <IconButton icon="refresh" label="Refresh NPD" disabled={busy} onClick={refresh} />
         )}{' '}
+        {codes && editable(session, 'recipe-sheets') && (
+          <IconButton icon="upload" label="Upload recipes from Excel" onClick={() => setUploading(true)} />
+        )}
         {['ingredients', 'ingredient-prices'].includes(resource) && editable(session, page) && (
           <button className="primary" disabled={!lookups} onClick={() => setMaster({kind: resource})}>
             Add {resource === 'ingredients' ? 'ingredient' : 'ingredient price'}
@@ -526,6 +570,25 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
         </form>
       )}
       <Notification value={error} error onDismiss={() => setError('')} />
+      <Notification value={notice} onDismiss={() => setNotice('')} />
+      {chosenRows.length > 0 && (
+        <div className="npd-code-selection" role="group" aria-label="Selected Recipe Codes">
+          <strong>{chosenRows.length} selected</strong>
+          {(['Submit', 'Approve'] as const).map(action => {
+            const n = chosenRows.filter(r => reviewAction(r) === action).length;
+            return (
+              n > 0 && (
+                <button key={action} className="primary" disabled={busy} onClick={() => reviewChosen(action)}>
+                  {action + ' ' + n + (n === 1 ? ' Recipe Code' : ' Recipe Codes')}
+                </button>
+              )
+            );
+          })}
+          <button disabled={busy} onClick={() => setChosen([])}>
+            Clear selection
+          </button>
+        </div>
+      )}
       <div className="panel npd-record-list">
         <div className="table-wrap">
           <NPDListTable resource={codes ? 'codes' : resource} title={title} control={headerView}>
@@ -545,6 +608,16 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
                           : undefined
                       }
                     >
+                      {codes && k === columns[0] && reviewable.length > 0 && (
+                        <input
+                          type="checkbox"
+                          aria-label="Select all that can be submitted or approved"
+                          title="Select all that can be submitted or approved"
+                          disabled={busy}
+                          checked={chosenRows.length === reviewable.length}
+                          onChange={e => setChosen(e.target.checked ? reviewable.map(r => Number(r.ID)) : [])}
+                        />
+                      )}
                       {resource === 'sheets' && k !== 'Nuts' ? (
                         <button
                           className="sort-heading"
@@ -583,6 +656,19 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
                 <tr key={row.ID} className={selected?.ID === row.ID ? 'selected' : undefined}>
                   {columns.map((k, i) => (
                     <td key={k} title={String(row[k] ?? '')}>
+                      {i === 0 && reviewable.length > 0 && (
+                        <input
+                          type="checkbox"
+                          aria-label={'Select ' + row.RecipeCode}
+                          disabled={busy || !reviewAction(row)}
+                          checked={chosen.includes(Number(row.ID))}
+                          onChange={e =>
+                            setChosen(list =>
+                              e.target.checked ? [...list, Number(row.ID)] : list.filter(n => n !== Number(row.ID))
+                            )
+                          }
+                        />
+                      )}
                       {(resource === 'requests' ? k === 'RequestNumber' : i === 0) ? (
                         <button className="record-link" onClick={() => open(row)}>
                           {text(row[k])}
@@ -672,6 +758,24 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
           onSheet={(id, create) => {
             setNewCode(create ? id : null);
             setSheet(id);
+          }}
+        />
+      )}
+      {uploading && (
+        <RecipeCodeUpload
+          onClose={saved => {
+            setUploading(false);
+            if (saved) refresh();
+          }}
+          onShowSaved={() => {
+            setUploading(false);
+            setSearch('');
+            setApplied('');
+            setPic(session.username);
+            setSheetStatus('Draft');
+            setSheetFilters({pic: session.username, status: 'Draft'});
+            setIndex(1);
+            refresh();
           }}
         />
       )}

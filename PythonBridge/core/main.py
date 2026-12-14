@@ -89,6 +89,8 @@ app.include_router(opportunity_excel_router)
 app.include_router(packaging_excel_router)
 app.include_router(packaging_master_excel_router)
 app.include_router(packaging_router)
+from recipe_code_excel import router as recipe_code_excel_router
+app.include_router(recipe_code_excel_router)  # before npd_router: its /sheets/{sheet_id} routes would match these paths
 app.include_router(npd_router)
 app.include_router(npd_masters_router)
 from sales_response_review import router as sales_response_review_router

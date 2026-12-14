@@ -124,6 +124,12 @@ export const npd = {
       /** The Recipe Code created without a request that this sheet selected, until it is approved. */
       linkedCode?: NPDRow | null;
     }>(`/api/npd/sheets/${id}`),
+  /** Submit or approve several Recipe Codes; each has its own result. */
+  reviewCodes: (Action: 'Submit' | 'Approve', rows: NPDRow[]) =>
+    call<{rows: {ID: number; Error: string | null}[]}>('/api/npd/sheets/codes/review', {
+      Action,
+      Items: rows.map(r => ({ID: r.ID, RowVersion: r.RowVersion}))
+    }),
   request: (id: number) => call<{row: NPDRow}>(`/api/npd/requests/${id}`),
   items: (id: number) => call<{rows: NPDRow[]}>(`/api/npd/requests/${id}/items`)
 };

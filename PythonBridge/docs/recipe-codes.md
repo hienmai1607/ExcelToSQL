@@ -62,6 +62,8 @@ A recipe is one **Category** and one **NPD Description**. Both are required to s
 - Until then its creator can change it, except while it is Pending. Saving updates the open sheets: they keep their prices and go back to Draft. Nuts that no longer fit one of those products are refused.
 - **New version** on any approved Recipe Code starts a copy without a request. It must differ from the approved versions before a Recipe Sheet can select it.
 
+To enter many Recipe Codes at once, and to submit or approve several, see [Excel upload and bulk approval](recipe-code-excel.md).
+
 ## In a Recipe Request item
 
 The **+** icon beside Recipe Sheets starts a new Recipe Sheet and asks for its Recipe Code:
@@ -104,7 +106,7 @@ Compared: every nut grade and ingredient with its ratio and buffered ratio (its 
 
 ## Deployment and checks
 
-Apply 169, 170 and 171 after 168 (on the VM with the [combined file](vm-upgrade-167-to-171.md)), then 172 to 174, deploy `core/` and `webapp/dist/` together, restart the API and hard-refresh. NPD pages report 503 until 174 is applied. 170 converts saved codes to the new format and gives roles that edit Ingredients or Recipe Code access to the matching master.
+Apply 169, 170 and 171 after 168 (on the VM with the [combined file](vm-upgrade-167-to-171.md)), then 172 to 174 ([combined file](vm-upgrade-172-to-174.md)), deploy `core/` and `webapp/dist/` together, restart the API and hard-refresh. NPD pages report 503 until 174 is applied. 170 converts saved codes to the new format and gives roles that edit Ingredients or Recipe Code access to the matching master.
 
 ```powershell
 python tests/python/recipe_codes_desktop_contract.py   # desktop test DB, rolls back

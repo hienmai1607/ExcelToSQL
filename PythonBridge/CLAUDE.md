@@ -65,6 +65,7 @@ Apply SQL with `sqlcmd -S DESKTOP-5BGMJSC -E -C -d test -b -i <file>`. SQL contr
   - `core/excel_template_version.py` versions each workbook family. Bump the family when the save contract changes; old workbooks are then rejected.
   - Every template imports `modAutoCompleteGuard.bas` and has `ThisWorkbook` events that switch Excel AutoComplete off while it is active, so the hidden key row isn't suggested (`docs/excel-autocomplete-guard.md`). New template builders must do the same; verify with `scripts/test_autocomplete_guard.ps1`.
   - After editing a `.bas`, rebuild its template with Excel closed, e.g. `powershell -File scripts/build_packaging_master_local_template.ps1`. These scripts back up the old file and need Excel COM with VBA project access. `scripts/test_*_local_template.ps1 -WorkbookPath <download>` runs VBA checks inside Excel.
+- **Recipe Code upload is different:** a macro-free `.xlsx` template, uploaded and checked on the Recipe Code page (`recipe_code_excel.py`, reader/writer `xlsx_sheet.py`, `docs/recipe-code-excel.md`). There is no openpyxl; uploads are sent as the raw request body.
 - **Workflows.**
   - Packaging and Recipe responses go: team submission → manager approval → **Awaiting Sales** → Sales (original requester) Accept/Return.
   - Only Sales acceptance publishes to the Opportunity: a packaging family is published atomically, and an approved Recipe Sheet's seasoning is published to TCB.
