@@ -42,7 +42,7 @@ Private Function Editable(ByVal key As String) As Boolean
 End Function
 Private Function Api(ByVal endpoint As String, ByVal body As Object) As Object
     Dim http As Object, base As String
-    If S(Config.Range("B1").Value2) <> "master-5" Then Err.Raise vbObjectError + 3110, , "Unsupported workbook version. Download a fresh workbook."
+    If S(Config.Range("B1").Value2) <> "master-6" Then Err.Raise vbObjectError + 3110, , "Unsupported workbook version. Download a fresh workbook."
     If endpoint = "save" Then body("template_version") = S(Config.Range("B1").Value2)
     base = S(Config.Range("B2").Value2)
     If Left$(base, 7) <> "http://" And Left$(base, 8) <> "https://" Then Err.Raise vbObjectError + 3101, , "Invalid API URL."
@@ -179,6 +179,9 @@ Private Sub LoadPage(ByVal target As Long)
             End Select
         Next c
         WS.Cells(r, FieldColumn("_Original")).Value2 = JsonConverter.ConvertToJson(all)
+        ' Excel wraps a cell that receives a line break, which would make the row very tall.
+        WS.Rows(r).WrapText = False
+        WS.Rows(r).RowHeight = 18
         r = r + 1
     Next row
     Controls.Range("B6").Value2 = target

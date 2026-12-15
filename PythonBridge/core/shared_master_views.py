@@ -8,7 +8,7 @@ from master_models import MasterSort
 
 LABELS = {
  "recipe-components":{"ComponentName":"Component name","Status":"Status"},
- "ingredients":{"InternalCode":"Internal code","Description":"Description","GroupName":"Group","SupplierName":"Vendor","Allergens":"Allergens","Qualification":"Qualification","Certificates":"Certificates","Missing":"Missing information","SAPCode":"SAP code","GradeNature":"Grade/ type/ nature","Origin":"Origin","BaseUoM":"Base UoM","Status":"Status"},
+ "ingredients":{"InternalCode":"Internal code","Description":"Description","GroupName":"Group","SupplierName":"Vendor","Allergens":"Allergens","Qualification":"Qualification","Certificates":"Certificates","Missing":"Missing information","GradeNature":"Grade/ type/ nature","Origin":"Origin","BaseUoM":"Base UoM","Status":"Status"},
  "ingredient-prices":{"InternalCode":"Internal code","Description":"Description","VendorName":"Vendor","UnitPrice":"Price","CurrencyCode":"Currency","PriceUnit":"Price unit","QuantityFrom":"Quantity from","QuantityTo":"Quantity to (exclusive)","EffectiveFrom":"Effective from","EffectiveTo":"Effective to","Status":"Status"},
  "grade-densities":{"Combination":"Nuts / grades / ratio","NutDensity":"Nut density (g/ml)","UpdatedAt":"Updated / Created","UpdatedByName":"User"},
  "npd-categories":{"Description":"Description","Code":"Code","Status":"Status"},"ingredient-groups":{"Description":"Description","Code":"Code","Status":"Status"},
@@ -18,7 +18,7 @@ LABELS = {
 # Filters beyond Search and Status.
 EXTRA_FILTERS={"ingredients":("group","qualification","allergen","certificate")}
 # Columns no longer offered. Saved layouts and downloaded workbooks may still name them.
-RETIRED={"ingredients":("IngredientCode",),"ingredient-prices":("IngredientCode",)}
+RETIRED={"ingredients":("IngredientCode","SAPCode"),"ingredient-prices":("IngredientCode",)}
 def known(entity):return {*LABELS[entity],*RETIRED.get(entity,())}
 def check_shared_layout(entity,layout):
  columns=known(entity);extra=EXTRA_FILTERS.get(entity,());filters=("search","status",*extra)

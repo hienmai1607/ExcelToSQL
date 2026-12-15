@@ -15,7 +15,7 @@ const row = {
   Status: 'Active',
   GroupName: 'Flavoring',
   Allergens: 'Not reviewed',
-  Missing: 'SAP code, Allergens'
+  Missing: 'Manufacturer, Allergens'
 };
 const profile = {
   RowVersion: 'profile-1',
@@ -27,12 +27,19 @@ const profile = {
   Allergens: [],
   Certificates: [
     {CertType: 'BRC', CertStatus: null, ExpiryDate: '2020-01-01', Agency: null, CertName: null, Note: null},
-    {CertType: 'Kosher', CertStatus: 'Not required', ExpiryDate: '2020-01-01', Agency: null, CertName: null, Note: null}
+    {
+      CertType: 'Kosher',
+      CertStatus: 'Asking suppliers',
+      ExpiryDate: '2020-01-01',
+      Agency: null,
+      CertName: null,
+      Note: null
+    }
   ],
-  Documents: [{DocKey: 'Spec', Received: 'Y'}],
+  Documents: [{DocKey: 'Spec', Received: 'Yes', Comments: 'Rev 2'}],
   Factories: [{Factory: 'CPC', SAPName: 'QA NAME', SAPCode: null}]
 };
-async function setup(page: Page, {access = 'edit'} = {}) {
+async function setup(page: Page, {access = 'edit', qualification = ''} = {}) {
   const saves: any[] = [],
     lists: URL[] = [];
   await page.route('**/api/**', route => {
@@ -70,9 +77,15 @@ async function setup(page: Page, {access = 'edit'} = {}) {
             {Code: 'Halal', Name: 'Halal'},
             {Code: 'Kosher', Name: 'Kosher'}
           ],
-          certificateStatuses: ['Certified', 'Not required'],
+          certificateStatuses: ['Certified', 'Asking suppliers'],
+          detailedCertificates: ['Halal', 'Kosher'],
+          documentAnswers: ['Yes', 'Not applicable', 'Asking suppliers'],
           expiryWarningDays: 60,
-          documents: [{Code: 'Spec', Name: 'SPEC'}],
+          documents: [
+            {Code: 'Spec', Name: 'SPEC'},
+            {Code: 'CoA', Name: 'CoA'},
+            {Code: 'Vegan', Name: 'Vegan/ vegetarian statement'}
+          ],
           suppliers: [{ID: 5, VendorName: 'QA Supplier', Status: 'Active', SupplierCode: 'QAS'}]
         }
       });
@@ -80,7 +93,7 @@ async function setup(page: Page, {access = 'edit'} = {}) {
       return route.fulfill({
         json: {
           row,
-          profile
+          profile: {...profile, Qualification: qualification || null}
         }
       });
     if (path === '/api/npd/ingredients') {
@@ -120,7 +133,7 @@ test('allergens are recorded on the ingredient and only the profile is sent with
   await dialog.getByLabel('SO2 > 10ppm detail', {exact: true}).fill('Max 30 ppm');
   await page.screenshot({path: info.outputPath('ingredient-allergens.png')});
   await dialog.getByRole('button', {name: 'Specification & safety', exact: true}).click();
-  await dialog.getByLabel('Shelf life (months)', {exact: true}).fill('24');
+  await dialog.getByLabel('Shelf-life', {exact: true}).fill('24 months, sealed');
   await page.screenshot({path: info.outputPath('ingredient-specification.png')});
   await dialog.getByRole('button', {name: 'Save master', exact: true}).click();
   await expect(dialog).toHaveCount(0);
@@ -134,7 +147,7 @@ test('allergens are recorded on the ingredient and only the profile is sent with
         {AllergenKey: 'Peanut', Detail: null},
         {AllergenKey: 'SO2', Detail: 'Max 30 ppm'}
       ],
-      ShelfLifeMonths: 24,
+      ShelfLife: '24 months, sealed',
       IngredientNo: 446,
       SupplierCode: null
     }
@@ -148,17 +161,37 @@ test('certificates show their validity; documents and markets are saved with the
   await dialog.getByRole('button', {name: 'Certificates', exact: true}).click();
   await expect(dialog.getByRole('row', {name: /^BRC/})).toContainText('Expired');
   await expect(dialog.getByRole('row', {name: /^Kosher/})).not.toContainText('Expired');
+  // Only Halal and Kosher have a status, an agency and a name.
+  await expect(dialog.getByLabel('BRC note', {exact: true})).toBeVisible();
+  for (const field of ['status', 'agency', 'name on certificate'])
+    await expect(dialog.getByLabel('BRC ' + field, {exact: true})).toHaveCount(0);
+  await expect(dialog.getByLabel('Kosher status', {exact: true})).toHaveValue('Asking suppliers');
   await dialog.getByLabel('Halal expiry date', {exact: true}).fill('2099-12-31');
   await dialog.getByLabel('Halal agency', {exact: true}).fill('MUIS');
   await expect(dialog.getByRole('row', {name: /^Halal/})).toContainText('Valid');
   await page.screenshot({path: info.outputPath('ingredient-certificates.png')});
   await dialog.getByRole('button', {name: 'Documents', exact: true}).click();
-  await expect(dialog.getByLabel('SPEC', {exact: true})).toHaveValue('Y');
+  await expect(dialog.getByLabel('SPEC', {exact: true})).toHaveValue('Yes');
+  await expect(dialog.getByLabel('SPEC comments', {exact: true})).toHaveValue('Rev 2');
+  await expect(dialog.getByLabel('CoA', {exact: true}).getByRole('option')).toHaveText([
+    'Not recorded',
+    'Yes',
+    'Not applicable',
+    'Asking suppliers'
+  ]);
+  await dialog.getByLabel('CoA comments', {exact: true}).fill('By email');
+  await page.screenshot({path: info.outputPath('ingredient-documents.png')});
   await dialog.getByRole('button', {name: 'Markets', exact: true}).click();
   await dialog.getByLabel('Does not comply with markets', {exact: true}).fill('ID');
   await dialog.getByRole('button', {name: 'Save master', exact: true}).click();
   await expect.poll(() => saves.length).toBe(1);
-  expect(saves[0].Profile).toMatchObject({MarketNotComply: 'ID', Documents: [{DocKey: 'Spec', Received: 'Y'}]});
+  expect(saves[0].Profile).toMatchObject({
+    MarketNotComply: 'ID',
+    Documents: [
+      {DocKey: 'Spec', Received: 'Yes', Comments: 'Rev 2'},
+      {DocKey: 'CoA', Received: null, Comments: 'By email'}
+    ]
+  });
   expect(saves[0].Profile.Certificates).toContainEqual({
     CertType: 'Halal',
     CertStatus: null,
@@ -167,6 +200,49 @@ test('certificates show their validity; documents and markets are saved with the
     CertName: null,
     Note: null
   });
+});
+
+test('palm oil decides hydrogenation; removed fields and old qualifications', async ({page}, info) => {
+  const {saves} = await setup(page, {qualification: 'Reserve'});
+  await page.getByRole('button', {name: 'Edit ingredient 1', exact: true}).click();
+  const dialog = page.getByRole('dialog', {name: 'Edit ingredient', exact: true}),
+    tabs = dialog.getByRole('group', {name: 'Ingredient sections'}).getByRole('button');
+  await expect(tabs).toHaveText([
+    'General',
+    'Documents',
+    'Composition & allergens',
+    'Specification & safety',
+    'Certificates',
+    'Markets'
+  ]);
+  await expect(dialog.getByLabel('SAP code', {exact: true})).toHaveCount(0);
+  await expect(dialog.getByLabel('CPC SAP code', {exact: true})).toBeVisible();
+  // Reserve is no longer offered, but stays on a record that has it.
+  await expect(dialog.getByLabel('Qualification', {exact: true}).getByRole('option')).toHaveText([
+    'Not recorded',
+    'Official',
+    'Obsolete',
+    'Reserve'
+  ]);
+  await tabs.nth(2).click();
+  const palm = dialog.getByLabel('Contains palm oil/fat', {exact: true}),
+    hydrogenation = dialog.getByLabel('Hydrogenation', {exact: true});
+  await expect(hydrogenation).toBeDisabled();
+  await palm.selectOption('N');
+  await expect(hydrogenation).toHaveValue('Not applicable');
+  await expect(hydrogenation).toBeDisabled();
+  await palm.selectOption('Y');
+  await expect(hydrogenation).toHaveValue('');
+  await expect(hydrogenation.getByRole('option')).toHaveText(['Choose…', 'Non', 'Partly', 'Fully', 'Not recorded']);
+  await page.screenshot({path: info.outputPath('ingredient-composition.png')});
+  await tabs.nth(0).click();
+  await dialog.getByRole('button', {name: 'Save master', exact: true}).click();
+  await expect(dialog.getByText('choose Hydrogenation', {exact: false})).toBeVisible();
+  expect(saves).toHaveLength(0);
+  await hydrogenation.selectOption('Not recorded');
+  await dialog.getByRole('button', {name: 'Save master', exact: true}).click();
+  await expect.poll(() => saves.length).toBe(1);
+  expect(saves[0].Profile).toMatchObject({PalmOil: 'Y', Hydrogenation: 'Not recorded', Qualification: 'Reserve'});
 });
 
 test('editing only the description leaves the profile out; closing with changes asks first', async ({page}) => {

@@ -1,4 +1,4 @@
-"""Ingredient profile and Local Update workbook against the desktop test DB (migration 167). Every write rolls back."""
+"""Ingredient profile and Local Update workbook against the desktop test DB (migrations 167-176). Every write rolls back."""
 
 import sys
 import unittest
@@ -56,7 +56,7 @@ class Desktop(unittest.TestCase):
         saved = vendor(**edit, RowVersion=saved["NewRowVersion"])
         # Through Excel Local Update as well.
         change = dict(row=3, command="U", id=edit["ID"], version=saved["NewRowVersion"], changes={"NPDCode": 12.0})
-        excel = shared.save("vendors", shared.Batch(template_version="master-5", rows=[change]), self.admin)["results"][0]
+        excel = shared.save("vendors", shared.Batch(template_version="master-6", rows=[change]), self.admin)["results"][0]
         self.assertEqual(excel["Status"], "OK", excel)
         self.assertEqual(api.ingredient_read(row["row"]["ID"], self.admin)["profile"]["InternalCode"], "RM.FLV-999902-12")
         with self.assertRaisesRegex(HTTPException, "used by active ingredient QA needs vendor"):
@@ -87,7 +87,7 @@ class Desktop(unittest.TestCase):
         created = api.ingredient_read(row["ID"], self.admin)["profile"]
         self.assertEqual(created["IngredientNo"], self.cur.execute("SELECT MAX(IngredientNo) FROM dbo.NPDIngredientProfile").fetchval())
         self.cur.execute("SAVE TRANSACTION Before")
-        profile = dict(GroupCode="SSN", SupplierID=vendor, SupplierCode="qa1", SAPCode="299900000003", IngredientNo=999901, RowVersion=created["RowVersion"])
+        profile = dict(GroupCode="SSN", SupplierID=vendor, SupplierCode="qa1", IngredientNo=999901, RowVersion=created["RowVersion"])
         saved = api.ingredient_save(api.Ingredient(**body, ID=row["ID"], RowVersion=row["RowVersion"], Profile=profile), self.admin)["row"]
         # A profile-only edit keeps the version captured by Recipe Sheets.
         self.assertEqual(saved["RowVersion"], row["RowVersion"])
@@ -103,7 +103,7 @@ class Desktop(unittest.TestCase):
         return api.ingredients(**{**values, **filters}, ctx=self.admin)["rows"]
 
     def excel(self, *rows):
-        return npd_master_excel.save("ingredients", shared.Batch(template_version="master-5", rows=list(rows)), self.admin)["results"]
+        return npd_master_excel.save("ingredients", shared.Batch(template_version="master-6", rows=list(rows)), self.admin)["results"]
 
     def excel_page(self, search):
         view = shared.View(layout=dict(columns=["Description"], filters=["search"], values={"search": search}, sort=[]))
@@ -142,14 +142,15 @@ class Desktop(unittest.TestCase):
             dict(CertType="BRC", ExpiryDate=day(-1)),
             dict(CertType="Halal", ExpiryDate=day(0), Agency="MUIS"),
             dict(CertType="FSSC22000", ExpiryDate=day(61)),
-            dict(CertType="Kosher", CertStatus="Not required", ExpiryDate=day(-9)),
+            dict(CertType="Kosher", CertStatus="Asking suppliers", ExpiryDate=day(-9)),
             dict(CertType="SQF"),
         ]
-        profile = dict(**self.coded, Certificates=certificates, Documents=[dict(DocKey="Spec", Received="Y"), dict(DocKey="GMO")], MarketNotComply="ID [email]")
+        profile = dict(**self.coded, Certificates=certificates, Documents=[dict(DocKey="Spec", Received="Yes"), dict(DocKey="GMO"), dict(DocKey="ETO", Comments="Hi\u1ec1n")], MarketNotComply="ID [email]")
         row = api.ingredient_save(api.Ingredient(Description="QA certificates", BaseUoMID=self.unit, Profile=profile), self.admin)["row"]
         shown = self.excel_page("QA certificates")[0]
         self.assertEqual(shown["Certificates"], "Expired: BRC; Expiring soon: Halal; Valid: FSSC 22000")
-        self.assertEqual((shown["BRCExpiryDate"], shown["HalalAgency"], shown["DocSpec"], shown["MarketNotComply"]), (day(-1), "MUIS", "Y", "ID [email]"))
+        self.assertEqual((shown["BRCExpiryDate"], shown["HalalAgency"], shown["DocSpec"], shown["MarketNotComply"]), (day(-1), "MUIS", "Yes", "ID [email]"))
+        self.assertEqual((shown.get("DocETO"), shown["DocETOComments"]), (None, "Hi\u1ec1n"))
         for state, count in (("Expired", 1), ("Expiring soon", 1), ("Valid", 1), ("None", 0), ("Other", 0)):
             self.assertEqual(len(self.found(search="QA certificates", certificate=state)), count, state)
         # The recipe views read several ingredients at once.
@@ -159,7 +160,7 @@ class Desktop(unittest.TestCase):
         self.assertEqual((read["rows"][0]["profile"], len(read["options"]["certificates"])), (api.ingredient_read(row["ID"], self.admin)["profile"], 12))
         with self.assertRaises(HTTPException):
             api.ingredient_profiles([other], AccessContext(0, "x", frozenset(), permissions={"recipe-sheets": "edit"}))
-        edit = dict(row=3, command="U", id=row["ID"], version=shown["RowVersion"], changes={"BRCExpiryDate": day(90), "DocSpec": None})
+        edit = dict(row=3, command="U", id=row["ID"], version=shown["RowVersion"], changes={"BRCExpiryDate": day(90), "DocSpec": None, "DocETOComments": None})
         self.assertEqual(self.excel(edit)[0]["Status"], "OK")
         saved = api.ingredient_read(row["ID"], self.admin)["profile"]
         self.assertEqual(({c["CertType"] for c in saved["Certificates"]}, saved["Documents"]), ({"BRC", "Halal", "FSSC22000", "Kosher"}, []))
@@ -175,19 +176,38 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.excel({**edit, "changes": {"GMO": "Y"}})[0]["Status"], "OK")
         self.assertEqual(api.ingredient_read(row["ID"], self.admin)["profile"]["ApplicationNote"], long["ApplicationNote"])
 
-    def test_stale_profile_and_duplicate_sap_are_rejected(self):
+    def test_stale_profile_and_duplicate_no_are_rejected(self):
         # A rejected save rolls the fixture back, so each case prepares its own records.
         body = dict(Description="QA profile ingredient", BaseUoMID=self.unit)
-        row = api.ingredient_save(api.Ingredient(**body, Profile=dict(**self.coded, SAPCode="299900000004")), self.admin)["row"]
+        row = api.ingredient_save(api.Ingredient(**body, Profile=dict(**self.coded, IngredientNo=999903)), self.admin)["row"]
         with self.assertRaises(HTTPException) as caught:
             api.ingredient_save(api.Ingredient(**body, ID=row["ID"], RowVersion=row["RowVersion"], Profile={}), self.admin)
         self.assertEqual(caught.exception.status_code, 409)
         self.cur.execute("IF @@TRANCOUNT=0 BEGIN TRANSACTION")
         self.coded["SupplierID"] = self.cur.execute("SELECT TOP(1) VendorID FROM dbo.IngredientSupplier").fetchval()
-        api.ingredient_save(api.Ingredient(**body, Profile=dict(**self.coded, SAPCode="299900000004")), self.admin)
+        api.ingredient_save(api.Ingredient(**body, Profile=dict(**self.coded, IngredientNo=999903)), self.admin)
         with self.assertRaises(HTTPException) as caught:
-            api.ingredient_save(api.Ingredient(**{**body, "Description": "QA other"}, Profile=dict(**self.coded, SAPCode="299900000004")), self.admin)
+            api.ingredient_save(api.Ingredient(**{**body, "Description": "QA other"}, Profile=dict(**self.coded, IngredientNo=999903)), self.admin)
         self.assertIn("already used by QA profile ingredient", caught.exception.detail)
+
+    def test_form_rules(self):
+        body = dict(Description="QA form rules", BaseUoMID=self.unit)
+        save = lambda profile, **more: api.ingredient_save(api.Ingredient(**body, **more, Profile=dict(**self.coded, **profile)), self.admin)
+        saved = save(dict(PalmOil="N", ShelfLife="12 months; sealed", Factories=[dict(Factory="Ninja", SAPCode="299900000009")]))
+        self.assertEqual((saved["profile"]["Hydrogenation"], saved["profile"]["ShelfLife"]), ("Not applicable", "12 months; sealed"))
+        # SAP codes are per factory, and the search finds them.
+        self.assertEqual([r["ID"] for r in self.found(search="299900000009")], [saved["row"]["ID"]])
+        self.assertNotIn("SAP", self.found(search="QA form rules")[0]["Missing"])
+        # A qualification that is no longer offered stays on its record until it is changed.
+        identity = saved["row"]["ID"]
+        self.cur.execute("UPDATE dbo.NPDIngredientProfile SET Qualification='Reserve' WHERE IngredientID=?", identity)
+        versions = lambda: dict(ID=identity, RowVersion=saved["row"]["RowVersion"])
+        current = lambda: api.ingredient_read(identity, self.admin)["profile"]
+        kept = save(dict(RowVersion=current()["RowVersion"], Qualification="Reserve", PalmOil="Y", Hydrogenation="Not recorded"), **versions())
+        self.assertEqual((kept["profile"]["Qualification"], kept["profile"]["Hydrogenation"]), ("Reserve", "Not recorded"))
+        save(dict(RowVersion=current()["RowVersion"], Qualification="Official"), **versions())
+        with self.assertRaisesRegex(HTTPException, "Official or Obsolete"):
+            save(dict(RowVersion=current()["RowVersion"], Qualification="Testing"), **versions())
 
     def test_description_is_unique(self):
         body = dict(Description="QA unique name", BaseUoMID=self.unit)

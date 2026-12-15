@@ -283,7 +283,7 @@ test('missing Packaging type blocks request creation before posting', async ({pa
   await page.getByRole('button', {name: 'View details'}).click();
   await page.getByRole('button', {name: 'Packaging Request', exact: true}).click();
   await page.getByRole('checkbox', {name: 'Select P-101 item 11'}).check();
-  await page.getByLabel('Response due').fill('2026-10-01');
+  await page.getByLabel('Response due').fill('2099-10-01');
   await page.getByRole('button', {name: 'Create Packaging Request (1)'}).click();
   await expect(page.getByRole('alert')).toContainText('Choose Primary Type');
   await expect(page.getByRole('dialog')).toHaveCount(0);

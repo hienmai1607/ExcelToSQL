@@ -9,7 +9,7 @@ import {canRespondPackaging} from './packaging-access';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {goTo} from './route';
 import {PackagingConfigPicker} from './packaging-config-picker';
-import {SampleMark, SampleReady} from './sample-flag';
+import {SampleMark, SampleReady, SampleReadyDetails, SampleRequestView, type SampleReadyReply} from './sample-flag';
 import {pageAccess} from './workspace-access';
 import {api, call, ApiError, text, date, type Row} from './api';
 import {
@@ -210,22 +210,37 @@ export function RequestEditor({
       ])
   ) as Record<number, {Status: string; ConfigNumber: string | null}>;
   const canResponse = (r: Row) => !readOnly && canRespondPackaging(session, r);
-  const dirty = entries.some(changed);
+  // Sample ready ticks whose details are not saved yet, and details that were edited. Saved apart from the response.
+  const [sampleOpen, setSampleOpen] = useState<Record<number, boolean>>({}),
+    [sampleDirty, setSampleDirty] = useState<Record<number, boolean>>({});
+  function sampleSaved(id: number, {Items, ...reply}: SampleReadyReply) {
+    setEntries(xs =>
+      xs.map(e => {
+        const own = Items.find(i => i.ItemID === Number(e.row.ItemID));
+        return own ? {...e, row: {...e.row, ...(own.ItemID === id ? reply : {}), ...own}} : e;
+      })
+    );
+    setSampleOpen(open => ({...open, [id]: false}));
+    onSaved();
+  }
+  const dirty = entries.some(changed),
+    sampleUnsaved = Object.values(sampleDirty).some(Boolean),
+    unsaved = dirty || sampleUnsaved;
   function leave() {
-    if (!busy && (!dirty || window.confirm('Discard unsaved request changes?'))) onClose();
+    if (!busy && (!unsaved || window.confirm('Discard unsaved request changes?'))) onClose();
   }
   function move(action: () => void, keepDraft = false) {
-    if (!busy && ((mixFull && keepDraft) || !dirty || window.confirm('Discard unsaved request changes?'))) action();
+    if (!busy && ((mixFull && keepDraft) || !unsaved || window.confirm('Discard unsaved request changes?'))) action();
   }
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
-      if (dirty || busy) {
+      if (unsaved || busy) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
     const nav = (e: Event) => {
-      if (busy || (dirty && !window.confirm('Discard unsaved request changes?'))) e.preventDefault();
+      if (busy || (unsaved && !window.confirm('Discard unsaved request changes?'))) e.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
     window.addEventListener('bridge:navigate', nav);
@@ -233,7 +248,7 @@ export function RequestEditor({
       window.removeEventListener('beforeunload', warn);
       window.removeEventListener('bridge:navigate', nav);
     };
-  }, [dirty, busy]);
+  }, [unsaved, busy]);
   useEffect(() => {
     let active = true;
     const key = request.RequestID + ':' + tick + ':' + sort;
@@ -268,6 +283,7 @@ export function RequestEditor({
   }, [request.RequestID, page, size, tick, sort]);
   useEffect(() => {
     setCopiedConfig({});
+    setSampleOpen({});
   }, [tick]);
   useEffect(() => {
     if (!loading && focusItemID && !focused.current) {
@@ -514,7 +530,7 @@ export function RequestEditor({
     <Modal
       label={dialogLabel ?? (readOnly ? 'Packaging request view' : 'Edit Packaging request')}
       className="dialog opportunity-editor record-dialog"
-      dirty={dirty}
+      dirty={unsaved}
       onClose={leave}
     >
       <div className="customer-editor-heading">
@@ -614,7 +630,15 @@ export function RequestEditor({
                         {!configurationOnly && (
                           <div className="request-item-samples">
                             <SampleMark kind="Packaging" show={!r.ParentItemID && r.PackagingSampleRequired} />
-                            {!r.ParentItemID && <SampleReady row={r} readOnly={readOnly} onSaved={onSaved} />}
+                            {!r.ParentItemID && (
+                              <SampleReady
+                                row={r}
+                                readOnly={readOnly}
+                                open={!!sampleOpen[id]}
+                                onOpen={open => setSampleOpen(all => ({...all, [id]: open}))}
+                                onSaved={reply => sampleSaved(id, reply)}
+                              />
+                            )}
                           </div>
                         )}
                         <div className="request-item-assignment">
@@ -662,7 +686,7 @@ export function RequestEditor({
                               canAssign={canAssign}
                               user={user}
                               pics={pics}
-                              refreshing={busy || loading || uncertain || dirty}
+                              refreshing={busy || loading || uncertain || unsaved}
                               layout="header"
                               extra={startMenu}
                               moreItems={moreItems}
@@ -684,14 +708,24 @@ export function RequestEditor({
                         </div>
                       </header>
 
+                      {!configurationOnly && !r.ParentItemID && (!!r.SampleReady || sampleOpen[id]) && (
+                        <SampleReadyDetails
+                          key={String(r.SampleVersion)}
+                          rows={group.map(e => e.row)}
+                          readOnly={readOnly}
+                          onDirty={changed => setSampleDirty(all => ({...all, [id]: changed}))}
+                          onSaved={reply => sampleSaved(id, reply)}
+                        />
+                      )}
                       {!configurationOnly && (
                         <details open={readOnly}>
-                          <summary>Packaging request</summary>
+                          <summary>Packaging requirements</summary>
                           <RequirementSections
                             row={r}
                             values={webRequirementValues(r)}
                             child={!!r.ParentItemID}
                             shelfLife={r.ShelfLifeDays}
+                            sample={r.ParentItemID ? undefined : <SampleRequestView row={r} kind="Packaging" />}
                           />
                         </details>
                       )}
@@ -865,11 +899,16 @@ export function RequestEditor({
                     ? ''
                     : blockedReason([
                         [uncertain, UNKNOWN_SAVE],
+                        [dirty && sampleUnsaved, 'Save the sample details first.'],
                         [!dirty, 'No changes yet.']
                       ])
                 }
               />
-              <button className="primary" disabled={!dirty || busy || loading || uncertain} onClick={review}>
+              <button
+                className="primary"
+                disabled={!dirty || sampleUnsaved || busy || loading || uncertain}
+                onClick={review}
+              >
                 Review &amp; save
               </button>
             </>

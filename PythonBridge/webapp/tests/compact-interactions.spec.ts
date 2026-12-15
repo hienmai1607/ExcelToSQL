@@ -121,7 +121,7 @@ test('review icons share one horizontal row and response attachments are hidden'
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', {name: 'Edit request PCR-1', exact: true}).click();
   const request = page.getByRole('dialog', {name: 'Edit Packaging request', exact: true});
-  await request.getByText('Packaging request', {exact: true}).click();
+  await request.getByText('Packaging requirements', {exact: true}).click();
   const label = request.locator('.field-label').filter({hasText: 'Requested packaging layers'}),
     note = label.getByRole('note');
   const l = (await label.boundingBox())!,
@@ -132,7 +132,7 @@ test('review icons share one horizontal row and response attachments are hidden'
   expect(n.x - textBox.x - textBox.width).toBeLessThanOrEqual(6);
   const hierarchy = await request
     .locator('summary')
-    .filter({hasText: 'Packaging request'})
+    .filter({hasText: 'Packaging requirements'})
     .evaluate(el => ({
       background: getComputedStyle(el).backgroundColor,
       weight: Number(getComputedStyle(el).fontWeight)
@@ -220,7 +220,7 @@ test('request layers share a row and packaging regions use lines rather than box
   await setup(page);
   await page.getByRole('button', {name: 'Edit request PCR-1'}).click();
   const editor = page.getByRole('dialog', {name: 'Edit Packaging request'});
-  await editor.getByText('Packaging request', {exact: true}).click();
+  await editor.getByText('Packaging requirements', {exact: true}).click();
   const regions = ['Primary', 'Secondary', 'Tertiary'].map(layer =>
     editor.getByRole('row', {name: layer + ' packaging requirements', exact: true})
   );

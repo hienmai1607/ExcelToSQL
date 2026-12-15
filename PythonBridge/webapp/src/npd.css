@@ -256,3 +256,4 @@ dialog.npd-sheet:has(.recipe-profile-tabs){margin-top:1vh}
 .dialog.recipe-upload{max-width:min(1200px,94vw)}.recipe-upload-steps{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.recipe-upload-steps p{flex:1 1 380px;margin:0}
 .recipe-upload-summary{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin:16px 0 8px}.npd-dialog.recipe-upload .npd-body .recipe-upload-summary label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;margin-left:auto}.recipe-upload-summary input{width:16px;height:16px;min-height:0;margin:0}
 .recipe-upload table{width:100%}.recipe-upload td{font-size:13px;white-space:normal;vertical-align:top}.recipe-upload td:first-child{white-space:nowrap}.recipe-upload td p{margin:4px 0 0}
+.recipe-profile-comment{display:block;margin-top:2px;max-height:6em;overflow:auto;color:var(--text-muted);font-size:12px;white-space:pre-line;overflow-wrap:break-word}

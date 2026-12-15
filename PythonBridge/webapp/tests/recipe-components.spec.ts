@@ -128,7 +128,7 @@ async function setup(page: Page, locked = false, enabled = false) {
               ...item,
               OpportunityItemID: 11,
               HasLinkedRecipeRequest: linked,
-              LaunchingDate: '2027-02-01',
+              LaunchingDate: '2099-02-01',
               SpecialComments: 'Low sodium',
               EstimatedAwardedMT: '1'
             }
@@ -315,7 +315,7 @@ test('Opportunity grade snapshot enables compact Recipe requirements and capture
   await grades.getByLabel('Requires Recipe confirmation', {exact: true}).check();
   await grades.getByRole('button', {name: 'Use grades', exact: true}).click();
   await opportunity.getByText('Recipe requirements', {exact: true}).click();
-  await opportunity.getByLabel('Estimate Delivery Date', {exact: true}).fill('2027-02-01');
+  await opportunity.getByLabel('Estimate Delivery Date', {exact: true}).fill('2099-02-01');
   await opportunity.getByLabel('Recipe special comments item 1', {exact: true}).fill('Low sodium');
   await expect(opportunity.getByLabel('Recipe special comments item 1', {exact: true})).toHaveValue('Low sodium');
   const comments = await opportunity.getByLabel('Recipe special comments item 1', {exact: true}).boundingBox(),
@@ -351,6 +351,21 @@ test('Sample required is ticked in the Recipe and Packaging requirements and sho
   await opportunity.getByText('Packaging requirements', {exact: true}).click();
   await opportunity.getByLabel('Recipe sample required item 1', {exact: true}).check();
   await opportunity.getByLabel('Packaging sample required item 1', {exact: true}).check();
+  await opportunity.getByLabel('Recipe sample note item 1', {exact: true}).fill('Two flavours');
+  // A planned date in the past is marked and refused.
+  const sampleDate = opportunity.getByLabel('Recipe sample date item 1', {exact: true}),
+    delivery = opportunity.getByLabel('Estimate Delivery Date', {exact: true});
+  await sampleDate.fill('01/05/2026');
+  await delivery.fill('01/05/2026');
+  await expect(sampleDate).toHaveAttribute('aria-invalid', 'true');
+  await expect(delivery).toHaveAttribute('aria-invalid', 'true');
+  await page.screenshot({path: info.outputPath('past-dates.png')});
+  await opportunity.getByRole('button', {name: 'Review & save', exact: true}).click();
+  await expect(opportunity.getByText(/Sample Date cannot be in the past/).first()).toBeVisible();
+  await expect(opportunity.getByText(/Estimate Delivery Date cannot be in the past/).first()).toBeVisible();
+  await delivery.fill('02/01/2099');
+  await sampleDate.fill('12/20/2099');
+  await opportunity.getByLabel('Packaging sample note item 1', {exact: true}).fill('Printed');
   await page.screenshot({path: info.outputPath('sample-required.png')});
   await opportunity.getByRole('button', {name: 'Review & save', exact: true}).click();
   await page
@@ -359,6 +374,11 @@ test('Sample required is ticked in the Recipe and Packaging requirements and sho
     .click();
   await expect.poll(() => saved.RecipeSampleRequired).toBe(true);
   expect(saved.PackagingSampleRequired).toBe(true);
+  expect(saved).toMatchObject({
+    RecipeSampleNote: 'Two flavours',
+    RecipeSampleDate: '2099-12-20',
+    PackagingSampleNote: 'Printed'
+  });
 });
 for (const [tab, name] of [
   ['Packaging Request', 'Opportunity items'],
@@ -429,7 +449,7 @@ test('Opportunity opens linked request and sheet in read-only views without leav
             OpportunityNumber: 'OPP-RECIPE',
             CustomerName: 'Customer',
             RequestedByName: 'Sales',
-            RequestDue: '2027-01-15',
+            RequestDue: '2099-01-15',
             RequestNote: 'Develop low sodium blend'
           }
         }
@@ -569,7 +589,11 @@ test('Opportunity Recipe Request tab creates inline and refreshes the link', asy
   await page.getByLabel('Select recipe item 11', {exact: true}).check();
   await expect(page.getByRole('button', {name: 'Create Recipe Request (1)', exact: true})).toBeDisabled();
   const form = page.getByRole('form', {name: 'Create Recipe Request', exact: true});
-  await form.getByLabel('Response due', {exact: true}).fill('2027-01-15');
+  await form.getByLabel('Response due', {exact: true}).fill('2026-01-05');
+  await form.getByRole('button', {name: 'Create Recipe Request (1)', exact: true}).click();
+  await expect(page.getByText('Response due cannot be in the past.')).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await form.getByLabel('Response due', {exact: true}).fill('2099-01-15');
   await form.getByLabel('Request notes', {exact: true}).fill('Develop low sodium blend');
   const due = await form.getByLabel('Response due', {exact: true}).boundingBox(),
     notes = await form.getByLabel('Request notes', {exact: true}).boundingBox(),
@@ -583,7 +607,7 @@ test('Opportunity Recipe Request tab creates inline and refreshes the link', asy
   await expect(page.getByLabel('Select recipe item 11', {exact: true})).toBeDisabled();
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
-    RequestDue: '2027-01-15',
+    RequestDue: '2099-01-15',
     RequestNote: 'Develop low sodium blend',
     Items: [{OpportunityItemID: 11, RowVersion: rv}]
   });
@@ -599,7 +623,7 @@ test('Recipe Request creates on VM HTTP without crypto.randomUUID', async ({page
   await page.getByRole('button', {name: 'Recipe Request', exact: true}).click();
   await page.getByLabel('Select recipe item 11', {exact: true}).check();
   const form = page.getByRole('form', {name: 'Create Recipe Request', exact: true});
-  await form.getByLabel('Response due', {exact: true}).fill('2027-01-15');
+  await form.getByLabel('Response due', {exact: true}).fill('2099-01-15');
   await form.getByRole('button', {name: 'Create Recipe Request (1)', exact: true}).click();
   await expect(page.getByLabel('Select recipe item 11', {exact: true})).toBeDisabled();
   expect(writes).toHaveLength(1);
@@ -668,7 +692,7 @@ test('inline Recipe Request retries an uncertain response using the same creatio
   await page.getByRole('button', {name: 'Recipe Request', exact: true}).click();
   await page.getByLabel('Select recipe item 11', {exact: true}).check();
   const form = page.getByRole('form', {name: 'Create Recipe Request', exact: true});
-  await form.getByLabel('Response due', {exact: true}).fill('2027-01-15');
+  await form.getByLabel('Response due', {exact: true}).fill('2099-01-15');
   await form.getByLabel('Request notes', {exact: true}).fill('Retain this note');
   await form.getByRole('button', {name: 'Create Recipe Request (1)', exact: true}).click();
   await expect(form.getByLabel('Request notes', {exact: true})).toBeDisabled();

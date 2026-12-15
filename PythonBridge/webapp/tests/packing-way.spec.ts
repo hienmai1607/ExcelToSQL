@@ -72,7 +72,7 @@ test('request layer count is inline; request and response Packing Way are aligne
   expect(spread).toBeLessThan(2);
   expect(await response.evaluate(t => t.scrollWidth - t.parentElement!.clientWidth)).toBeLessThanOrEqual(1);
   await primary.screenshot({path: info.outputPath('response-price-aligned.png')});
-  await editor.getByText('Packaging request', {exact: true}).click();
+  await editor.getByText('Packaging requirements', {exact: true}).click();
   const request = editor.locator('.request-layer-choice');
   const inline = await request.evaluate(section => {
     const label = section.querySelector('.field-label')!.getBoundingClientRect(),

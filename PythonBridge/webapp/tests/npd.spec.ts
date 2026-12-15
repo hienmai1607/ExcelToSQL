@@ -1603,7 +1603,7 @@ test('Category and NPD Description are required and a duplicate official recipe 
   await page.getByRole('navigation').getByRole('button', {name: 'Recipe Sheets', exact: true}).click();
   await page.getByRole('button', {name: 'RCP-1', exact: true}).click();
   const sheet = page.getByRole('dialog', {name: 'RCP-1', exact: true});
-  await expect(sheet.getByText('official Recipe Code 10001.01 (Honey roasted)', {exact: false})).toBeVisible();
+  await expect(sheet.locator('.notice.error')).toContainText('official Recipe Code 10001.01 (Honey roasted)');
   const recipe = await recipeCode(page);
   await recipe.getByLabel('NPD Description', {exact: true}).fill(' ');
   await recipe.getByRole('button', {name: 'Save recipe', exact: true}).click();

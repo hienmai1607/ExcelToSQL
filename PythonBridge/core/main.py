@@ -193,6 +193,9 @@ async def request_metrics(request: Request, call_next):
         raise
     duration_ms = (time.perf_counter() - started) * 1000
     response.headers["X-Request-ID"] = request_id
+    # Excel (WinHttp) reads JSON without a charset as Latin-1, which breaks Vietnamese text.
+    if response.headers.get("content-type") == "application/json":
+        response.headers["content-type"] = "application/json; charset=utf-8"
     response.headers["X-Bridge-Contract"] = BRIDGE_CONTRACT_VERSION
     add_security_headers(
         request.url.path,

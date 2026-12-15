@@ -4,7 +4,7 @@ Raw Material now uses optional Origin (up to 200 characters) in its editor, list
 
 Deploy sql/131_raw_material_origin.sql before the updated API. It adds the nullable column and V3 write contract while retaining V2.
 
-The master Excel contract is master-5. Download a fresh template; older master templates are rejected before updates. The checked-in local XLSM and VBA module use the same version.
+The master Excel contract is master-6. Download a fresh template; older master templates are rejected before updates. The checked-in local XLSM and VBA module use the same version.
 
 Scrolling master and transaction dialogs place their action bar and navigation trail after the form content, rather than over later records. Bounded record dialogs retain their separately allocated footer.
 

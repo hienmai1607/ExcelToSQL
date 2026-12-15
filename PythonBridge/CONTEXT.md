@@ -82,7 +82,7 @@ The Packaging Type for the load-bearing base selected for palletization. Other P
 One parcel of recipe samples and packaging mock-ups sent to one customer.
 
 **Sample ready**:
-Packaging's confirmation on an accepted Packaging Request item that its mock-up can be sent to the customer.
+Packaging's confirmation on a manager-approved Packaging Request item that its mock-up can be sent to the customer.
 
 **Unprocessed record**:
 A record with no completed workflow or processing activity and no other business records depending on it.

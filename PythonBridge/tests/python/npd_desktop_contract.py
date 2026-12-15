@@ -53,7 +53,7 @@ class Desktop(unittest.TestCase):
   vendor=lookup['vendors'][0]['ID'];currency=next(c['ID'] for c in lookup['currencies'] if c['CurrencyCode']=='USD')
   quantity=awarded_mt(self.source)*1000000*Decimal('.05')/Decimal(1000)
   self.price=api.price_save(api.Price(IngredientID=self.ingredient['ID'],CurrencyID=currency,UnitPrice='10',PriceUoMID=unit['ID'],QuantityFrom=quantity,EffectiveFrom=date(2020,1,1)),self.admin)['row']
-  body=api.RecipeRequest(CreationKey=uuid4(),RequestDue=date(2026,12,1),RequestNote='Owned rollback test',Items=[api.RequestLine(OpportunityItemID=self.source['OpportunityItemID'],RowVersion=self.source['RowVersion'],LaunchingDate=date(2027,1,1),SpecialComments='Recipe requirements retained')])
+  body=api.RecipeRequest(CreationKey=uuid4(),RequestDue=date(2099,12,1),RequestNote='Owned rollback test',Items=[api.RequestLine(OpportunityItemID=self.source['OpportunityItemID'],RowVersion=self.source['RowVersion'],LaunchingDate=date(2027,1,1),SpecialComments='Recipe requirements retained')])
   self.request=api.request_create(body,self.admin)['row'];replay=api.request_create(body,self.admin)
   self.assertTrue(replay['replayed']);self.assertEqual(replay['row']['ID'],self.request['ID'])
   item=api.request_items(self.request['ID'],self.admin)['rows'][0]

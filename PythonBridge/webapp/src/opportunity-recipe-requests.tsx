@@ -4,7 +4,7 @@ import {useRef, useState, type FormEvent} from 'react';
 import {newId} from './id';
 import {ApiError, date, text, type Row} from './api';
 import {DateInput} from './date-input';
-import {parseDate} from './date-format';
+import {isPast, parseDate} from './date-format';
 import {parseGradeSnapshot} from './opportunity-grade-snapshot';
 import {lazyComponent} from './lazy-component';
 // The NPD workspace loads only when a linked recipe is opened.
@@ -73,6 +73,10 @@ export function OpportunityRecipeRequests({
   async function create(event: FormEvent) {
     event.preventDefault();
     if (posting.current || !canWrite || (!pending && (!selected.length || !parseDate(due)))) return;
+    if (!pending && isPast(due)) {
+      setError('Response due cannot be in the past.');
+      return;
+    }
     let body: RequestPayload;
     try {
       body = pending ?? {
@@ -212,7 +216,14 @@ export function OpportunityRecipeRequests({
         <form className="request-form recipe-request-form" aria-label="Create Recipe Request" onSubmit={create}>
           <label>
             Response due
-            <DateInput aria-label="Response due" required disabled={frozen} value={due} onValueChange={setDue} />
+            <DateInput
+              aria-label="Response due"
+              required
+              planned
+              disabled={frozen}
+              value={due}
+              onValueChange={setDue}
+            />
           </label>
           <label className="grow">
             Request notes

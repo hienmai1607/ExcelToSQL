@@ -179,7 +179,7 @@ test('packaging request and response share compact typography and spacing in bot
   await setup(page);
   await page.getByRole('button', {name: 'Edit request PCR-1', exact: true}).click();
   const editor = page.getByRole('dialog', {name: 'Edit Packaging request', exact: true});
-  await editor.getByText('Packaging request', {exact: true}).click();
+  await editor.getByText('Packaging requirements', {exact: true}).click();
   const request = editor.getByRole('row', {name: 'Primary packaging requirements', exact: true}),
     response = editor.getByRole('row', {name: 'Primary packaging response', exact: true});
   const style = (el: Element) => {
@@ -235,7 +235,7 @@ test('packaging request and response share compact typography and spacing in bot
       await editor.getByRole('button', {name: 'Close request editor', exact: true}).click();
       await page.getByLabel('Colour theme', {exact: true}).selectOption('dark');
       await page.getByRole('button', {name: 'Edit request PCR-1', exact: true}).click();
-      await editor.getByText('Packaging request', {exact: true}).click();
+      await editor.getByText('Packaging requirements', {exact: true}).click();
     }
   }
   await page.setViewportSize({width: 390, height: 844});

@@ -4,6 +4,7 @@ import {useSalesReviews, SalesReviewCell, pendingPackagingReview} from './sales-
 import {OpportunityRecipeRequests} from './opportunity-recipe-requests';
 
 import {DateInput} from './date-input';
+import {isPast} from './date-format';
 import {ViewTrailRoot} from './view-trail';
 import './view-trail.css';
 import {BusinessDelete} from './business-delete';
@@ -470,6 +471,10 @@ function Opportunities({session}: {session: Session}) {
     }
     if (!header || !checked.size || !due) {
       setError('Select at least one Draft item and enter a response due date.');
+      return;
+    }
+    if (isPast(due)) {
+      setError('Response due cannot be in the past.');
       return;
     }
     if (items.some(x => checked.has(Number(x.ItemID)) && x.HasOpenPackagingRequest)) {
@@ -1096,7 +1101,7 @@ function Opportunities({session}: {session: Session}) {
                     aria-label="Response due"
                     required
                     disabled={saving || !!pending}
-                    min={new Date().toISOString().slice(0, 10)}
+                    planned
                     value={due}
                     onValueChange={setDue}
                   />

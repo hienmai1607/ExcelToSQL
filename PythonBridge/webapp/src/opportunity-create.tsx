@@ -39,7 +39,8 @@ import {
 } from './opportunity-testing-layout';
 import './opportunity-testing-layout.css';
 import {GroupedInput} from './numeric-input';
-import {SampleRequired} from './sample-flag';
+import {SampleRequired, sampleRequest, type SampleRequest} from './sample-flag';
+import {isPast, parseDate} from './date-format';
 
 // Hard rollback: disable the experiment; stored preferences cannot re-enable it.
 export const opportunityTestingLayoutEnabled = false;
@@ -48,8 +49,8 @@ export const defaultOpportunityTestingLayout = false;
 type Line = {
   refreshMix?: boolean;
   recipeLocked?: boolean;
-  recipeSample?: boolean;
-  packagingSample?: boolean;
+  recipeSample?: SampleRequest;
+  packagingSample?: SampleRequest;
   weight?: string;
   refreshWeight?: boolean;
   shipment: Record<string, string>;
@@ -121,8 +122,8 @@ export function OpportunityCreate({
           id: Number(r.ItemID),
           version: value(r.ItemRowVersion),
           recipeLocked: !!r.HasLinkedRecipeRequest,
-          recipeSample: !!r.RecipeSampleRequired,
-          packagingSample: !!r.PackagingSampleRequired,
+          recipeSample: sampleRequest(r, 'Recipe'),
+          packagingSample: sampleRequest(r, 'Packaging'),
           locked: r.ItemStage !== 'Draft' || !!r.HasOpenPackagingRequest,
           shipmentLocked: r.ItemStage !== 'Draft',
           parent: r.ParentItemID ? items.findIndex(p => p.ItemID === r.ParentItemID) + 2 : undefined,
@@ -513,13 +514,22 @@ export function OpportunityCreate({
     !!(x.grade ?? parseGradeSnapshot(rows?.find(r => Number(r.ItemID) === x.id)?.ProductGradeSnapshot))
       ?.RequiresRecipeConfirmation;
   // Sent only when they differ from the saved item. A sample of a recipe the item no longer needs is dropped.
+  // The server removes the note and date together with the tick.
   const sampleFlags = (x: Line) => {
-    const saved = originalById.get(x.id),
-      recipe = !!x.recipeSample && recipeRequired(x),
-      packaging = !!x.packagingSample && !x.parent;
+    const saved = originalById.get(x.id);
+    const fields = (kind: 'Recipe' | 'Packaging', next?: SampleRequest, old?: SampleRequest, possible = true) => {
+      const required = !!next?.required && possible,
+        before = x.id ? old : undefined,
+        note = next?.note.trim() ?? '';
+      return {
+        ...(required !== !!before?.required ? {[kind + 'SampleRequired']: required} : {}),
+        ...(required && note !== (before?.note ?? '') ? {[kind + 'SampleNote']: note || null} : {}),
+        ...(required && next!.date !== (before?.date ?? '') ? {[kind + 'SampleDate']: next!.date || null} : {})
+      };
+    };
     return {
-      ...(recipe !== !!(x.id && saved?.recipeSample) ? {RecipeSampleRequired: recipe} : {}),
-      ...(packaging !== !!(x.id && saved?.packagingSample) ? {PackagingSampleRequired: packaging} : {})
+      ...fields('Recipe', x.recipeSample, saved?.recipeSample, recipeRequired(x)),
+      ...fields('Packaging', x.packagingSample, saved?.packagingSample, !x.parent)
     };
   };
   function itemWeight(x: Line): unknown {
@@ -835,6 +845,8 @@ export function OpportunityCreate({
     if (!description.trim()) errors.push('Enter an Opportunity description.');
     if (!open || !closeDate) errors.push('Enter both bid dates.');
     else if (closeDate < open) errors.push('Bid close must be on or after bid open.');
+    if (isPast(deliveryDate, value(header?.EstimateDeliveryDate).slice(0, 10)))
+      errors.push('Estimate Delivery Date cannot be in the past.');
     for (const [i, x] of lines.entries()) {
       const prefix = 'Item ' + itemNumber(x) + ': ';
       if (editing && !submitted.some(y => y.key === x.key) && !(x.parent && !x.id)) continue;
@@ -852,6 +864,22 @@ export function OpportunityCreate({
           : 1
       );
       if (!shipmentOnly(x) && requirementsError) errors.push(prefix + requirementsError);
+      if (
+        !x.locked &&
+        [recipeRequired(x) && x.recipeSample, !x.parent && x.packagingSample].some(
+          sample => sample && sample.required && sample.date && !parseDate(sample.date)
+        )
+      )
+        errors.push(prefix + 'enter a valid Sample Date.');
+      const before = originalById.get(x.id);
+      if (
+        !x.locked &&
+        [
+          recipeRequired(x) && x.recipeSample?.required && isPast(x.recipeSample.date, before?.recipeSample?.date),
+          !x.parent && x.packagingSample?.required && isPast(x.packagingSample.date, before?.packagingSample?.date)
+        ].some(Boolean)
+      )
+        errors.push(prefix + 'Sample Date cannot be in the past.');
       if (x.weight !== undefined && (!/^\d{1,8}(\.\d{1,2})?$/.test(x.weight) || Number(x.weight) <= 0))
         errors.push(prefix + 'net weight must be positive grams with up to two decimals.');
       if (!x.parent && !x.locked) {
@@ -1165,6 +1193,8 @@ export function OpportunityCreate({
                     <DateInput
                       aria-label="Estimate Delivery Date"
                       max="9999-12-31"
+                      planned
+                      recorded={value(header?.EstimateDeliveryDate).slice(0, 10)}
                       value={deliveryDate}
                       onValueChange={setDeliveryDate}
                     />
@@ -1653,7 +1683,8 @@ export function OpportunityCreate({
                                     <SampleRequired
                                       kind="Recipe"
                                       item={String(number)}
-                                      checked={!!x.recipeSample}
+                                      value={x.recipeSample ?? sampleRequest(undefined, 'Recipe')}
+                                      recorded={originalById.get(x.id)?.recipeSample?.date}
                                       onChange={recipeSample =>
                                         setLines(xs => xs.map(y => (y.key === x.key ? {...y, recipeSample} : y)))
                                       }
@@ -1709,7 +1740,8 @@ export function OpportunityCreate({
                                         <SampleRequired
                                           kind="Packaging"
                                           item={String(number)}
-                                          checked={!!x.packagingSample}
+                                          value={x.packagingSample ?? sampleRequest(undefined, 'Packaging')}
+                                          recorded={originalById.get(x.id)?.packagingSample?.date}
                                           onChange={packagingSample =>
                                             setLines(xs => xs.map(y => (y.key === x.key ? {...y, packagingSample} : y)))
                                           }

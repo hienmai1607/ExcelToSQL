@@ -1133,7 +1133,7 @@ test('selecting a collapsed mix parent includes every child in the request paylo
   const table = page.getByRole('table', {name: 'Opportunity items', exact: true});
   await expect(table.getByRole('row')).toHaveCount(2);
   await table.getByLabel('Select PRD-MIX item 10', {exact: true}).check();
-  await page.getByLabel('Response due', {exact: true}).fill('2026-10-20');
+  await page.getByLabel('Response due', {exact: true}).fill('2099-10-20');
   await expect(page.getByRole('button', {name: 'Create Packaging Request (3)', exact: true})).toBeEnabled();
   await table.getByRole('button', {name: 'Show mix children for Item 1', exact: true}).click();
   for (const label of ['Select PRD-ALM item 11', 'Select PRD-CAS item 12'])
@@ -1209,7 +1209,7 @@ test('parent and child with new Primary Type can be requested without legacy Pac
   await page.getByRole('button', {name: 'Packaging Request', exact: true}).click();
   await table.getByLabel('Select PRD-MIX item 10', {exact: true}).check();
   await expect(table.getByLabel('Select PRD-ALM item 11', {exact: true})).toBeChecked();
-  await page.getByLabel('Response due', {exact: true}).fill('2026-10-20');
+  await page.getByLabel('Response due', {exact: true}).fill('2099-10-20');
   await page.getByRole('button', {name: 'Create Packaging Request (2)', exact: true}).click();
   await page.getByRole('button', {name: 'Create request', exact: true}).click();
   await expect(page.getByRole('status')).toContainText('PCR-MIX');

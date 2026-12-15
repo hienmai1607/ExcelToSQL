@@ -1,4 +1,4 @@
-"""Ingredient profile (migrations 167-168): supplier, codes, composition, allergens, specification, certificates and markets.
+"""Ingredient profile (migrations 167-168 and 176): supplier, codes, composition, allergens, specification, certificates and markets.
 
 The profile has its own RowVersion. Recipe Sheets capture dbo.NPDIngredient.RowVersion, so a profile edit
 never marks an open sheet as changed.
@@ -13,7 +13,10 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 FACTORIES = ("CPC", "Ninja", "Anaconda", "Ducati")
-QUALIFICATIONS = ("Official", "Reserve", "Obsolete", "Testing")
+QUALIFICATIONS = ("Official", "Obsolete")
+# With palm oil one of these is required; without it the answer is always "Not applicable".
+PALM_HYDROGENATION = ("Non", "Partly", "Fully", "Not recorded")
+HYDROGENATION = ("Not applicable", *PALM_HYDROGENATION)
 CERTIFICATES = {
     "HACCP": "HACCP",
     "SQF": "SQF",
@@ -28,7 +31,9 @@ CERTIFICATES = {
     "OrganicJAS": "Organic (JAS)",
     "RSPO": "RSPO",
 }
-CERTIFICATE_STATUSES = ("Certified", "Suitable", "Not certified", "Not required", "Out of scope")
+# The certificates with a status, agency and name. The others have an expiry date and a note.
+DETAILED_CERTIFICATES = ("Halal", "Kosher")
+CERTIFICATE_STATUSES = ("Certified", "Suitable", "Not certified", "Asking suppliers", "Out of scope")
 # A certificate shows Expiring soon from this many days before its expiry date.
 EXPIRY_WARNING_DAYS = 60
 DOCUMENTS = {
@@ -49,6 +54,7 @@ DOCUMENTS = {
     "FoodSafety": "Food safety statement",
     "Nutrition": "Nutrition information",
 }
+DOCUMENT_ANSWERS = ("Yes", "Not applicable", "Asking suppliers")
 # NPD's workbook formula: "RM." & group code & "-" & TEXT(No,"0000") & "-" & supplier code. Blank until all three are known.
 INTERNAL_CODE = """CASE WHEN p.GroupCode IS NOT NULL AND p.IngredientNo IS NOT NULL AND x.SupplierCode IS NOT NULL
    THEN CONCAT('RM.',p.GroupCode,'-',REPLICATE('0',4-LEN(p.IngredientNo)),p.IngredientNo,'-',x.SupplierCode) END"""
@@ -75,17 +81,24 @@ class FactorySAP(BaseModel):
 class Certificate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     CertType: Literal["HACCP", "SQF", "ISO9001", "ISO22000", "FSSC22000", "BRC", "Halal", "Kosher", "OrganicEU", "OrganicNOP", "OrganicJAS", "RSPO"]
-    CertStatus: Literal["Certified", "Suitable", "Not certified", "Not required", "Out of scope"] | None = None
+    CertStatus: Literal["Certified", "Suitable", "Not certified", "Asking suppliers", "Out of scope"] | None = None
     ExpiryDate: date | None = Field(None, ge=date(2000, 1, 1), le=date(2100, 1, 1))
     Agency: str | None = Field(None, max_length=300)
     CertName: str | None = Field(None, max_length=300)
-    Note: str | None = Field(None, max_length=1000)
+    Note: str | None = Field(None, max_length=2000)
+
+    @model_validator(mode="after")
+    def detailed(self):
+        if self.CertType not in DETAILED_CERTIFICATES and (self.CertStatus or self.Agency or self.CertName):
+            raise ValueError(f"{CERTIFICATES[self.CertType]} has only an expiry date and a note.")
+        return self
 
 
 class Document(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     DocKey: str = Field(max_length=20)
-    Received: str | None = Field(None, max_length=200)
+    Received: Literal["Yes", "Not applicable", "Asking suppliers"] | None = None
+    Comments: str | None = Field(None, max_length=1000)
 
 
 class ProfileFields(BaseModel):
@@ -96,16 +109,16 @@ class ProfileFields(BaseModel):
     GroupCode: str | None = Field(None, pattern=r"^[A-Z0-9]{3}$")
     # Number in the Internal code. Blank keeps the recorded one; a new ingredient gets the highest + 1.
     IngredientNo: int | None = Field(None, ge=1, le=999999)
-    SAPCode: str | None = Field(None, max_length=30)
     SupplierID: int | None = Field(None, ge=1)
     Manufacturer: str | None = Field(None, max_length=300)
     InternalSpec: str | None = Field(None, max_length=100)
+    # Reserve and Testing are no longer offered; save_profile only keeps them where they are recorded.
     Qualification: Literal["Official", "Reserve", "Obsolete", "Testing"] | None = None
     Composition: str | None = Field(None, max_length=4000)
     Additives: str | None = Field(None, max_length=2000)
     FlavouringSubstances: str | None = Field(None, max_length=4000)
     PalmOil: YesNo | None = None
-    Hydrogenation: Literal["Not applicable", "Non", "Partly", "Fully"] | None = None
+    Hydrogenation: Literal["Not applicable", "Non", "Partly", "Fully", "Not recorded"] | None = None
     AllergenStatus: Literal["Not reviewed", "None", "Contains"] = "Not reviewed"
     GMO: YesNo | None = None
     Irradiation: YesNo | None = None
@@ -113,8 +126,7 @@ class ProfileFields(BaseModel):
     Vegan: YesNo | None = None
     Vegetarian: YesNo | None = None
     CountryOfOrigin: str | None = Field(None, max_length=1000)
-    ShelfLifeMonths: int | None = Field(None, ge=1, le=240)
-    ShelfLifeNote: str | None = Field(None, max_length=1000)
+    ShelfLife: str | None = Field(None, max_length=1100)
     StorageCondition: str | None = Field(None, max_length=2000)
     Packing: str | None = Field(None, max_length=2000)
     MoistureMaxPct: Decimal | None = Field(None, ge=0, le=100, max_digits=6, decimal_places=3)
@@ -160,6 +172,10 @@ class Profile(ProfileFields):
             raise ValueError("Use each certificate and listed document once.")
         if (self.AllergenStatus == "Contains") != bool(keys):
             raise ValueError("Tick the allergens this ingredient contains, or choose None or Not reviewed.")
+        if self.PalmOil == "N":
+            self.Hydrogenation = "Not applicable"
+        elif self.PalmOil == "Y" and self.Hydrogenation not in PALM_HYDROGENATION:
+            raise ValueError("Contains palm oil/fat is Yes: choose Hydrogenation (Non, Partly, Fully or Not recorded).")
         if self.NewSupplierName and self.SupplierID:
             raise ValueError("Choose a vendor or add a new one, not both.")
         return self
@@ -172,7 +188,7 @@ ALLERGENS = """CASE WHEN p.AllergenStatus='Contains' THEN (SELECT STRING_AGG(t.A
    WHERE a.IngredientID=i.ID) ELSE COALESCE(p.AllergenStatus,'Not reviewed') END"""
 GROUP_NAME = "(SELECT g.GroupName FROM dbo.IngredientGroup g WHERE g.GroupCode=p.GroupCode)"
 TODAY = "CAST(DATEADD(HOUR,7,SYSUTCDATETIME()) AS DATE)"
-# Suitable, Not required and similar answers have no expiry to watch.
+# Suitable, Asking suppliers and similar answers have no expiry to watch.
 DATED = "COALESCE(c.CertStatus,'Certified')='Certified'"
 CERTIFICATE_STATES = {
     "Expired": f"{DATED} AND c.ExpiryDate<{TODAY}",
@@ -194,7 +210,7 @@ LIST_SELECT = f"""SELECT i.ID,i.RowVersion,i.IngredientCode,i.Description,i.Grad
    {INTERNAL_CODE} InternalCode,p.SAPCode,{GROUP_NAME} GroupName,s.VendorName SupplierName,{ALLERGENS} Allergens,p.Qualification,{CERTIFICATE_SUMMARY} Certificates,
    CONCAT_WS(', ',CASE WHEN p.GroupCode IS NULL THEN 'Group' END,
     CASE WHEN p.SupplierID IS NULL THEN 'Vendor' WHEN x.SupplierCode IS NULL THEN 'NPD Code' END,
-    CASE WHEN p.SAPCode IS NULL THEN 'SAP code' END,CASE WHEN p.Manufacturer IS NULL THEN 'Manufacturer' END,
+    CASE WHEN p.Manufacturer IS NULL THEN 'Manufacturer' END,
     CASE WHEN i.Origin='' THEN 'Origin' END,CASE WHEN p.Composition IS NULL THEN 'Composition' END,
     CASE WHEN COALESCE(p.AllergenStatus,'Not reviewed')='Not reviewed' THEN 'Allergens' END) Missing,
    i.CreatedAt,cb.UserName CreatedByName,CASE WHEN p.UpdatedAt>COALESCE(i.UpdatedAt,'19000101') THEN p.UpdatedAt ELSE i.UpdatedAt END UpdatedAt,ub.UserName UpdatedByName
@@ -202,7 +218,8 @@ LIST_SELECT = f"""SELECT i.ID,i.RowVersion,i.IngredientCode,i.Description,i.Grad
   LEFT JOIN dbo.NPDIngredientProfile p ON p.IngredientID=i.ID LEFT JOIN dbo.Vendor s ON s.ID=p.SupplierID
   LEFT JOIN dbo.IngredientSupplier x ON x.VendorID=p.SupplierID
   LEFT JOIN dbo.Users cb ON cb.ID=i.CreatedBy LEFT JOIN dbo.Users ub ON ub.ID=CASE WHEN p.UpdatedAt>COALESCE(i.UpdatedAt,'19000101') THEN p.UpdatedBy ELSE i.UpdatedBy END"""
-LIST_FILTER = f"""(i.Description LIKE ? OR i.IngredientCode LIKE ? OR i.Origin LIKE ? OR {INTERNAL_CODE} LIKE ? OR p.SAPCode LIKE ? OR s.VendorName LIKE ?)
+LIST_FILTER = f"""(i.Description LIKE ? OR i.IngredientCode LIKE ? OR i.Origin LIKE ? OR {INTERNAL_CODE} LIKE ? OR s.VendorName LIKE ?
+  OR EXISTS(SELECT 1 FROM dbo.NPDIngredientFactorySAP f WHERE f.IngredientID=i.ID AND f.SAPCode LIKE ?))
   AND (?='' OR i.Status=?) AND (?='' OR p.GroupCode=?) AND (?='' OR p.Qualification=?)
   AND (?='' OR COALESCE(p.AllergenStatus,'Not reviewed')=? OR EXISTS(SELECT 1 FROM dbo.NPDIngredientAllergen a WHERE a.IngredientID=i.ID AND a.AllergenKey=?))
   AND 1=CASE ? WHEN '' THEN 1 {CERTIFICATE_FILTER}
@@ -216,8 +233,8 @@ def list_params(search="", status="", group="", qualification="", allergen="", c
 
 
 def require_profile(cur):
-    if not cur.execute("SELECT OBJECT_ID('dbo.NPDIngredientDocument','U')").fetchval():
-        raise HTTPException(503, "Install SQL migrations 167 and 168 before using Ingredients Master.")
+    if not cur.execute("SELECT COL_LENGTH('dbo.NPDIngredientDocument','Comments')").fetchval():
+        raise HTTPException(503, "Install SQL migration 176 before using Ingredients Master.")
 
 
 def read_profile(cur, identity):
@@ -245,7 +262,7 @@ def read_profile(cur, identity):
     profile["Certificates"] = query(
         cur, "SELECT CertType,CertStatus,ExpiryDate,Agency,CertName,Note FROM dbo.NPDIngredientCertificate WHERE IngredientID=? ORDER BY CertType", identity
     )
-    profile["Documents"] = query(cur, "SELECT DocKey,Received FROM dbo.NPDIngredientDocument WHERE IngredientID=? ORDER BY DocKey", identity)
+    profile["Documents"] = query(cur, "SELECT DocKey,Received,Comments FROM dbo.NPDIngredientDocument WHERE IngredientID=? ORDER BY DocKey", identity)
     return profile
 
 
@@ -264,8 +281,10 @@ def options(cur):
         qualifications=list(QUALIFICATIONS),
         certificates=[dict(Code=k, Name=v) for k, v in CERTIFICATES.items()],
         certificateStatuses=list(CERTIFICATE_STATUSES),
+        detailedCertificates=list(DETAILED_CERTIFICATES),
         expiryWarningDays=EXPIRY_WARNING_DAYS,
         documents=[dict(Code=k, Name=v) for k, v in DOCUMENTS.items()],
+        documentAnswers=list(DOCUMENT_ANSWERS),
         allergens=query(cur, "SELECT AllergenKey,AllergenName,MarketNote FROM dbo.IngredientAllergenType ORDER BY SortOrder"),
         suppliers=query(
             cur,
@@ -353,13 +372,15 @@ def create_supplier(cur, name, ctx):
 
 def save_profile(cur, identity, body: Profile, ctx):
     """Write the profile inside the caller's NPD transaction (which holds the NPDWorkspace lock exclusively)."""
-    old = cur.execute("SELECT RowVersion,SupplierID,IngredientNo,GroupCode FROM dbo.NPDIngredientProfile WITH(UPDLOCK,HOLDLOCK) WHERE IngredientID=?", identity).fetchone()
+    old = cur.execute("SELECT RowVersion,SupplierID,IngredientNo,GroupCode,Qualification FROM dbo.NPDIngredientProfile WITH(UPDLOCK,HOLDLOCK) WHERE IngredientID=?", identity).fetchone()
     from npd_api import serial
 
     if (serial(old[0]) if old else None) != body.RowVersion:
         raise HTTPException(409, "This record changed. Refresh before saving.")
     if body.GroupCode and not any(g["Code"] == body.GroupCode and (g["Status"] == "Active" or old and old[3] == body.GroupCode) for g in groups(cur)):
         raise ValueError("Choose an active Ingredient Group.")
+    if body.Qualification and body.Qualification not in QUALIFICATIONS and not (old and old[4] == body.Qualification):
+        raise ValueError("Choose Qualification Official or Obsolete.")
     if body.NewSupplierName:
         body.SupplierID = create_supplier(cur, body.NewSupplierName, ctx)
     if body.SupplierID and not cur.execute(
@@ -380,15 +401,14 @@ def save_profile(cur, identity, body: Profile, ctx):
     values["IngredientNo"] = (
         body.IngredientNo or (old and old[2]) or cur.execute("SELECT COALESCE(MAX(IngredientNo),0)+1 FROM dbo.NPDIngredientProfile").fetchval()
     )
-    for column, label in (("SAPCode", "SAP code"), ("IngredientNo", "No")):
-        used = values[column] and cur.execute(
-            f"""SELECT i.Description FROM dbo.NPDIngredientProfile p JOIN dbo.NPDIngredient i ON i.ID=p.IngredientID
-             WHERE p.{column}=? AND p.IngredientID<>?""",
-            values[column],
-            identity,
-        ).fetchval()
-        if used:
-            raise ValueError(f"{label} {values[column]} is already used by {used}.")
+    used = cur.execute(
+        """SELECT i.Description FROM dbo.NPDIngredientProfile p JOIN dbo.NPDIngredient i ON i.ID=p.IngredientID
+         WHERE p.IngredientNo=? AND p.IngredientID<>?""",
+        values["IngredientNo"],
+        identity,
+    ).fetchval()
+    if used:
+        raise ValueError(f"No {values['IngredientNo']} is already used by {used}.")
     if old:
         cur.execute(
             "UPDATE dbo.NPDIngredientProfile SET "
@@ -428,5 +448,7 @@ def save_profile(cur, identity, body: Profile, ctx):
                 *details,
             )
     for d in body.Documents:
-        if d.Received:
-            cur.execute("INSERT dbo.NPDIngredientDocument(IngredientID,DocKey,Received) VALUES(?,?,?)", identity, d.DocKey, d.Received)
+        if d.Received or d.Comments:
+            cur.execute(
+                "INSERT dbo.NPDIngredientDocument(IngredientID,DocKey,Received,Comments) VALUES(?,?,?,?)", identity, d.DocKey, d.Received, d.Comments or None
+            )

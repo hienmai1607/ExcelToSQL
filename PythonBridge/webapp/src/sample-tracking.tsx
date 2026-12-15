@@ -11,8 +11,8 @@ import {timestamp} from './datetime';
 import {useSession} from './session';
 
 /** Sample Tracking (SMP-…, docs/sample-tracking.md): one record per parcel of samples sent to a customer.
- * Recipe samples come from approved Recipe Sheets, packaging samples from accepted Packaging Requests
- * confirmed Sample ready; one parcel can hold items of several Opportunities of its customer. */
+ * Recipe samples come from approved Recipe Sheets, packaging samples from manager-approved Packaging
+ * Requests confirmed Sample ready; one parcel can hold items of several Opportunities of its customer. */
 type Reply = {rows: Row[]; total: number};
 type Detail = {row: Row; items: Row[]; history?: Row[]};
 type Lookups = {customers: Row[]; members: Row[]};
@@ -37,7 +37,8 @@ const savedLine = (row: Row): Line => ({
   unitQty: plain(row.UnitQty),
   weight: plain(row.WeightPerUnitG),
   mockupQty: plain(row.MockupQty),
-  remarks: str(row.Remarks)
+  remarks: str(row.Remarks),
+  completeDate: str(row.CompleteDate).slice(0, 10)
 });
 const newLine = (type: SampleType, row: Row): Line => ({
   key: sourceKey(type, row),
@@ -48,8 +49,10 @@ const newLine = (type: SampleType, row: Row): Line => ({
   requirement: '',
   unitQty: '',
   weight: type === 'Recipe' ? plain(row.WeightGrams) : '',
-  mockupQty: '',
-  remarks: ''
+  // What Packaging entered with Sample ready.
+  mockupQty: plain(row.SampleQuantity),
+  remarks: str(row.SampleDetails),
+  completeDate: str(row.CompleteDate).slice(0, 10)
 });
 const draftOf = (row?: Row): HeaderDraft => ({
   customer: str(row?.CustomerID),
@@ -431,16 +434,18 @@ function SampleEditor({
         return line ? {...line, row: c.row} : c;
       })
     : lines;
-  const toggle = (line: Line) => {
-    const current = lines.find(l => l.key === line.key);
-    if (current) {
-      unticked.current.set(line.key, current);
-      setLines(lines.filter(l => l !== current));
+  const toggle = (changed: Line[], on: boolean) => {
+    const keys = new Set(changed.map(l => l.key));
+    if (!on) {
+      for (const line of lines) if (keys.has(line.key)) unticked.current.set(line.key, line);
+      setLines(lines.filter(l => !keys.has(l.key)));
       return;
     }
-    const added = unticked.current.get(line.key) ?? initial.lines.find(l => l.key === line.key) ?? line;
+    const added = changed
+      .filter(line => !chosen.has(line.key))
+      .map(line => unticked.current.get(line.key) ?? initial.lines.find(l => l.key === line.key) ?? line);
     const order = new Map(candidates.map((l, i) => [l.key, i]));
-    setLines([...lines, added].sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0)));
+    setLines([...lines, ...added].sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0)));
   };
   const emptyText = (type: SampleType) =>
     !canEdit
@@ -453,7 +458,7 @@ function SampleEditor({
             : 'Loading available samples…'
           : type === 'Recipe'
             ? 'No approved Recipe Sheets for this customer. A Recipe Sheet can be sent once the NPD manager approves it.'
-            : 'No packaging is Sample ready for this customer. Packaging ticks Sample ready in the accepted Packaging Request.';
+            : 'No packaging is Sample ready for this customer. Packaging ticks Sample ready in the Packaging Request once the Packaging Manager approves it.';
   const chooseCustomer = (customer: string) => {
     if (lines.length && !window.confirm('Changing the customer clears the samples already selected. Continue?')) return;
     const market = lookups?.customers.find(c => String(c.ID) === customer)?.MarketName;
@@ -499,10 +504,12 @@ function SampleEditor({
               RecipeSheetID: l.row.RecipeSheetID == null ? null : Number(l.row.RecipeSheetID),
               Requirement: l.requirement.trim() || null,
               UnitQty: Number(l.unitQty),
-              WeightPerUnitG: l.weight
+              WeightPerUnitG: l.weight,
+              CompleteDate: l.completeDate || null
             }
           : {
-              PackagingConfigID: l.row.PackagingConfigID == null ? null : Number(l.row.PackagingConfigID),
+              PackagingRequestItemID:
+                l.row.PackagingRequestItemID == null ? null : Number(l.row.PackagingRequestItemID),
               MockupQty: Number(l.mockupQty),
               Remarks: l.remarks.trim() || null
             })

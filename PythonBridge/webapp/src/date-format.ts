@@ -48,3 +48,10 @@ export function parseDate(value: string, format: DateFormat = options.date_forma
   if (Number(d) > days[Number(m) - 1]) return null;
   return y + '-' + m.padStart(2, '0') + '-' + d.padStart(2, '0');
 }
+/** Today in Vietnam, the same day the server uses. */
+export const today = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+/** A planned date cannot be in the past. The recorded one stays valid after it has passed. */
+export const isPast = (value: string, recorded = '') => {
+  const day = parseDate(value);
+  return !!day && day !== recorded && day < today();
+};

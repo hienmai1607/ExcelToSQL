@@ -250,7 +250,7 @@ test('1920 workspace groups navigation and pins the record action bar while body
   await expect(
     editor.getByRole('region', {name: 'Product Info response'}).getByLabel('Nut Density (g/ml)', {exact: true})
   ).toHaveValue('0.61');
-  await editor.getByText('Packaging request', {exact: true}).click();
+  await editor.getByText('Packaging requirements', {exact: true}).click();
   const action = editor.getByRole('button', {name: 'Review & save', exact: true}),
     close = editor.getByRole('button', {name: 'Close request editor', exact: true});
   await expect(action).toBeInViewport();

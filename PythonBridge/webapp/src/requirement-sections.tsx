@@ -168,7 +168,7 @@ export function RequirementSections({
   mix?: MixStructure | null;
   view?: 'all' | 'packaging' | 'palletization';
   compact?: boolean;
-  /** "Sample required" beside the requested layers: a tick box, or the mark when read-only. */
+  /** "Sample required" beside the requested layers, or its note and date when read-only. */
   sample?: ReactNode;
 }) {
   const readOnly = !onChange;

@@ -8,6 +8,7 @@ from npd_api import query, one, transaction, audit, sheet_row, publish
 from npd_recipes import obj
 from packaging_api import rv
 import packaging_config_api as configs
+from sample_tracking_api import withdraw_after_return
 
 router = APIRouter(prefix='/api/opportunity/response-reviews', tags=['Sales response review'])
 Kind = Literal['packaging', 'recipe']
@@ -139,6 +140,7 @@ def decide(kind:Kind,identity:int,body:Decision,ctx:AccessContext=Depends(get_ac
                         SalesReviewedBy=?,SalesReviewedAt=SYSUTCDATETIME(),SalesReviewComment=?,UpdatedBy=?,UpdatedAt=SYSUTCDATETIME()
                         WHERE ID=? AND RowVersion=?''','Approved' if body.Action=='Accept' else 'Returned',0 if body.Action=='Accept' else 1,ctx.user_id,body.Comment,ctx.user_id,row['ID'],rv(row['RowVersion'],True))
                     while cur.nextset():pass
+                if body.Action=='Return':withdraw_after_return(cur,[r['ID'] for r in rows])
                 if snapshot is not None:
                     # One Packaging Config per accepted Single product or Mix family (migration 165).
                     config_number,config_reused=configs.capture(cur,ctx,config_root,snapshot,{r['ID']:r['RowVersion'] for r in rows})

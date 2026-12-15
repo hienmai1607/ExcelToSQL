@@ -121,7 +121,7 @@ test('linked PCR opens the matching read-only request and closing retains the Op
   await expect(view.getByText('Keep the original request notes.', {exact: true})).toBeVisible();
   await expect(view.getByRole('region', {name: 'Request item 88', exact: true})).toBeVisible();
   await expect(
-    view.locator('details').filter({has: page.locator('summary').getByText('Packaging request', {exact: true})})
+    view.locator('details').filter({has: page.locator('summary').getByText('Packaging requirements', {exact: true})})
   ).toHaveAttribute('open', '');
   await expect(view.getByRole('button', {name: 'Review & save', exact: true})).toHaveCount(0);
   expect(reads.find(u => u.pathname === '/api/packaging/requests')?.searchParams.get('request_id')).toBe('77');

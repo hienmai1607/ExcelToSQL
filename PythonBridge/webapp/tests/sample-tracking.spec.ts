@@ -35,6 +35,49 @@ const savedItem = {
   UnitQty: 3,
   WeightPerUnitG: '200.000'
 };
+// A Mix: recipes are approved per child, packaging is confirmed on the parent with what each child holds.
+const mixRecipe = (id: number, item: number, code: string) => ({
+  RecipeSheetID: id,
+  RecipeCode: '100' + id + '.01',
+  NPDDescription: 'Recipe ' + code,
+  OpportunityItemID: item,
+  OpportunityNumber: 'OPP-4',
+  ProductCode: code,
+  ProductName: 'Child ' + code,
+  ParentItemID: 40,
+  ParentProductCode: 'MIX-4',
+  ParentProductName: 'Gift mix',
+  WeightGrams: '50.000',
+  RequestedByName: 'hien.sales',
+  PICUserID: 2,
+  PIC: 'npd.member',
+  SampleNote: 'Less salt',
+  SampleDate: '2026-12-20'
+});
+const mixAvailable = {
+  recipes: [mixRecipe(51, 41, 'C-1'), mixRecipe(52, 42, 'C-2'), mixRecipe(50, 42, 'C-2')],
+  configs: [
+    {
+      PackagingRequestItemID: 600,
+      RequestID: 6,
+      RequestStage: 'Awaiting Sales',
+      PackagingConfigID: null,
+      ConfigNumber: null,
+      OpportunityItemID: 40,
+      OpportunityNumber: 'OPP-4',
+      ProductCode: 'MIX-4',
+      ProductName: 'Gift mix',
+      SampleQuantity: 2,
+      SampleDetails: 'Printed box',
+      CompleteDate: '2026-12-14',
+      Children: [
+        {ProductCode: 'C-1', ProductName: 'Child C-1', Quantity: 6, DetailsNote: 'Pouch'},
+        {ProductCode: 'C-2', ProductName: 'Child C-2', Quantity: null, DetailsNote: null}
+      ]
+    }
+  ],
+  waiting: []
+};
 const available = {
   recipes: [
     {
@@ -55,6 +98,8 @@ const available = {
   ],
   configs: [
     {
+      PackagingRequestItemID: 200,
+      RequestID: 2,
       PackagingConfigID: 20,
       ConfigNumber: 'PKC-0000000020',
       OpportunityItemID: 12,
@@ -79,7 +124,12 @@ const available = {
     }
   ]
 };
-async function setup(page: Page, permission: 'edit' | 'display' = 'edit', fail: number[] = []) {
+async function setup(
+  page: Page,
+  permission: 'edit' | 'display' = 'edit',
+  fail: number[] = [],
+  offered: unknown = available
+) {
   const writes: {path: string; body: any}[] = [];
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
@@ -112,7 +162,7 @@ async function setup(page: Page, permission: 'edit' | 'display' = 'edit', fail: 
           {ID: 3, UserName: 'packaging.member'}
         ]
       };
-    else if (path === '/api/sample-tracking/available') result = available;
+    else if (path === '/api/sample-tracking/available') result = offered;
     else if (path.startsWith('/api/sample-tracking/'))
       result = {
         row: saved,
@@ -177,9 +227,9 @@ test('a new parcel takes the customer market and adds approved recipes and Sampl
   await dialog.getByLabel('Include PKC-0000000020 for PRD-2').check();
   await dialog.getByLabel('Include 10009.01 for PRD-1').check();
   await expect(dialog.getByLabel('Requirement PRD-1')).toHaveValue('Two flavours');
-  await dialog.getByLabel('Mock-up Qty PRD-2').fill('2');
+  await dialog.getByLabel('Quantity PRD-2').fill('2');
   await dialog.getByLabel('PIC PRD-2').selectOption({label: 'packaging.member'});
-  await dialog.getByLabel('Remarks PRD-2').fill('Printed');
+  await dialog.getByLabel('Details Note PRD-2').fill('Printed');
   await page.screenshot({path: info.outputPath('record.png')});
 
   // A Dispatch Date needs the courier.
@@ -205,7 +255,14 @@ test('a new parcel takes the customer market and adds approved recipes and Sampl
         WeightPerUnitG: '200',
         Requirement: 'Two flavours'
       },
-      {ID: null, SampleType: 'Packaging', OpportunityItemID: 12, PackagingConfigID: 20, PICUserID: 3, MockupQty: 2}
+      {
+        ID: null,
+        SampleType: 'Packaging',
+        OpportunityItemID: 12,
+        PackagingRequestItemID: 200,
+        PICUserID: 3,
+        MockupQty: 2
+      }
     ]
   });
   await expect(page).toHaveURL(/sample-tracking\/SMP-0000000007$/);
@@ -252,11 +309,11 @@ test('a saved parcel lists its own samples ticked and the rest to add', async ({
   await expect(dialog.getByRole('button', {name: 'Save', exact: true})).toBeDisabled();
   await own.uncheck();
   await other.check();
-  await dialog.getByLabel('Mock-up Qty PRD-2').fill('1');
+  await dialog.getByLabel('Quantity PRD-2').fill('1');
   await dialog.getByRole('button', {name: 'Save', exact: true}).click();
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0].body.Items).toHaveLength(1);
-  expect(writes[0].body.Items[0]).toMatchObject({ID: null, PackagingConfigID: 20, MockupQty: 1});
+  expect(writes[0].body.Items[0]).toMatchObject({ID: null, PackagingRequestItemID: 200, MockupQty: 1});
 });
 
 test('display access shows the parcel without editing', async ({page}) => {
@@ -267,4 +324,42 @@ test('display access shows the parcel without editing', async ({page}) => {
   await expect(dialog.getByRole('row', {name: /PRD-1/})).toContainText('Two flavours');
   await expect(dialog.getByRole('button', {name: 'Save', exact: true})).toHaveCount(0);
   await expect(dialog.locator('input, textarea, select')).toHaveCount(0);
+});
+
+test('a Mix is ticked on its parent, with its children in a dropdown', async ({page}, info) => {
+  const writes = await setup(page, 'edit', [], mixAvailable);
+  await page.getByRole('button', {name: 'New Sample Tracking'}).click();
+  const dialog = page.getByRole('dialog', {name: 'New Sample Tracking', exact: true});
+  await dialog.getByLabel('Customer', {exact: true}).selectOption({label: 'Acme'});
+  const recipes = dialog.getByRole('region', {name: 'Recipe samples'}),
+    packaging = dialog.getByRole('region', {name: 'Packaging samples'});
+
+  // Recipes: the parent takes every child, with the newest sheet of each.
+  await expect(recipes.getByLabel('Include 10051.01 for C-1')).toHaveCount(0);
+  await recipes.getByLabel('Include all children of MIX-4').check();
+  await expect(recipes.getByLabel('Include 10051.01 for C-1')).toBeChecked();
+  await expect(recipes.getByLabel('Include 10052.01 for C-2')).toBeChecked();
+  await expect(recipes.getByLabel('Include 10050.01 for C-2')).not.toBeChecked();
+  await expect(recipes).toContainText('Less salt');
+  await recipes.getByLabel('Unit Qty C-1').fill('3');
+  await recipes.getByLabel('Unit Qty C-2').fill('4');
+  await recipes.getByLabel('Complete Date C-1', {exact: true}).fill('12/18/2026');
+
+  // Packaging: quantity, note and complete date come from the Packaging Request.
+  await packaging.getByRole('button', {name: 'Children of MIX-4'}).click();
+  await expect(packaging.getByRole('row', {name: /Child C-1/})).toContainText('Pouch');
+  await expect(packaging.getByRole('row', {name: /Gift mix/})).toContainText('12/14/2026');
+  // Sales has not accepted it, so it has no Packaging Config yet.
+  await expect(packaging.getByRole('row', {name: /Gift mix/})).toContainText('No Packaging Config yet');
+  await packaging.getByLabel('Include PCR-6 for MIX-4').check();
+  await expect(packaging.getByLabel('Quantity MIX-4')).toHaveValue('2');
+  await expect(packaging.getByLabel('Details Note MIX-4')).toHaveValue('Printed box');
+  await page.screenshot({path: info.outputPath('mix.png'), fullPage: true});
+  await dialog.getByRole('button', {name: 'Save', exact: true}).click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].body.Items).toMatchObject([
+    {OpportunityItemID: 41, RecipeSheetID: 51, UnitQty: 3, CompleteDate: '2026-12-18'},
+    {OpportunityItemID: 42, RecipeSheetID: 52, UnitQty: 4, CompleteDate: null},
+    {OpportunityItemID: 40, PackagingRequestItemID: 600, MockupQty: 2, Remarks: 'Printed box'}
+  ]);
 });

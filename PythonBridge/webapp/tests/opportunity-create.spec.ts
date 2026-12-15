@@ -13,7 +13,7 @@ test('Estimate Delivery Date saves at header level beside Bid close on one line'
     });
   });
   const form = await fill(page);
-  await form.getByLabel('Estimate Delivery Date', {exact: true}).fill('2027-02-01');
+  await form.getByLabel('Estimate Delivery Date', {exact: true}).fill('2099-02-01');
   await expect(form.getByText('Launching date', {exact: true})).toHaveCount(0);
   for (const width of [1920, 1440]) {
     await page.setViewportSize({width, height: 1080});
@@ -36,7 +36,7 @@ test('Estimate Delivery Date saves at header level beside Bid close on one line'
   await page.screenshot({path: info.outputPath('estimate-delivery-date-header.png')});
   await form.getByRole('button', {name: 'Review & save', exact: true}).click();
   await page.getByRole('button', {name: 'Confirm save', exact: true}).click();
-  expect(payload.header_rows[0].EstimateDeliveryDate).toBe('2027-02-01');
+  expect(payload.header_rows[0].EstimateDeliveryDate).toBe('2099-02-01');
 });
 async function setup(page: Page, scopes = ['Opportunity']) {
   await page.route('**/api/**', route => {

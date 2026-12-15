@@ -726,7 +726,7 @@ test('request editor shows the requirement sections read-only without changing r
   await page.getByRole('button', {name: 'Packaging Requests', exact: true}).click();
   await page.getByRole('button', {name: 'Edit request PCR-1'}).click();
   const item = page.getByRole('region', {name: 'Request item 7', exact: true});
-  await item.getByText('Packaging request', {exact: true}).click();
+  await item.getByText('Packaging requirements', {exact: true}).click();
   const primary = item.getByRole('row', {name: 'Primary packaging requirements', exact: true}),
     secondary = item.getByRole('row', {name: 'Secondary packaging requirements', exact: true});
   await expect(primary.getByText('Requested Pouch', {exact: true})).toBeVisible();

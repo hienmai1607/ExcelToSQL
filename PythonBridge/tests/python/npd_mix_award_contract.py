@@ -35,7 +35,7 @@ class MixAward(unittest.TestCase):
     self.assertEqual(Decimal(str(choice['EstPctAwarded'])),60,'Mix children must use the parent award percentage')
     expected=Decimal(choice['AnnualUnit'])*Decimal('.6')*Decimal(choice['WeightGrams'])/1000000
     self.assertEqual(awarded_mt(choice),expected)
-    request=api.request_create(api.RecipeRequest(CreationKey=uuid4(),RequestDue=date(2026,12,20),Items=[dict(OpportunityItemID=row['ID'],RowVersion=choice['RowVersion'])]),ctx)['row']
+    request=api.request_create(api.RecipeRequest(CreationKey=uuid4(),RequestDue=date(2099,12,20),Items=[dict(OpportunityItemID=row['ID'],RowVersion=choice['RowVersion'])]),ctx)['row']
     item=api.request_items(request['ID'],ctx)['rows'][0]
     self.assertEqual(Decimal(item['EstPctAwarded']),60)
     self.assertEqual(Decimal(item['EstimatedAwardedMT']),expected)

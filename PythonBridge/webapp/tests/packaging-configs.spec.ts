@@ -158,7 +158,7 @@ test('a config opens read-only at its own address with the accepted family', asy
   await expect(history).toContainText('16 USD');
   // Only the configuration: no request header, requirements, workflow stage or request links.
   await expect(dialog.getByText('Response due:')).toHaveCount(0);
-  await expect(dialog.getByText('Packaging request', {exact: true})).toHaveCount(0);
+  await expect(dialog.getByText('Packaging requirements', {exact: true})).toHaveCount(0);
   await expect(dialog.getByText('Packaging configuration', {exact: true})).toHaveCount(4);
   await expect(dialog.getByText('Approved', {exact: true})).toHaveCount(0);
   await expect(dialog.getByText(/OPP-/)).toHaveCount(0);

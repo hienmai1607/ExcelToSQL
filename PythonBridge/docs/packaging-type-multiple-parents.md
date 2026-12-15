@@ -18,7 +18,7 @@ Pricing catalogs walk all active parent links from the selected root. A shared m
 
 ## Excel
 
-Download a fresh local master workbook: **master-5**. Older master-family workbooks are rejected before saving. Other template families are unchanged.
+Download a fresh local master workbook: **master-6**. Older master-family workbooks are rejected before saving. Other template families are unchanged.
 
 The **Parent Types** cell accepts one existing name, or multiple names separated by semicolons, e.g. `Glass jar - Formed; PET jar`. Dropdowns remain available for single choices. Multiple entries are validated on save. A JSON array of names is also accepted; exports use that form if a name itself contains a semicolon.
 

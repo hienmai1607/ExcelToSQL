@@ -3,7 +3,7 @@ from typing import ClassVar
 from pydantic import BaseModel, Field, model_validator
 
 TEMPLATE_VERSIONS = {
-    "masters": "master-5",
+    "masters": "master-6",
     "products": "product-2",
     "opportunities": "opportunity-5",
     "requests": "request-2",

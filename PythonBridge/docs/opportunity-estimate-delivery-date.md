@@ -6,6 +6,14 @@ New Recipe Requests capture the Opportunity header date. Existing Recipe Request
 
 Migration 158 adds the header date, updates the atomic additional-fields save procedure and includes the field in header change history. On first installation, a single distinct legacy item date is carried forward; conflicting dates leave the header blank for review. Rerunning the migration does not overwrite header dates.
 
+## Planned dates cannot be in the past
+
+Estimate Delivery Date, the Sample Dates of an item, and Response due of a new Packaging Request or Recipe Request must be today (Vietnam time) or later. A past date is outlined in red and refused on save, in the workbench, Excel and the API. A date that was already saved stays valid after it has passed, so old Opportunities can still be edited. Migration `177_no_past_target_dates.sql` adds the database checks.
+
+Bid open and Bid close, Dispatch Date, Complete Date, certificate dates and price dates can be in the past, because they record what happened or when something applies.
+
+## Deployment
+
 VM deployment after migration 157:
 
 1. Back up the database and stop API workers.

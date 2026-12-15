@@ -14,11 +14,11 @@ import {Badge, InfoTip, Notification} from './ui';
 
 /** Ingredients Master views of a recipe, and the editor section where each is maintained. */
 export const profileViews = {
+  Documents: 'Documents',
   Allergens: 'Composition & allergens',
   Composition: 'Composition & allergens',
   Specification: 'Specification & safety',
   Certificates: 'Certificates',
-  Documents: 'Documents',
   Markets: 'Markets'
 } as const satisfies Record<string, IngredientTab>;
 export type ProfileView = keyof typeof profileViews;
@@ -38,7 +38,7 @@ const FIELDS: Partial<Record<ProfileView, [string, string][]>> = {
     ['Vegetarian', 'Vegetarian']
   ],
   Specification: [
-    ['ShelfLifeMonths', 'Shelf life (months)'],
+    ['ShelfLife', 'Shelf-life'],
     ['MoistureMaxPct', 'Moisture max (%)'],
     ['Form', 'Form'],
     ['StorageCondition', 'Storage condition'],
@@ -249,7 +249,15 @@ export function RecipeIngredientProfiles({
           ? options.documents.map(d => ({
               key: d.Code,
               label: d.Name,
-              show: p => cell(p?.Documents?.find(x => x.DocKey === d.Code)?.Received)
+              show: p => {
+                const answer = p?.Documents?.find(x => x.DocKey === d.Code);
+                return (
+                  <>
+                    {(answer?.Received || !answer?.Comments) && cell(answer?.Received)}
+                    {answer?.Comments && <small className="recipe-profile-comment">{answer.Comments}</small>}
+                  </>
+                );
+              }
             }))
           : FIELDS[view]!.map(([key, label]) => ({key, label, show: p => cell(p?.[key])}));
   return (

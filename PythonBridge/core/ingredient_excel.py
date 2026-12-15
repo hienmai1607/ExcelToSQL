@@ -9,15 +9,28 @@ import re
 from datetime import date, timedelta
 
 import npd_api
-from ingredient_profile import CERTIFICATE_STATUSES, CERTIFICATES, COLUMNS, DOCUMENTS, FACTORIES, INTERNAL_CODE, QUALIFICATIONS, Profile, groups
+from ingredient_profile import (
+    CERTIFICATE_STATUSES,
+    CERTIFICATES,
+    COLUMNS,
+    DETAILED_CERTIFICATES,
+    DOCUMENT_ANSWERS,
+    DOCUMENTS,
+    FACTORIES,
+    HYDROGENATION,
+    INTERNAL_CODE,
+    QUALIFICATIONS,
+    Profile,
+    groups,
+)
 
 FACTORY_COLUMNS = {f"{f}{part}": (f, part) for f in FACTORIES for part in ("SAPName", "SAPCode")}
-# Every certificate has an expiry column; Halal and Kosher also have their details, as in NPD's own workbook.
-CERTIFICATE_PARTS = {"CertStatus": "status", "Agency": "agency", "CertName": "name on certificate", "Note": "note"}
+# Every certificate has an expiry and a note; Halal and Kosher also have their details, as in NPD's own workbook.
+CERTIFICATE_PARTS = {"ExpiryDate": "expiry (YYYY-MM-DD)", "CertStatus": "status", "Agency": "agency", "CertName": "name on certificate", "Note": "note"}
 CERTIFICATE_COLUMNS = {
-    f"{c}{part}": (c, part) for c in CERTIFICATES for part in ("ExpiryDate", *(CERTIFICATE_PARTS if c in ("Halal", "Kosher") else ()))
+    f"{c}{part}": (c, part) for c in CERTIFICATES for part in (CERTIFICATE_PARTS if c in DETAILED_CERTIFICATES else ("ExpiryDate", "Note"))
 }
-DOCUMENT_COLUMNS = {f"Doc{k}": (k, "Received") for k in DOCUMENTS}
+DOCUMENT_COLUMNS = {f"Doc{k}{suffix}": (k, part) for k in DOCUMENTS for suffix, part in (("", "Received"), ("Comments", "Comments"))}
 # Cell groups stored as rows: profile list, its key, and the columns.
 ROW_GROUPS = (
     ("Factories", "Factory", FACTORY_COLUMNS),
@@ -34,6 +47,8 @@ LABELS = {
     "Manufacturer": "Manufacturer",
     "InternalSpec": "Internal SPEC",
     **{k: f"{f} SAP {'name' if part == 'SAPName' else 'code'}" for k, (f, part) in FACTORY_COLUMNS.items()},
+    **{k: DOCUMENTS[d] + (" comments" if part == "Comments" else "") for k, (d, part) in DOCUMENT_COLUMNS.items()},
+    "OtherStatements": "Other statements",
     "Composition": "Composition",
     "Additives": "Additives",
     "FlavouringSubstances": "Flavouring substances",
@@ -45,8 +60,7 @@ LABELS = {
     "Vegan": "Vegan",
     "Vegetarian": "Vegetarian",
     "CountryOfOrigin": "Country of origin",
-    "ShelfLifeMonths": "Shelf life (months)",
-    "ShelfLifeNote": "Shelf life note",
+    "ShelfLife": "Shelf-life",
     "MoistureMaxPct": "Moisture max (%)",
     "MoistureMethod": "Moisture method",
     "Form": "Form",
@@ -57,10 +71,8 @@ LABELS = {
     "Mycotoxin": "Mycotoxin",
     "Pesticide": "Pesticide",
     "ApplicationNote": "Application",
-    **{k: f"{CERTIFICATES[c]} " + CERTIFICATE_PARTS.get(part, "expiry (YYYY-MM-DD)") for k, (c, part) in CERTIFICATE_COLUMNS.items()},
+    **{k: f"{CERTIFICATES[c]} " + CERTIFICATE_PARTS[part] for k, (c, part) in CERTIFICATE_COLUMNS.items()},
     "OtherCertificates": "Other certificates",
-    **{k: DOCUMENTS[d] for k, (d, _) in DOCUMENT_COLUMNS.items()},
-    "OtherStatements": "Other statements",
     "MarketComply": "Complies with markets",
     "MarketNotComply": "Does not comply with markets",
     "Dosage": "Dosage",
@@ -85,7 +97,7 @@ ALLERGEN_WORDS = {
     "Tomato": r"tomato(?:es)?",
     "Mango": r"mango(?:es)?",
 }
-EDITABLE = {*LABELS, "SAPCode", "GroupName", "SupplierName", "Allergens", "Qualification"}
+EDITABLE = {*LABELS, "GroupName", "SupplierName", "Allergens", "Qualification"}
 # Cells that map one to one to a profile field.
 DIRECT = {k for k in EDITABLE if k in COLUMNS}
 # Two unwrapped lines on the Controls sheet, so each stays short.
@@ -125,7 +137,7 @@ def attach(cur, rows):
         ("Allergen", "Allergens", "AllergenKey,Detail"),
         ("FactorySAP", "Factories", "Factory,SAPName,SAPCode"),
         ("Certificate", "Certificates", "CertType,CertStatus,ExpiryDate,Agency,CertName,Note"),
-        ("Document", "Documents", "DocKey,Received"),
+        ("Document", "Documents", "DocKey,Received,Comments"),
     ):
         for r in npd_api.query(cur, f"SELECT IngredientID,{columns} FROM dbo.NPDIngredient{table} WHERE IngredientID" + chosen, ids):
             owner = profiles.get(r.pop("IngredientID"))
@@ -153,9 +165,9 @@ def dropdowns(cur):
         GroupName=[g["Name"] for g in groups(cur) if g["Status"] == "Active"],
         SupplierName=[r[0] for r in cur.execute("SELECT VendorName FROM dbo.Vendor WHERE Status='Active' ORDER BY VendorName").fetchall()],
         Qualification=list(QUALIFICATIONS),
-        Hydrogenation=["Not applicable", "Non", "Partly", "Fully"],
-        HalalCertStatus=list(CERTIFICATE_STATUSES),
-        KosherCertStatus=list(CERTIFICATE_STATUSES),
+        Hydrogenation=list(HYDROGENATION),
+        **{f"{c}CertStatus": list(CERTIFICATE_STATUSES) for c in DETAILED_CERTIFICATES},
+        **{f"Doc{k}": list(DOCUMENT_ANSWERS) for k in DOCUMENTS},
         **{k: ["Y", "N"] for k in YES_NO},
     )
 
@@ -221,6 +233,8 @@ def merge(cur, changes, source, recorded):
     recorded = recorded or {}
     values = {k: recorded[k] for k in (*COLUMNS, "RowVersion", "Allergens", *(g for g, _, _ in ROW_GROUPS)) if k in recorded}
     values.update({k: v for k, v in changed.items() if k in DIRECT})
+    if values.get("PalmOil") == "N" and changed.get("Hydrogenation") not in (None, "Not applicable"):
+        raise ValueError("Hydrogenation: Palm oil is N, so this is Not applicable. Set Palm oil to Y first.")
     if changed.get("MoistureMaxPct"):
         values["MoistureMaxPct"] = changed["MoistureMaxPct"].removesuffix("%").strip()
     if "GroupName" in changed:

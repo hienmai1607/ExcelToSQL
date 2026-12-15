@@ -3,7 +3,7 @@
 Manager approval sends a response to **Awaiting Sales**. It remains open and does not replace the Opportunity's currently accepted result. The original request creator, with Opportunity edit access, or Admin can review it from the Opportunity's Packaging Request or Recipe Request tab.
 
 - **Accept response** requires confirmation, publishes the captured result and closes the request item. Packaging accepts the whole parent/child family atomically. Recipe acceptance links the approved sheet and publishes its seasoning inputs to TCB.
-- **Return response** requires a note and confirmation. It retains the current Opportunity result and PIC, reopens the response for revision, and requires team submission and manager approval again before Sales can accept it.
+- **Return response** requires a note and confirmation. It retains the current Opportunity result and PIC, reopens the response for revision, and requires team submission and manager approval again before Sales can accept it. For packaging it also removes the **Sample ready** tick ([Sample Tracking](sample-tracking.md#what-can-be-sent)).
 - Submitted or manager-approved responses cannot be reassigned while awaiting review. Other Opportunity viewers can inspect manager-approved results without decision buttons.
 - Row versions protect every family member against stale or partial acceptance. Sales decisions record the actor, time and note separately from the manager's approval.
 - Packaging Request now contains the clickable Packaging response and Sales review; the separate Opportunity Packaging Responses tab is removed. Packaging's own workspace remains available.

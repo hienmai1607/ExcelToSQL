@@ -59,7 +59,7 @@ class RawMaterialOrigin(unittest.TestCase):
    sheet=archive.read('xl/worksheets/sheet1.xml').decode()
    self.assertIn('Origin',sheet);self.assertNotIn('Description',sheet)
   with self.assertRaises(ValidationError):excel.Batch.model_validate(dict(rows=[],template_version='master-4'))
-  self.assertEqual(TEMPLATE_VERSIONS['masters'],'master-5')
+  self.assertEqual(TEMPLATE_VERSIONS['masters'],'master-6')
  def test_origin_length_and_sparse_flags(self):
   with self.assertRaises(ValidationError):RawMaterialRow(RowNum=1,Command='C',Origin='x'*201)
   self.assertFalse(RawMaterialRow(RowNum=1,Command='U').OriginSet)

@@ -301,7 +301,7 @@ test('requested type labels and all recent requirements display; empty responses
   await page.getByRole('button', {name: 'Edit request PCR-1'}).click();
   const editor = page.getByRole('dialog', {name: 'Edit Packaging request'}),
     item = editor.getByRole('region', {name: 'Request item 1', exact: true});
-  await item.getByText('Packaging request', {exact: true}).click();
+  await item.getByText('Packaging requirements', {exact: true}).click();
   const primary = item.getByRole('row', {name: 'Primary packaging requirements', exact: true}),
     secondary = item.getByRole('row', {name: 'Secondary packaging requirements', exact: true});
   // The read-only request table names its Type column "Requested type" once, in the header.
@@ -406,7 +406,7 @@ for (const snapshot of [null, 0]) {
       await page.getByRole('button', {name: 'Edit request PCR-1'}).click();
       const editor = page.getByRole('dialog', {name: 'Edit Packaging request'}),
         item = editor.getByRole('region', {name: 'Request item 1', exact: true});
-      await item.getByText('Packaging request', {exact: true}).click();
+      await item.getByText('Packaging requirements', {exact: true}).click();
       const fields = item.getByLabel('Shelf life (days)', {exact: true});
       await expect(fields).toHaveCount(1);
       for (const field of await fields.all()) {
@@ -740,7 +740,9 @@ test('inline type edit refreshes response save validation for every item', async
   await expect(page.getByRole('button', {name: 'Confirm save', exact: true})).toBeVisible();
 });
 
-test('Packaging confirms Sample ready in the request once Sales has accepted the item', async ({page}, info) => {
+test('Packaging confirms Sample ready once the Packaging Manager approved, while awaiting Sales', async ({
+  page
+}, info) => {
   await setup(page);
   const saved: {path: string; body: unknown}[] = [];
   let fail = true;
@@ -757,7 +759,23 @@ test('Packaging confirms Sample ready in the request once Sales has accepted the
     ...more
   });
   await page.route('**/api/packaging/requests?*', route =>
-    route.fulfill({json: {rows: [item(1, 'Assigned'), item(2, 'Approved', {SampleReady: false})], total: 2, page: 1}})
+    route.fulfill({
+      json: {
+        rows: [
+          item(1, 'Pending Review'),
+          item(2, 'Awaiting Sales', {
+            SampleReady: false,
+            SampleVersion: null,
+            OpportunityItemID: 20,
+            PackagingSampleNote: 'Two with print',
+            PackagingSampleDate: '2026-12-20'
+          }),
+          item(3, 'Awaiting Sales', {ParentItemID: 20, MixChildNumber: 1})
+        ],
+        total: 3,
+        page: 1
+      }
+    })
   );
   await page.route('**/api/packaging/items/*/sample-ready', route => {
     saved.push({path: new URL(route.request().url()).pathname, body: route.request().postDataJSON()});
@@ -766,19 +784,57 @@ test('Packaging confirms Sample ready in the request once Sales has accepted the
       return route.fulfill({status: 403, json: {detail: 'Packaging access is required to confirm Sample ready.'}});
     }
     return route.fulfill({
-      json: {SampleReady: true, SampleReadyByName: 'Admin', SampleReadyAt: '2026-12-14T02:00:00'}
+      json: {
+        SampleReady: true,
+        SampleReadyByName: 'Admin',
+        SampleReadyAt: '2026-12-14T02:00:00',
+        SampleCompleteDate: '2026-12-14',
+        SampleVersion: 'v2',
+        SampleQuantity: 2,
+        SampleDetails: null,
+        Items: [
+          {ItemID: 2, SampleQuantity: 2, SampleDetails: null},
+          {ItemID: 3, SampleQuantity: 6, SampleDetails: 'Pouch'}
+        ]
+      }
     });
   });
   await page.getByRole('button', {name: 'Edit request PCR-1'}).click();
   await expect(page.getByLabel('Sample ready item 1', {exact: true})).toBeDisabled();
   const tick = page.getByLabel('Sample ready item 2', {exact: true});
   await expect(tick).not.toBeChecked();
-  await tick.click();
-  await expect(page.getByText('Packaging access is required to confirm Sample ready.')).toBeVisible();
-  await expect(tick).not.toBeChecked();
+  // The tick opens the details of the parent and its children; both are saved together.
   await tick.click();
   await expect(tick).toBeChecked();
-  expect(saved.at(-1)).toEqual({path: '/api/packaging/items/2/sample-ready', body: {SampleReady: true}});
+  const details = page.getByRole('region', {name: 'Sample details 2', exact: true}),
+    save = details.getByRole('button', {name: 'Save sample', exact: true});
+  await expect(save).toBeDisabled();
+  await details.getByLabel('Sample quantity item 2').fill('2');
+  await details.getByLabel('Sample quantity item 3').fill('6');
+  await details.getByLabel('Sample details note item 3').fill('Pouch');
+  await save.click();
+  await expect(page.getByText('Packaging access is required to confirm Sample ready.')).toBeVisible();
+  await expect(details.getByLabel('Sample quantity item 3')).toHaveValue('6');
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(details).toContainText('12/14/2026');
+  await expect(tick).toBeChecked();
+  expect(saved.at(-1)).toEqual({
+    path: '/api/packaging/items/2/sample-ready',
+    body: {
+      SampleReady: true,
+      RowVersion: null,
+      Items: [
+        {ItemID: 2, Quantity: 2, DetailsNote: null},
+        {ItemID: 3, Quantity: 6, DetailsNote: 'Pouch'}
+      ]
+    }
+  });
+  // What Sales asked for is in the Packaging requirements.
+  const parent = page.getByRole('region', {name: 'Request item 2', exact: true});
+  await parent.getByText('Packaging requirements', {exact: true}).click();
+  await expect(parent.getByText('Two with print')).toBeVisible();
+  await expect(parent.getByText('12/20/2026')).toBeVisible();
   await tick.scrollIntoViewIfNeeded();
   await page.screenshot({path: info.outputPath('sample-ready.png')});
 });

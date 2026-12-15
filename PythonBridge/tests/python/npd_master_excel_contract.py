@@ -48,7 +48,7 @@ class Contracts(unittest.TestCase):
     for key in ("_ID","_RowVersion","_Original"):self.assertEqual(cols[keys.index(key)].get("hidden"),"1")
     self.assertTrue(headers[keys.index("CreatedByName")].endswith("[display]"))
     config=z.read("xl/worksheets/sheet3.xml").decode()
-    self.assertIn(">"+entity+"<",config);self.assertIn(">master-5<",config)
+    self.assertIn(">"+entity+"<",config);self.assertIn(">master-6<",config)
     controls=z.read("xl/worksheets/sheet2.xml").decode()
     self.assertIn(m.CONFIG[entity]["title"]+" Excel Local Update",controls);self.assertIn("Ingredient (Pricing only)",controls)
    if entity=="ingredients":self.assertEqual(keys[1],"InternalCode");self.assertNotIn("IngredientCode",keys);self.assertTrue(headers[1].endswith("[display]"))
@@ -94,7 +94,7 @@ class Contracts(unittest.TestCase):
 
  def test_save_requires_edit_permission(self):
   viewer=AccessContext(2,"Viewer",frozenset(),permissions={"ingredients":"display","ingredient-prices":"display"})
-  with self.assertRaises(HTTPException) as caught:m.save("ingredients",shared.Batch(template_version="master-5",rows=[self.edit(self.ingredient,changes={"Origin":"x"})]),viewer)
+  with self.assertRaises(HTTPException) as caught:m.save("ingredients",shared.Batch(template_version="master-6",rows=[self.edit(self.ingredient,changes={"Origin":"x"})]),viewer)
   self.assertEqual(caught.exception.status_code,403)
   m.require_read(viewer,"ingredients")
 
@@ -108,18 +108,18 @@ class Contracts(unittest.TestCase):
    status,found=x.read_allergens(Types(),text);self.assertEqual((status,[(a["AllergenKey"],a["Detail"]) for a in found]),expected)
   for text in (None,"Lupin","may contain milk","Milk (trace","no milk",",","None, Milk"):
    with self.assertRaises(ValueError,msg=text):x.read_allergens(Types(),text)
-  recorded=dict(RowVersion="P1",GroupCode="FLV",SupplierID=4,SAPCode="2001",AllergenStatus="Contains",Allergens=[dict(AllergenKey="Milk",Detail=None)],
+  recorded=dict(RowVersion="P1",GroupCode="FLV",SupplierID=4,InternalSpec="2001",AllergenStatus="Contains",Allergens=[dict(AllergenKey="Milk",Detail=None)],
    Factories=[dict(Factory="CPC",SAPName="A",SAPCode="1")])
   source={**self.ingredient,"RowVersion":self.ingredient["RowVersion"]+":P1"}
   send=lambda **changes:m.prepare("ingredients",self.edit(source,changes=changes),source,FakeCursor(5,9),recorded)
   self.assertIsNone(send(Origin="Thailand").Profile)
-  body=send(SAPCode=200000014764.0,MoistureMaxPct="10%",CPCSAPCode=2,NinjaSAPName="B",GroupName="Seasoning")
+  body=send(InternalSpec=200000014764.0,MoistureMaxPct="10%",CPCSAPCode=2,NinjaSAPName="B",GroupName="Seasoning")
   self.assertEqual(body.RowVersion,self.ingredient["RowVersion"])
-  p=body.Profile;self.assertEqual((p.RowVersion,p.SAPCode,str(p.MoistureMaxPct),p.GroupCode,p.SupplierID,p.Allergens[0].AllergenKey,p.SupplierCode),("P1","200000014764","10","SSN",4,"Milk",None))
+  p=body.Profile;self.assertEqual((p.RowVersion,p.InternalSpec,str(p.MoistureMaxPct),p.GroupCode,p.SupplierID,p.Allergens[0].AllergenKey,p.SupplierCode),("P1","200000014764","10","SSN",4,"Milk",None))
   self.assertEqual([(f.Factory,f.SAPName,f.SAPCode) for f in p.Factories],[("CPC","A","2"),("Ninja","B",None)])
-  p=send(HalalExpiryDate=46387.0,BRCExpiryDate="2027-01-31",HalalCertStatus="Certified",DocSpec="Y",MarketNotComply="ID").Profile
+  p=send(HalalExpiryDate=46387.0,BRCExpiryDate="2027-01-31",HalalCertStatus="Certified",DocSpec="Yes",DocCoAComments="by mail",MarketNotComply="ID").Profile
   self.assertEqual({c.CertType:str(c.ExpiryDate) for c in p.Certificates},{"Halal":"2026-12-31","BRC":"2027-01-31"})
-  self.assertEqual(([(d.DocKey,d.Received) for d in p.Documents],p.MarketNotComply),([("Spec","Y")],"ID"))
+  self.assertEqual((sorted((d.DocKey,d.Received,d.Comments) for d in p.Documents),p.MarketNotComply),([("CoA",None,"by mail"),("Spec","Yes",None)],"ID"))
   for bad in ("31/12/2026","No need","12026"):
    with self.assertRaises(ValueError,msg=bad):send(KosherExpiryDate=bad)
   self.assertEqual((send(NewSupplierName="New").Profile.SupplierID,send(SupplierName=None).Profile.SupplierID),(None,None))
@@ -132,8 +132,9 @@ class Contracts(unittest.TestCase):
 
  def test_profile_rules(self):
   from ingredient_profile import Profile
-  self.assertIsNone(Profile(SAPCode=" ",GroupCode="").GroupCode)
-  for bad in (dict(AllergenStatus="Contains"),dict(Allergens=[{"AllergenKey":"Milk"}]),dict(IngredientNo=0),dict(SupplierID=1,NewSupplierName="x"),dict(ShelfLifeMonths=0)):
+  self.assertIsNone(Profile(InternalSpec=" ",GroupCode="").GroupCode)
+  for bad in (dict(AllergenStatus="Contains"),dict(Allergens=[{"AllergenKey":"Milk"}]),dict(IngredientNo=0),dict(SupplierID=1,NewSupplierName="x"),dict(SAPCode="1"),dict(PalmOil="Y"),dict(PalmOil="Y",Hydrogenation="Not applicable"),
+   dict(Certificates=[dict(CertType="BRC",Agency="x")]),dict(Documents=[dict(DocKey="Spec",Received="SPEC")])):
    with self.assertRaises(ValueError):Profile(**bad)
 
  def test_validation_messages_are_readable(self):
@@ -143,6 +144,6 @@ class Contracts(unittest.TestCase):
 
  def test_shared_router_dispatches_npd_entities(self):
   with patch("npd_master_excel.save",return_value={"results":[]}) as save:
-   shared.save("ingredients",shared.Batch(template_version="master-5",rows=[self.edit(self.ingredient,changes={"Origin":"x"})]),self.admin)
+   shared.save("ingredients",shared.Batch(template_version="master-6",rows=[self.edit(self.ingredient,changes={"Origin":"x"})]),self.admin)
   save.assert_called_once()
 if __name__=="__main__":unittest.main()

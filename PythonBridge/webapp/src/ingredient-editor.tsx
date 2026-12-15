@@ -15,8 +15,11 @@ export type IngredientOptions = {
   suppliers: {ID: number; VendorName: string; Status: string; SupplierCode: string | null}[];
   certificates: {Code: string; Name: string}[];
   certificateStatuses: string[];
+  /** Certificates with a status, agency and name; the others have an expiry date and a note. */
+  detailedCertificates: string[];
   expiryWarningDays: number;
   documents: {Code: string; Name: string}[];
+  documentAnswers: string[];
 };
 const noOptions: IngredientOptions = {
   groups: [],
@@ -26,8 +29,10 @@ const noOptions: IngredientOptions = {
   suppliers: [],
   certificates: [],
   certificateStatuses: [],
+  detailedCertificates: [],
   expiryWarningDays: 60,
-  documents: []
+  documents: [],
+  documentAnswers: []
 };
 export const loadIngredientOptions = async () => ({
   ...noOptions,
@@ -37,7 +42,6 @@ export const loadIngredientOptions = async () => ({
 const FIELDS = [
   'GroupCode',
   'IngredientNo',
-  'SAPCode',
   'SupplierID',
   'Manufacturer',
   'InternalSpec',
@@ -53,8 +57,7 @@ const FIELDS = [
   'Vegan',
   'Vegetarian',
   'CountryOfOrigin',
-  'ShelfLifeMonths',
-  'ShelfLifeNote',
+  'ShelfLife',
   'StorageCondition',
   'Packing',
   'MoistureMaxPct',
@@ -91,13 +94,15 @@ export const certificateState = ({CertStatus, ExpiryDate}: Certificate, warningD
       : ExpiryDate <= isoDay(warningDays)
         ? 'Expiring soon'
         : 'Valid';
+type Answer = {Received: string; Comments: string};
+const noAnswer: Answer = {Received: '', Comments: ''};
 type Profile = {
   fields: Record<Field, string>;
   allergenStatus: string;
   allergens: Record<string, string>;
   factories: Record<string, Factory>;
   certificates: Record<string, Certificate>;
-  documents: Record<string, string>;
+  documents: Record<string, Answer>;
   supplierCode: string;
   newSupplier: string | null;
 };
@@ -106,7 +111,7 @@ export type SavedProfile = Record<string, unknown> & {
   Allergens: {AllergenKey: string; Detail: string | null}[];
   Factories: {Factory: string; SAPName: string | null; SAPCode: string | null}[];
   Certificates?: ({CertType: string} & Record<keyof Certificate, string | null>)[];
-  Documents?: {DocKey: string; Received: string}[];
+  Documents?: {DocKey: string; Received: string | null; Comments?: string | null}[];
 };
 type Detail = {row: NPDRow; profile?: SavedProfile | null};
 
@@ -123,17 +128,20 @@ const toProfile = (saved?: SavedProfile | null): Profile => ({
       Object.fromEntries(CERTIFICATE_FIELDS.map(k => [k, c[k] ?? ''])) as Certificate
     ])
   ),
-  documents: Object.fromEntries((saved?.Documents ?? []).map(d => [d.DocKey, d.Received])),
+  documents: Object.fromEntries(
+    (saved?.Documents ?? []).map(d => [d.DocKey, {Received: d.Received ?? '', Comments: d.Comments ?? ''}])
+  ),
   supplierCode: String(saved?.SupplierCode ?? ''),
   newSupplier: null
 });
+const palmHydrogenation = ['Non', 'Partly', 'Fully', 'Not recorded'];
 const message = (error: unknown) => (error instanceof Error ? error.message : 'Could not complete the request.');
 const tabs = [
   'General',
+  'Documents',
   'Composition & allergens',
   'Specification & safety',
   'Certificates',
-  'Documents',
   'Markets'
 ] as const;
 export type IngredientTab = (typeof tabs)[number];
@@ -174,6 +182,7 @@ export function IngredientEditor({
     [vendor, setVendor] = useState(false);
   const version = useRef<string | null>(null),
     savedCode = useRef(''),
+    savedQualification = useRef(''),
     baseline = useRef({master: JSON.stringify(values), profile: JSON.stringify(profile)});
   useEffect(() => {
     let active = true;
@@ -192,6 +201,7 @@ export function IngredientEditor({
           setProfile(next);
           version.current = data.profile?.RowVersion ?? null;
           savedCode.current = next.supplierCode;
+          savedQualification.current = next.fields.Qualification;
           baseline.current = {master: JSON.stringify(master), profile: JSON.stringify(next)};
         })
         .catch(e => {
@@ -230,6 +240,11 @@ export function IngredientEditor({
       setError('Tick the allergens this ingredient contains, or choose None or Not reviewed.');
       return;
     }
+    if (profile.fields.PalmOil === 'Y' && !palmHydrogenation.includes(profile.fields.Hydrogenation)) {
+      setTab('Composition & allergens');
+      setError('Contains palm oil/fat is Yes: choose Hydrogenation.');
+      return;
+    }
     if (profile.newSupplier != null && !profile.newSupplier.trim()) {
       setTab('General');
       setError('Enter the new vendor name, or choose a vendor.');
@@ -260,7 +275,6 @@ export function IngredientEditor({
                 ...Object.fromEntries(FIELDS.map(k => [k, fields[k] || null])),
                 SupplierID: Number(fields.SupplierID) || null,
                 IngredientNo: Number(fields.IngredientNo) || null,
-                ShelfLifeMonths: Number(fields.ShelfLifeMonths) || null,
                 RowVersion: version.current,
                 NewSupplierName: profile.newSupplier?.trim() || null,
                 AllergenStatus: profile.allergenStatus,
@@ -273,7 +287,11 @@ export function IngredientEditor({
                   CertType,
                   ...Object.fromEntries(CERTIFICATE_FIELDS.map(k => [k, c[k] || null]))
                 })),
-                Documents: Object.entries(profile.documents).map(([DocKey, Received]) => ({DocKey, Received})),
+                Documents: Object.entries(profile.documents).map(([DocKey, d]) => ({
+                  DocKey,
+                  Received: d.Received || null,
+                  Comments: d.Comments || null
+                })),
                 SupplierCode:
                   profile.supplierCode && profile.supplierCode !== savedCode.current ? profile.supplierCode : null
               }
@@ -336,6 +354,27 @@ export function IngredientEditor({
       />
     </label>
   );
+  /** One line that grows with its text. */
+  const grow = (
+    label: string,
+    hint: string,
+    max: number,
+    value: string,
+    change: (value: string) => void,
+    placeholder?: string
+  ) => (
+    <textarea
+      className="ingredient-grow"
+      rows={1}
+      aria-label={label}
+      title={hint || undefined}
+      placeholder={placeholder}
+      maxLength={max}
+      value={value}
+      disabled={disabled}
+      onChange={e => change(e.target.value)}
+    />
+  );
   const select = (key: Field, label: string, choices: [string, string][], blank = 'Not recorded') => (
     <label>
       {label}
@@ -359,12 +398,30 @@ export function IngredientEditor({
       ['Y', 'Yes'],
       ['N', 'No']
     ]);
-  const section = (heading: string, children: ReactNode) => (
+  const section = (heading: string, children: ReactNode, columns = '') => (
     <section className="ingredient-section">
       <h3>{heading}</h3>
-      <div className="npd-form-grid">{children}</div>
+      <div className={'npd-form-grid ' + columns}>{children}</div>
     </section>
   );
+  const setAnswer = (code: string, key: keyof Answer, value: string) =>
+    setProfile(p => ({...p, documents: {...p.documents, [code]: {...(p.documents[code] ?? noAnswer), [key]: value}}}));
+  const {PalmOil, Hydrogenation} = profile.fields;
+  // Without palm oil there is nothing to hydrogenate; with it the answer has to be chosen again.
+  const choosePalmOil = (value: string) =>
+    setProfile(p => ({
+      ...p,
+      fields: {
+        ...p.fields,
+        PalmOil: value,
+        Hydrogenation:
+          value === 'N'
+            ? 'Not applicable'
+            : value === 'Y' && palmHydrogenation.includes(p.fields.Hydrogenation)
+              ? p.fields.Hydrogenation
+              : ''
+      }
+    }));
   const setCertificate = (type: string, key: keyof Certificate, value: string) =>
     setProfile(p => ({
       ...p,
@@ -392,17 +449,25 @@ export function IngredientEditor({
       >
         <header>
           <h2>{title}</h2>
-          {row && <span className="muted">{internalCode}</span>}
+          {row && (
+            <span className="ingredient-title">
+              <strong title={values.Description}>{values.Description}</strong>
+              <span className="muted">{internalCode}</span>
+              <Badge value={values.Status} />
+            </span>
+          )}
           <IconButton icon="close" label="Close master" onClick={close} />
         </header>
         <div className="npd-body">
           <Notification value={error} error />
-          <div className="grade-view-tabs segmented" role="group" aria-label="Ingredient sections">
-            {tabs.map(t => (
-              <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>
-                {t}
-              </button>
-            ))}
+          <div className="ingredient-tabs">
+            <div className="grade-view-tabs segmented" role="group" aria-label="Ingredient sections">
+              {tabs.map(t => (
+                <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>
+                  {t}
+                </button>
+              ))}
+            </div>
           </div>
           {tab === 'General' && (
             <>
@@ -436,7 +501,11 @@ export function IngredientEditor({
                   {select(
                     'Qualification',
                     'Qualification',
-                    options.qualifications.map(q => [q, q])
+                    // A value that is no longer offered stays visible until it is changed.
+                    [...new Set([...options.qualifications, savedQualification.current].filter(Boolean))].map(q => [
+                      q,
+                      q
+                    ])
                   )}
                   <label>
                     Status
@@ -527,7 +596,6 @@ export function IngredientEditor({
                     <input readOnly value={internalCode} aria-label="Internal code" />
                     <small>RM.Group-No-NPD Code. Complete when the group and vendor are entered.</small>
                   </label>
-                  {input('SAPCode', 'SAP code', 30)}
                   {input('InternalSpec', 'Internal SPEC', 100)}
                 </>
               )}
@@ -574,6 +642,42 @@ export function IngredientEditor({
               </section>
               {section('Application', area('ApplicationNote', 'Awarded SKUs and replacement notes', 20000, 5))}
             </>
+          )}
+          {tab === 'Documents' && (
+            <section className="ingredient-section">
+              <h3>Documents and statements received</h3>
+              <div className="ingredient-documents">
+                {options.documents.map(({Code, Name}) => {
+                  const answer = profile.documents[Code] ?? noAnswer;
+                  return (
+                    <div key={Code}>
+                      <span>{Name}</span>
+                      <select
+                        aria-label={Name}
+                        className={answer.Received ? undefined : 'is-blank'}
+                        value={answer.Received}
+                        disabled={disabled}
+                        onChange={e => setAnswer(Code, 'Received', e.target.value)}
+                      >
+                        <option value="">Not recorded</option>
+                        {options.documentAnswers.map(v => (
+                          <option key={v}>{v}</option>
+                        ))}
+                      </select>
+                      {grow(
+                        Name + ' comments',
+                        answer.Comments,
+                        1000,
+                        answer.Comments,
+                        v => setAnswer(Code, 'Comments', v),
+                        'Comments'
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="npd-form-grid">{area('OtherStatements', 'Other statements', 2000, 3)}</div>
+            </section>
           )}
           {tab === 'Composition & allergens' && (
             <>
@@ -646,21 +750,44 @@ export function IngredientEditor({
               )}
               {section(
                 'Treatment and diet',
-                <>
-                  {yesNo('PalmOil', 'Contains palm oil/fat')}
-                  {select(
-                    'Hydrogenation',
-                    'Hydrogenation',
-                    ['Not applicable', 'Non', 'Partly', 'Fully'].map(v => [v, v])
-                  )}
+                <div className="ingredient-wide ingredient-diet">
+                  <label>
+                    Contains palm oil/fat
+                    <select
+                      aria-label="Contains palm oil/fat"
+                      value={PalmOil}
+                      disabled={disabled}
+                      onChange={e => choosePalmOil(e.target.value)}
+                    >
+                      <option value="">Not recorded</option>
+                      <option value="Y">Yes</option>
+                      <option value="N">No</option>
+                    </select>
+                  </label>
+                  <label>
+                    {PalmOil === 'Y' ? 'Hydrogenation *' : 'Hydrogenation'}
+                    <select
+                      aria-label="Hydrogenation"
+                      value={PalmOil === 'Y' && !palmHydrogenation.includes(Hydrogenation) ? '' : Hydrogenation}
+                      aria-invalid={PalmOil === 'Y' && !palmHydrogenation.includes(Hydrogenation)}
+                      disabled={disabled || PalmOil !== 'Y'}
+                      onChange={e => set('Hydrogenation', e.target.value)}
+                    >
+                      <option value="">{PalmOil === 'Y' ? 'Choose…' : '—'}</option>
+                      {PalmOil !== 'Y' && <option>Not applicable</option>}
+                      {palmHydrogenation.map(v => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </select>
+                  </label>
                   {yesNo('GMO', 'GMO')}
                   {yesNo('Irradiation', 'Irradiation')}
                   {yesNo('ETO', 'ETO')}
                   {yesNo('Vegan', 'Vegan')}
                   {yesNo('Vegetarian', 'Vegetarian')}
-                  {area('CountryOfOrigin', 'Country of origin (raw material)', 1000, 2)}
-                </>
+                </div>
               )}
+              {section('Origin', area('CountryOfOrigin', 'Country of origin (raw material)', 1000, 2))}
             </>
           )}
           {tab === 'Specification & safety' && (
@@ -668,14 +795,24 @@ export function IngredientEditor({
               {section(
                 'Specification',
                 <>
-                  {number('ShelfLifeMonths', 'Shelf life (months)', 1, 240, '1')}
+                  <label>
+                    Shelf-life
+                    {grow(
+                      'Shelf-life',
+                      'e.g. 12 months, sealed below 25°C',
+                      1100,
+                      profile.fields.ShelfLife,
+                      v => set('ShelfLife', v),
+                      'e.g. 12 months'
+                    )}
+                  </label>
                   {number('MoistureMaxPct', 'Moisture max (%)', 0, 100, '0.001')}
                   {input('MoistureMethod', 'Moisture method', 300)}
                   {input('Form', 'Form', 100)}
-                  {area('ShelfLifeNote', 'Shelf life note', 1000, 2)}
                   {area('StorageCondition', 'Storage condition', 2000, 2)}
                   {area('Packing', 'Packing manner', 2000, 2)}
-                </>
+                </>,
+                'ingredient-four'
               )}
               {section(
                 'Food safety control',
@@ -684,106 +821,90 @@ export function IngredientEditor({
                   {area('HeavyMetals', 'Heavy metals', 4000, 2)}
                   {area('Mycotoxin', 'Mycotoxin', 4000, 2)}
                   {area('Pesticide', 'Pesticide', 4000, 2)}
-                </>
+                </>,
+                'ingredient-two'
               )}
             </>
           )}
           {tab === 'Certificates' && (
             <>
-              <section className="ingredient-section">
-                <div className="table-scroll">
-                  <table className="ingredient-certificates" aria-label="Certificates">
-                    <thead>
-                      <tr>
-                        <th>Certificate</th>
-                        <th>Expiry date</th>
-                        <th>Validity</th>
-                        <th>Status</th>
-                        <th>Agency and type</th>
-                        <th>Name on certificate</th>
-                        <th>Note</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {options.certificates.map(({Code, Name}) => {
-                        const value = profile.certificates[Code] ?? noCertificate,
-                          state = certificateState(value, options.expiryWarningDays);
-                        const text = (key: 'Agency' | 'CertName' | 'Note', label: string, max: number) => (
-                          <td>
-                            <textarea
-                              rows={1}
-                              aria-label={Name + ' ' + label}
-                              maxLength={max}
-                              value={value[key]}
-                              disabled={disabled}
-                              onChange={e => setCertificate(Code, key, e.target.value)}
-                            />
-                          </td>
-                        );
-                        return (
-                          <tr key={Code}>
-                            <th scope="row">{Name}</th>
-                            <td>
-                              <input
-                                type="date"
-                                aria-label={Name + ' expiry date'}
-                                value={value.ExpiryDate}
-                                disabled={disabled}
-                                onChange={e => setCertificate(Code, 'ExpiryDate', e.target.value)}
-                              />
-                            </td>
-                            <td>{state && <Badge value={state} />}</td>
-                            <td>
-                              <select
-                                aria-label={Name + ' status'}
-                                value={value.CertStatus}
-                                disabled={disabled}
-                                onChange={e => setCertificate(Code, 'CertStatus', e.target.value)}
-                              >
-                                <option value="">Not recorded</option>
-                                {options.certificateStatuses.map(s => (
-                                  <option key={s}>{s}</option>
-                                ))}
-                              </select>
-                            </td>
-                            {text('Agency', 'agency', 300)}
-                            {text('CertName', 'name on certificate', 300)}
-                            {text('Note', 'note', 1000)}
+              {[true, false].map(detailed => {
+                const list = options.certificates.filter(
+                  c => options.detailedCertificates.includes(c.Code) === detailed
+                );
+                if (!list.length) return null;
+                const heading = detailed ? list.map(c => c.Name).join(' and ') : 'Quality, organic and other standards';
+                return (
+                  <section className="ingredient-section" key={heading}>
+                    <h3>{heading}</h3>
+                    <div className="table-scroll">
+                      <table
+                        className={'ingredient-certificates' + (detailed ? ' is-detailed' : '')}
+                        aria-label={heading}
+                      >
+                        <thead>
+                          <tr>
+                            <th>Certificate</th>
+                            {detailed && <th>Status</th>}
+                            <th>Expiry date</th>
+                            <th>Validity</th>
+                            {detailed && <th>Agency and type</th>}
+                            {detailed && <th>Name on certificate</th>}
+                            <th>Note</th>
                           </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
+                        </thead>
+                        <tbody>
+                          {list.map(({Code, Name}) => {
+                            const value = profile.certificates[Code] ?? noCertificate,
+                              state = certificateState(value, options.expiryWarningDays);
+                            const text = (key: 'Agency' | 'CertName' | 'Note', label: string, max: number) => (
+                              <td>
+                                {grow(Name + ' ' + label, value[key], max, value[key], v =>
+                                  setCertificate(Code, key, v)
+                                )}
+                              </td>
+                            );
+                            return (
+                              <tr key={Code}>
+                                <th scope="row">{Name}</th>
+                                {detailed && (
+                                  <td>
+                                    <select
+                                      aria-label={Name + ' status'}
+                                      value={value.CertStatus}
+                                      disabled={disabled}
+                                      onChange={e => setCertificate(Code, 'CertStatus', e.target.value)}
+                                    >
+                                      <option value="">Not recorded</option>
+                                      {options.certificateStatuses.map(s => (
+                                        <option key={s}>{s}</option>
+                                      ))}
+                                    </select>
+                                  </td>
+                                )}
+                                <td>
+                                  <input
+                                    type="date"
+                                    aria-label={Name + ' expiry date'}
+                                    value={value.ExpiryDate}
+                                    disabled={disabled}
+                                    onChange={e => setCertificate(Code, 'ExpiryDate', e.target.value)}
+                                  />
+                                </td>
+                                <td className="ingredient-validity">{state && <Badge value={state} />}</td>
+                                {detailed && text('Agency', 'agency', 300)}
+                                {detailed && text('CertName', 'name on certificate', 300)}
+                                {text('Note', 'note', 2000)}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                );
+              })}
               {section('Other', area('OtherCertificates', 'Other certificates', 2000, 2))}
-            </>
-          )}
-          {tab === 'Documents' && (
-            <>
-              {section(
-                'Documents and statements received',
-                <>
-                  <datalist id="ingredient-document-values">
-                    {['Y', 'SPEC', 'Not applicable', 'Asking supplier'].map(v => (
-                      <option key={v} value={v} />
-                    ))}
-                  </datalist>
-                  {options.documents.map(({Code, Name}) => (
-                    <label key={Code}>
-                      {Name}
-                      <input
-                        list="ingredient-document-values"
-                        maxLength={200}
-                        value={profile.documents[Code] ?? ''}
-                        disabled={disabled}
-                        onChange={e => setProfile(p => ({...p, documents: {...p.documents, [Code]: e.target.value}}))}
-                      />
-                    </label>
-                  ))}
-                  {area('OtherStatements', 'Other statements', 2000, 3)}
-                </>
-              )}
             </>
           )}
           {tab === 'Markets' &&

@@ -298,7 +298,6 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
           'Qualification',
           'Missing',
           'Status',
-          'SAPCode',
           'GradeNature',
           'Origin',
           'BaseUoM'
@@ -351,7 +350,6 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
     GroupName: 'Group',
     SupplierName: 'Vendor',
     Missing: 'Missing information',
-    SAPCode: 'SAP code',
     BaseUoM: 'Base UoM',
     VendorName: 'Vendor',
     UnitPrice: 'Price',
@@ -877,7 +875,7 @@ function IngredientsPage({
         recordField="InternalCode"
         recordFieldLabel="Internal code"
         columns={columns}
-        hiddenByDefault={['SAPCode', 'GradeNature', 'Origin', 'BaseUoM']}
+        hiddenByDefault={['GradeNature', 'Origin', 'BaseUoM']}
         extraFilters={{
           group: {label: 'Group', options: (options?.groups ?? []).map(g => [g.Code, g.Name])},
           qualification: {label: 'Qualification', options: (options?.qualifications ?? []).map(q => [q, q])},
@@ -1310,6 +1308,16 @@ function RequestDetail({
                 <Field label="Special comments">
                   <output>{text(item.SpecialComments)}</output>
                 </Field>
+                {!!item.RecipeSampleRequired && (
+                  <>
+                    <Field label="Sample Note">
+                      <output>{text(item.RecipeSampleNote)}</output>
+                    </Field>
+                    <Field label="Sample Date">
+                      <output>{date(item.RecipeSampleDate)}</output>
+                    </Field>
+                  </>
+                )}
               </div>
               <table>
                 <thead>
@@ -2093,7 +2101,7 @@ function SheetEditor({
         {row && (
           <>
             {duplicate && (
-              <p className="notice" role="status">
+              <p className="notice error" role="status">
                 Duplicate recipe: same ingredients, ratios and losses as{' '}
                 {duplicate.Official ? 'official Recipe Code ' : 'Recipe Code '}
                 <strong>{duplicate.RecipeCode}</strong> ({duplicate.NPDDescription}).{' '}
@@ -2218,7 +2226,13 @@ function SheetEditor({
                 {!!row.RecipeSampleRequired && (
                   <Field label="Customer sample">
                     <output>
-                      <SampleMark kind="Recipe" show /> required
+                      <SampleMark kind="Recipe" show />{' '}
+                      {row.RecipeSampleDate ? date(row.RecipeSampleDate) : row.RecipeSampleNote ? '' : 'required'}
+                      {!!row.RecipeSampleNote && (
+                        <span className="sample-sheet-note" title={text(row.RecipeSampleNote)}>
+                          {text(row.RecipeSampleNote)}
+                        </span>
+                      )}
                     </output>
                   </Field>
                 )}

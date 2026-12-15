@@ -73,7 +73,7 @@ test('Opportunity and Packaging Request share colored four-column requirements a
   const request = page.getByRole('dialog', {name: 'Edit Packaging request', exact: true});
   await request
     .locator('summary')
-    .filter({hasText: /^Packaging request$/})
+    .filter({hasText: /^Packaging requirements$/})
     .click();
   await checkRequirementCards(request);
   await request

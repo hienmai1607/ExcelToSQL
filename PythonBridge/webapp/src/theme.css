@@ -1950,8 +1950,8 @@ dialog.pkg-pricing-dialog:not(.record-dialog) {
 }
 /* Ingredient record. */
 .dialog.npd-master.ingredient-editor {
-  width: min(1120px, 96vw);
-  height: min(860px, 94vh);
+  width: min(1280px, 96vw);
+  height: min(900px, 94vh);
 }
 .ingredient-section {
   margin-top: 18px;
@@ -1962,6 +1962,97 @@ dialog.pkg-pricing-dialog:not(.record-dialog) {
 }
 .ingredient-section .npd-form-grid {
   margin: 0;
+}
+/* The record's name and the sections stay in view while its fields scroll. */
+.ingredient-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.ingredient-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dialog.npd-dialog.ingredient-editor h2 {
+  flex: none;
+}
+.ingredient-editor .npd-body {
+  padding-top: 0;
+}
+.ingredient-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin: 0 -22px;
+  padding: 12px 22px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.ingredient-tabs .grade-view-tabs {
+  flex-wrap: wrap;
+  margin: 0;
+}
+.npd-master .ingredient-section .npd-form-grid.ingredient-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ingredient-two .ingredient-wide {
+  grid-column: auto;
+}
+.npd-master .ingredient-section .npd-form-grid.ingredient-four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 700px) {
+  .npd-master .ingredient-section .npd-form-grid:is(.ingredient-two, .ingredient-four) {
+    grid-template-columns: 1fr;
+  }
+}
+.ingredient-diet {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 14px;
+}
+.ingredient-editor select[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.ingredient-documents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(560px, 100%), 1fr));
+  gap: 0 28px;
+  margin-bottom: 14px;
+}
+.ingredient-documents > div {
+  display: grid;
+  grid-template-columns: 190px 150px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.ingredient-documents > div > span {
+  padding-top: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ingredient-documents select.is-blank {
+  color: var(--text-muted);
+}
+.dialog.npd-dialog textarea.ingredient-grow {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  max-height: 160px;
+  field-sizing: content;
+}
+@media (max-width: 640px) {
+  .ingredient-documents > div {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ingredient-documents > div > textarea {
+    grid-column: 1 / -1;
+  }
 }
 .ingredient-wide {
   grid-column: 1 / -1;
@@ -1993,6 +2084,7 @@ dialog.pkg-pricing-dialog:not(.record-dialog) {
 .ingredient-allergens {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  align-items: start;
   gap: 8px;
   margin-top: 10px;
 }
@@ -2015,6 +2107,9 @@ dialog.pkg-pricing-dialog:not(.record-dialog) {
 .ingredient-factories input {
   width: 100%;
 }
+.dialog.npd-dialog .ingredient-factories :is(th, td) {
+  padding: 4px 8px;
+}
 .ingredient-factories tbody th {
   width: 110px;
 }
@@ -2033,7 +2128,23 @@ dialog.pkg-pricing-dialog:not(.record-dialog) {
   width: 140px;
 }
 .dialog.npd-dialog .ingredient-certificates td select {
+  width: 150px;
+}
+.dialog.npd-dialog .ingredient-certificates :is(th, td) {
+  vertical-align: top;
+}
+.dialog.npd-dialog .ingredient-certificates tbody th {
   width: 130px;
+  padding-top: 13px;
+}
+.dialog.npd-dialog .ingredient-certificates:not(.is-detailed) td:last-child {
+  width: 100%;
+}
+.ingredient-validity {
+  min-width: 110px;
+}
+.dialog.npd-dialog .ingredient-certificates td.ingredient-validity {
+  padding-top: 11px;
 }
 .dialog.npd-dialog .ingredient-certificates textarea {
   display: block;
@@ -2056,4 +2167,9 @@ dialog.pkg-pricing-dialog:not(.record-dialog) {
 .badge.valid {
   background: var(--success-soft);
   color: var(--success);
+}
+/* A planned date before today. */
+.date-field.is-past > input:first-child {
+  border-color: var(--danger);
+  color: var(--danger);
 }

@@ -1,4 +1,4 @@
-"""Desktop rollback contracts for Opportunity-wide delivery dates (migration 158)."""
+"""Desktop rollback contracts for Opportunity-wide delivery dates (migrations 158 and 177)."""
 import json
 import re
 import sys
@@ -17,11 +17,13 @@ import npd_api as api
 
 
 def migrate(cur):
-    for batch in re.split(r'^GO\s*$', (ROOT / 'sql/158_opportunity_estimate_delivery_date.sql').read_text(encoding='utf-8'), flags=re.M | re.I):
-        if batch.strip():
-            cur.execute(batch)
-            while cur.nextset():
-                pass
+    # 158 writes the procedure that 177 extends, so both run, in order.
+    for name in ('158_opportunity_estimate_delivery_date.sql', '177_no_past_target_dates.sql'):
+        for batch in re.split(r'^GO\s*$', (ROOT / 'sql' / name).read_text(encoding='utf-8'), flags=re.M | re.I):
+            if batch.strip():
+                cur.execute(batch)
+                while cur.nextset():
+                    pass
 
 
 class DeliveryDate(unittest.TestCase):
@@ -55,6 +57,20 @@ class DeliveryDate(unittest.TestCase):
         self.assertEqual(self.save({}), date(2027, 2, 1))
         self.assertIsNone(self.save({'EstimateDeliveryDate': None}))
         self.assertGreaterEqual(self.cur.execute("SELECT COUNT(*) FROM dbo.OpportunityChangeLog WHERE OpportunityID=? AND FieldName='EstimateDeliveryDate'", self.source['OpportunityID']).fetchval(), 2)
+
+    def test_recorded_past_date_and_today_can_be_saved_but_not_a_new_past_date(self):
+        self.cur.execute("UPDATE dbo.Opportunity SET EstimateDeliveryDate='2026-01-05' WHERE ID=?", self.source['OpportunityID'])
+        self.assertEqual(self.save({'EstimateDeliveryDate': '2026-01-05'}), date(2026, 1, 5))
+        today = self.cur.execute('SELECT CONVERT(CHAR(10),DATEADD(HOUR,7,SYSUTCDATETIME()),23)').fetchval()
+        self.assertEqual(str(self.save({'EstimateDeliveryDate': today})), today)
+        # Last: the refusal ends the transaction, and anything after it would be saved for real.
+        with self.assertRaisesRegex(Exception, 'Estimate Delivery Date cannot be in the past'):
+            self.save({'EstimateDeliveryDate': '2026-01-05'})
+
+    def test_recipe_request_is_not_due_in_the_past(self):
+        request = api.RecipeRequest(CreationKey=uuid4(), RequestDue=date(2026, 1, 5), Items=[api.RequestLine(OpportunityItemID=self.source['OpportunityItemID'], RowVersion='AAAAAAAAAAE=')])
+        with self.assertRaisesRegex(Exception, 'Response due cannot be in the past'):
+            api.request_create(request, self.ctx)
 
     def test_new_request_captures_header_and_stays_unchanged(self):
         self.save({'EstimateDeliveryDate': '2027-02-01'})

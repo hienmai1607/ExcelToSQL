@@ -29,18 +29,21 @@ Both files use the shared master workbook engine (templates/Packaging_Master_Loc
 
 Every editable ingredient field is visible, whatever the web layout; the description stays in view while scrolling. Cells are formatted as text, so codes keep leading zeros.
 
-- **Group, Vendor, Qualification, Hydrogenation and Y/N fields** are dropdowns.
+- **Group, Vendor, Qualification, Hydrogenation, document answers and Y/N fields** are dropdowns.
+- **Palm oil** N sets Hydrogenation to Not applicable; Y needs Non, Partly, Fully or Not recorded.
 - **Allergens** is text: `None`, `Not reviewed`, or names separated by commas with an optional detail, e.g. `Milk, SO2 (Max 30 ppm)`. Unknown names and a cleared cell are rejected.
 - **New vendor name** adds the vendor to Vendors and uses it. Rows in one save may share the same new name.
 - **NPD Code** changes the code for all ingredients of that vendor. It cannot be cleared here.
 - An **Active** row needs a vendor with an NPD Code; otherwise that row is rejected.
 - **No** is the number in the Internal code. Blank on a new row takes the next number; the Message column shows the code.
 - **SAP name and code** have one pair of columns per factory.
-- **Certificates** have one expiry column each, as YYYY-MM-DD or a real date pasted from another workbook. Halal and Kosher also have status, agency, name and note; for the others, use the web form.
-- **Documents and markets** are text columns.
+- **Certificates** have an expiry column, as YYYY-MM-DD or a real date pasted from another workbook, and a note. Halal and Kosher also have status, agency and name.
+- **Documents** have an answer and a comments column each. **Shelf-life and markets** are text columns.
 - A row with more text than Excel can hold shows "Too long for Excel" in its longest fields. Those stay unchanged and are edited in the workbench.
 
-`_RowVersion` holds the ingredient and profile versions together. Only changed cells are sent, and a profile-only edit keeps the version captured by Recipe Codes. Workbooks downloaded earlier can still save description, grade, origin, base UoM and status.
+`_RowVersion` holds the ingredient and profile versions together. Only changed cells are sent, and a profile-only edit keeps the version captured by Recipe Codes. Migration 176 changed these columns, so the template version is `master-6`. Workbooks of **every** master downloaded before it can refresh but not save: download a fresh one.
+
+The API sends JSON as `charset=utf-8`. Without it Excel showed Vietnamese text as "Hiá»n" after Refresh; this also corrects Refresh in workbooks already downloaded. Refresh keeps rows at one line.
 
 The template must be deployed with `core`: its macro now compares line breaks correctly, and the older one reports multi-line cells as edited.
 
@@ -50,7 +53,7 @@ Save checks NPD edit access for the page (`ingredients` / `ingredient-prices`). 
 
 ## Deployment
 
-No SQL migration is required (NPD migrations 154–157 must already exist). Deploy `core` (new npd_master_excel.py plus the updated packaging_master_excel_api.py), the rebuilt templates/Packaging_Master_Local_Update.xlsm and `webapp/dist`, then restart the API. The template version stays `master-5`. Existing Packaging master workbooks keep working, but download fresh files to get the updated VBA.
+No SQL migration is required (NPD migrations 154–157 must already exist). Deploy `core` (new npd_master_excel.py plus the updated packaging_master_excel_api.py), the rebuilt templates/Packaging_Master_Local_Update.xlsm and `webapp/dist`, then restart the API. The template version is `master-6` since migration 176.
 
 Rebuild and re-sign the template under company VBA policy:
 

@@ -2,7 +2,7 @@
 import base64
 import json
 from contextlib import contextmanager
-from datetime import date,datetime,timezone
+from datetime import date,datetime,timedelta,timezone
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -382,6 +382,7 @@ def request_create(body:RecipeRequest,ctx:AccessContext=Depends(get_access_conte
             original=one(cur,"SELECT SnapshotJSON FROM dbo.NPDAudit WHERE Entity='Request' AND RecordID=? AND Action='Create'",replay[0]['ID'])
             if obj(original['SnapshotJSON'])!=body.model_dump(mode='json'):raise HTTPException(409,'This creation key belongs to a different request. Refresh before retrying.')
             return {'row':replay[0],'replayed':True}
+        if body.RequestDue<datetime.now(timezone(timedelta(hours=7))).date():raise ValueError('Response due cannot be in the past.')
         selected=[]
         for line in body.Items:
             cur.execute('SELECT ID FROM dbo.OpportunityItem WITH(UPDLOCK,HOLDLOCK) WHERE ID=?',line.OpportunityItemID).fetchone()
@@ -450,7 +451,7 @@ def request_items(request_id:int,ctx:AccessContext=Depends(get_access_context)):
           latest.ID LatestSheetID,latest.SheetNumber LatestSheetNumber,
           latest.Status LatestSheetStatus,latest.ApprovalStatus LatestSheetApprovalStatus,latest.SalesReviewStatus LatestSheetSalesReviewStatus,
           latest.ApprovedAt LatestSheetApprovedAt,approver.UserName LatestSheetApprovedByName,
-          (SELECT oi.RecipeSampleRequired FROM dbo.OpportunityItem oi WHERE oi.ID=i.OpportunityItemID) RecipeSampleRequired,approved.ID ApprovedSheetID,approved.SheetNumber ActiveSheetNumber,
+          (SELECT oi.RecipeSampleRequired FROM dbo.OpportunityItem oi WHERE oi.ID=i.OpportunityItemID) RecipeSampleRequired,(SELECT oi.RecipeSampleNote FROM dbo.OpportunityItem oi WHERE oi.ID=i.OpportunityItemID) RecipeSampleNote,(SELECT oi.RecipeSampleDate FROM dbo.OpportunityItem oi WHERE oi.ID=i.OpportunityItemID) RecipeSampleDate,approved.ID ApprovedSheetID,approved.SheetNumber ActiveSheetNumber,
           (SELECT s.ID,s.SheetNumber,s.RecipeCode,s.Revision,s.Status,s.ApprovalStatus,s.SalesReviewStatus,s.CreatedAt,s.UpdatedAt,s.SubmittedAt,s.ApprovedAt,
              COALESCE(JSON_VALUE(created.SnapshotJSON,'$.PIC'),pic.UserName) PIC,
              reviewer.UserName ApprovedByName,CAST(CASE WHEN s.ID=i.ActiveSheetID AND i.IsLinked=1 AND s.ApprovalStatus='Approved' THEN 1 ELSE 0 END AS BIT) IsCurrentApproved
@@ -511,7 +512,7 @@ SHEET_SOURCE="""FROM dbo.NPDRecipeSheet s LEFT JOIN dbo.NPDRecipeRequestItem i O
  LEFT JOIN dbo.NPDRecipe recipe ON recipe.ID=s.RecipeID LEFT JOIN dbo.RecipeCategory category ON category.ID=recipe.CategoryID"""
 SHEET_SELECT="""s.*,recipe.CategoryID RecipeCategoryID,category.CategoryName RecipeCategory,recipe.Description NPDDescription,category.Status RecipeCategoryStatus,i.OpportunityItemID,pic.ID PICUserID,pic.UserName PIC,CASE WHEN s.ApprovalStatus='Approved' THEN approver.UserName END ApprovedByName,
  CASE WHEN s.CodeStatus='Approved' THEN code_approver.UserName END CodeApprovedByName,h.RequestNumber,h.RequestDue,i.ProductCode,i.ProductName,i.WeightGrams,i.AnnualUnit,i.EstPctAwarded,
- COALESCE(i.GradeSnapshot,s.ManualGrades) GradeSnapshot,i.LaunchingDate,i.SpecialComments,i.ActiveSheetID,(SELECT oi.RecipeSampleRequired FROM dbo.OpportunityItem oi WHERE oi.ID=i.OpportunityItemID) RecipeSampleRequired,
+ COALESCE(i.GradeSnapshot,s.ManualGrades) GradeSnapshot,i.LaunchingDate,i.SpecialComments,i.ActiveSheetID,(SELECT oi.RecipeSampleRequired FROM dbo.OpportunityItem oi WHERE oi.ID=i.OpportunityItemID) RecipeSampleRequired,(SELECT oi.RecipeSampleNote FROM dbo.OpportunityItem oi WHERE oi.ID=i.OpportunityItemID) RecipeSampleNote,(SELECT oi.RecipeSampleDate FROM dbo.OpportunityItem oi WHERE oi.ID=i.OpportunityItemID) RecipeSampleDate,
  CAST(CASE WHEN s.RequestItemID IS NULL THEN 1 ELSE i.IsOpen END AS BIT) IsOpen,CAST(CASE WHEN s.RequestItemID IS NULL THEN 1 ELSE i.IsLinked END AS BIT) IsLinked"""
 
 def manual(row):return 'RequestItemID' in row and row['RequestItemID'] is None
