@@ -1,4 +1,4 @@
-"""Ingredient profile and Local Update workbook against the desktop test DB (migrations 167-176). Every write rolls back."""
+"""Ingredient profile and Local Update workbook against the desktop test DB (migrations 167-179). Every write rolls back."""
 
 import sys
 import unittest
@@ -209,11 +209,83 @@ class Desktop(unittest.TestCase):
         with self.assertRaisesRegex(HTTPException, "Official or Obsolete"):
             save(dict(RowVersion=current()["RowVersion"], Qualification="Testing"), **versions())
 
-    def test_description_is_unique(self):
+    def test_unique_by_description_and_vendor(self):
+        import recipe_code_excel as upload
+        from contextlib import contextmanager
+        from types import SimpleNamespace as Edit
+        from unittest import mock
+
+        @contextmanager
+        def savepoint(ctx, item_id=None):
+            """A refused save goes back to its start instead of ending the test's transaction."""
+            self.cur.execute("SAVE TRANSACTION Refused")
+            try:
+                yield self.cur
+            except Exception as exc:
+                self.cur.execute("ROLLBACK TRANSACTION Refused")
+                raise HTTPException(422, str(exc)) if isinstance(exc, ValueError) else exc
+
+        patcher = mock.patch.object(api, "transaction", savepoint)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        a, b = self.vendor, self.cur.execute("INSERT dbo.Vendor(VendorName,Status,CreatedBy) OUTPUT INSERTED.ID VALUES('QA vendor B','Active',?)", self.admin.user_id).fetchval()
+        self.cur.execute("INSERT dbo.IngredientSupplier(VendorID,SupplierCode) VALUES(?,'QAB')", b)
+
+        def save(description, vendor, identity=None, status="Active"):
+            profile, versions = dict(SupplierID=vendor, GroupCode="FLV"), {}
+            if identity:
+                saved = api.ingredient_read(identity, self.admin)
+                versions = dict(ID=identity, RowVersion=saved["row"]["RowVersion"])
+                profile["RowVersion"] = saved["profile"]["RowVersion"]
+            return api.ingredient_save(api.Ingredient(Description=description, BaseUoMID=self.unit, Status=status, Profile=profile, **versions), self.admin)["row"]["ID"]
+
+        label = lambda identity: next(i for i in api.lookups(self.admin)["ingredients"] if i["ID"] == identity)["Label"]
+        first = save("QA unique name", a)
+        self.assertEqual(label(first), "QA unique name")
+        second = save("qa unique NAME", b)
+        self.assertEqual((label(first), label(second)), ("QA unique name (QA coded vendor)", "qa unique NAME (QA vendor B)"))
+        taken = "from vendor QA coded vendor already exists"
+        with self.assertRaisesRegex(HTTPException, taken):
+            save(" qa UNIQUE name ", a)
+        with self.assertRaisesRegex(HTTPException, taken):
+            save("QA unique name", a, second)
+        # Description and vendor change in one save, whichever half exists already.
+        self.assertEqual(save("QA unique name", a, first), first)
+        other = save("QA other", a)
+        with self.assertRaisesRegex(HTTPException, taken):
+            save("QA unique name", a, other)
+        save("QA third", b, second)
+        self.assertEqual(save("QA unique name", b, other), other)
+        self.assertEqual(save("QA third", a, other), other)
+        self.assertEqual(save("QA unique name", b, second), second)
+        # One ingredient without a vendor for each description.
+        save("QA unique name", None, status="Block")
+        with self.assertRaisesRegex(HTTPException, "without a vendor already exists"):
+            save("QA unique name", None, status="Block")
+
+        # Excel: the name with its vendor, the Internal code, or the description with the Vendor column.
+        excel = npd_master_excel
+        found = lambda name, vendor=None: excel.priced_ingredient(self.cur, Edit(changes={"IngredientCode": name}), {}, {"IngredientCode": name, "VendorName": vendor})
+        self.assertEqual(found("QA unique name (QA vendor B)"), second)
+        self.assertEqual(found(api.ingredient_read(second, self.admin)["profile"]["InternalCode"]), second)
+        self.assertEqual(found("QA unique name", "qa CODED vendor"), first)
+        with self.assertRaisesRegex(ValueError, "Several vendors supply"):
+            found("QA unique name")
+        unchanged = excel.priced_ingredient(self.cur, Edit(changes={}), {"IngredientID": first}, {"IngredientCode": "QA unique name"})
+        self.assertEqual(unchanged, first)
+        self.assertIn("QA unique name (QA coded vendor)", excel.dropdowns(self.cur, "ingredient-prices")["IngredientCode"])
+        choices = upload.masters(self.cur)["Ingredient"]
+        self.assertEqual([r["ID"] for r in choices["qa unique name (qa vendor b)"]], [second])
+        self.assertEqual({r["ID"] for r in choices["qa unique name"]}, {first, second})
+
+    def test_database_refuses_a_second_description_and_vendor(self):
         body = dict(Description="QA unique name", BaseUoMID=self.unit)
-        api.ingredient_save(api.Ingredient(**body, Profile=self.coded), self.admin)
-        with self.assertRaisesRegex(HTTPException, "already used by another ingredient"):
-            api.ingredient_save(api.Ingredient(**{**body, "Description": " qa UNIQUE name "}), self.admin)
+        row = api.ingredient_save(api.Ingredient(**body, Profile=self.coded), self.admin)["row"]
+        vendor = self.cur.execute("SELECT SupplierID FROM dbo.NPDIngredientProfile WHERE IngredientID=?", row["ID"]).fetchval()
+        copy = self.cur.execute("INSERT dbo.NPDIngredient(Description,Origin,GradeNature,BaseUoMID,Status,CreatedBy) OUTPUT INSERTED.ID VALUES('qa unique name','','',?,'Block',?)", self.unit, self.admin.user_id).fetchval()
+        # Last: the refusal can end the transaction.
+        with self.assertRaisesRegex(Exception, "UX_IngredientDescriptionVendor"):
+            self.cur.execute("INSERT dbo.NPDIngredientProfile(IngredientID,SupplierID,UpdatedBy) VALUES(?,?,?)", copy, vendor, self.admin.user_id)
 
 
 if __name__ == "__main__":

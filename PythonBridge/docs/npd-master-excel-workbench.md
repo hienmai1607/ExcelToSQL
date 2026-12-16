@@ -18,7 +18,7 @@ Both files use the shared master workbook engine (templates/Packaging_Master_Loc
 | Ingredient Pricing | Ingredient (description), Price, Currency, Price unit, Quantity from, Effective from | Vendor (see below), Quantity to, Effective to, Currency units per USD, Status | Internal code, Ingredient base UoM, audit fields |
 
 - Base UoM and Price unit dropdowns list only active Weight/Mass units, as the web editor requires.
-- Ingredient, Vendor and Currency must match existing master records. Ingredients are chosen by their unique description. Pricing requires an active ingredient and vendor.
+- Ingredient, Vendor and Currency must match existing master records. Ingredients are chosen by description. When several vendors supply that description, choose the name with the vendor, enter the Internal code, or fill in Vendor. Pricing requires an active ingredient and vendor.
 - Pricing uses the vendor in Ingredients Master: leave Vendor blank. Another vendor is rejected. Enter one only for an ingredient that has none.
 - Quantities are in the ingredient base UoM. Quantity to is exclusive. Blank optional values remain null. Decimals are sent as text, so stored precision is kept.
 - Dates use YYYY-MM-DD or real Excel date cells. Bare date serials are rejected at the API.

@@ -12,13 +12,13 @@ from db import get_raw_cursor, bytes_to_b64
 from shared_master_views import LABELS, check_shared_layout, order_by
 import npd_api
 import ingredient_excel
-from ingredient_profile import INGREDIENT_INTERNAL_CODE, LIST_FILTER, LIST_SELECT, list_params, require_profile
+from ingredient_profile import INGREDIENT_INTERNAL_CODE, INGREDIENT_LABEL, INGREDIENT_VENDOR, LIST_FILTER, LIST_SELECT, list_params, require_profile
 from npd_api import Ingredient, Price
 
 AUDIT={"CreatedAt":"Created at","CreatedByName":"Created by","UpdatedAt":"Updated at","UpdatedByName":"Updated by"}
 COLUMNS={
  "ingredients":{**LABELS["ingredients"],**ingredient_excel.LABELS,**AUDIT},
- # The IngredientCode cell holds the unique ingredient description. Its key is part of the workbook macro.
+ # The IngredientCode cell holds the ingredient's name: its description, with the vendor when several share it. Its key is part of the workbook macro.
  "ingredient-prices":{"InternalCode":"Internal code","IngredientCode":"Ingredient","BaseUoM":"Ingredient base UoM",
   "VendorName":"Vendor","UnitPrice":"Price","CurrencyCode":"Currency","PriceUnit":"Price unit",
   "QuantityFrom":"Quantity from (base UoM)","QuantityTo":"Quantity to (exclusive)","EffectiveFrom":"Effective from","EffectiveTo":"Effective to",
@@ -37,7 +37,7 @@ NUMERIC={"UnitPrice","QuantityFrom","QuantityTo","ExchangeRateToUSD"}
 # Trusted constants only; user input reaches SQL as parameters.
 SOURCE={
  "ingredients":LIST_SELECT,
- "ingredient-prices":"""SELECT p.ID,p.RowVersion,"""+INGREDIENT_INTERNAL_CODE+""" InternalCode,i.Description IngredientCode,i.Description,b.UoMCode BaseUoM,v.VendorName,p.UnitPrice,c.CurrencyCode,
+ "ingredient-prices":"""SELECT p.ID,p.RowVersion,p.IngredientID,"""+INGREDIENT_INTERNAL_CODE+""" InternalCode,"""+INGREDIENT_LABEL+""" IngredientCode,i.Description,b.UoMCode BaseUoM,v.VendorName,p.UnitPrice,c.CurrencyCode,
    u.UoMCode PriceUnit,p.QuantityFrom,p.QuantityTo,p.EffectiveFrom,p.EffectiveTo,p.ExchangeRateToUSD,p.Status,
    p.CreatedAt,cb.UserName CreatedByName,p.UpdatedAt,ub.UserName UpdatedByName
   FROM dbo.NPDIngredientPrice p JOIN dbo.NPDIngredient i ON i.ID=p.IngredientID
@@ -48,7 +48,7 @@ SOURCE={
 FILTER={
  "ingredients":LIST_FILTER+" AND (?='' OR cb.UserName=?)",
  "ingredient-prices":"""(i.Description LIKE ? OR """+INGREDIENT_INTERNAL_CODE+""" LIKE ? OR v.VendorName LIKE ?) AND (?='' OR p.Status=?) AND (?='' OR cb.UserName=?)
-  AND (?='' OR ? IN(i.Description,"""+INGREDIENT_INTERNAL_CODE+""")) AND (?='' OR c.CurrencyCode=?) AND (? IS NULL OR (p.EffectiveFrom<=? AND (p.EffectiveTo IS NULL OR p.EffectiveTo>=?)))""",
+  AND (?='' OR ? IN(i.Description,"""+INGREDIENT_LABEL+""","""+INGREDIENT_INTERNAL_CODE+""")) AND (?='' OR c.CurrencyCode=?) AND (? IS NULL OR (p.EffectiveFrom<=? AND (p.EffectiveTo IS NULL OR p.EffectiveTo>=?)))""",
 }
 
 def require_read(ctx,entity):npd_api.access(ctx,entity)
@@ -80,7 +80,7 @@ def dropdowns(cur,entity):
  choices={"Command":["C","U"],"Status":["Active","Block"]}
  if entity=="ingredients":choices.update(BaseUoM=mass,**ingredient_excel.dropdowns(cur))
  else:choices.update(PriceUnit=mass,
-  IngredientCode=values("SELECT Description FROM dbo.NPDIngredient WHERE Status='Active' ORDER BY Description"),
+  IngredientCode=values("SELECT "+INGREDIENT_LABEL+" FROM dbo.NPDIngredient i WHERE i.Status='Active' ORDER BY i.Description,1"),
   VendorName=values("SELECT VendorName FROM dbo.Vendor WHERE Status='Active' ORDER BY VendorName"),
   CurrencyCode=values("SELECT CurrencyCode FROM dbo.Currency ORDER BY CurrencyCode"))
  return choices
@@ -142,6 +142,17 @@ def lookup(cur,sql,value,label):
 
 def blank(value):return value is None or str(value).strip()==""
 
+def priced_ingredient(cur,edit,source,values):
+ """The ingredient of a price: the recorded one, or the typed name, description or Internal code. Vendor decides between equal descriptions."""
+ if source and "IngredientCode" not in edit.changes:return source["IngredientID"]
+ name=str(values["IngredientCode"]).strip();vendor=values.get("VendorName")
+ found=cur.execute("SELECT i.ID,(SELECT v.VendorName FROM dbo.Vendor v WHERE v.ID="+INGREDIENT_VENDOR+") FROM dbo.NPDIngredient i WHERE i.Status='Active' AND ? IN(i.Description,i.IngredientCode,"
+  +INGREDIENT_LABEL+","+INGREDIENT_INTERNAL_CODE+")",name).fetchall()
+ if len(found)>1 and not blank(vendor):found=[r for r in found if str(r[1] or "").casefold()==str(vendor).strip().casefold()]
+ if not found:raise ValueError("Active ingredient '"+name+"' was not found.")
+ if len(found)>1:raise ValueError("Several vendors supply '"+name+"'. Choose the ingredient with its vendor from the list, or enter its Internal code.")
+ return found[0][0]
+
 def prepare(entity,edit,source,cur,profile=None):
  """Merge edited cells onto the refreshed record and resolve codes to IDs."""
  spec=CONFIG[entity]
@@ -169,7 +180,7 @@ def prepare(entity,edit,source,cur,profile=None):
   try:numbers[key]=None if blank(values.get(key)) else Decimal(str(values[key]).strip())
   except ArithmeticError:raise ValueError(COLUMNS[entity][key]+" must be numeric.") from None
  return Price(**identity,**dates,**numbers,
-  IngredientID=lookup(cur,"SELECT ID FROM dbo.NPDIngredient WHERE ? IN(Description,IngredientCode) AND Status='Active'",str(values["IngredientCode"]).strip(),"Active ingredient"),
+  IngredientID=priced_ingredient(cur,edit,source,values),
   VendorID=None if blank(values.get("VendorName")) else lookup(cur,"SELECT ID FROM dbo.Vendor WHERE VendorName=? AND Status='Active'",str(values["VendorName"]).strip(),"Active vendor"),
   CurrencyID=lookup(cur,"SELECT ID FROM dbo.Currency WHERE CurrencyCode=?",str(values["CurrencyCode"]).strip(),"Currency"),
   PriceUoMID=lookup(cur,unit,str(values["PriceUnit"]).strip(),"Price unit"))

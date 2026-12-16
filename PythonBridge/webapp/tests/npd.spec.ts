@@ -1566,6 +1566,8 @@ test('ingredients are searched by name, Internal code or vendor', async ({page})
           ...ingredient,
           ID: i + 1,
           Description: i === 4 ? 'Wasabi' : 'Flavour ' + (i + 1),
+          // Another vendor supplies Wasabi too, so the name shows the vendor.
+          Label: i === 4 ? 'Wasabi (Flavour House)' : 'Flavour ' + (i + 1),
           InternalCode: 'RM.FLV-' + (100 + i),
           SupplierID: i + 1,
           SupplierName: i === 4 ? 'Flavour House' : 'Other'
@@ -1583,7 +1585,7 @@ test('ingredients are searched by name, Internal code or vendor', async ({page})
     await page.keyboard.press('Enter');
     const panel = page.locator('.select-search');
     await panel.getByRole('combobox').fill(query);
-    await expect(panel.getByRole('option')).toHaveText(['WasabiRM.FLV-104 · Flavour House']);
+    await expect(panel.getByRole('option')).toHaveText(['Wasabi (Flavour House)RM.FLV-104 · Flavour House']);
     await page.keyboard.press('Enter');
     await expect(select).toHaveValue('5');
     await select.selectOption('1');

@@ -3,7 +3,7 @@ import {call, text} from './api';
 import {IconButton} from './icons';
 import {Modal, Notification, SaveHint} from './ui';
 import {newId} from './id';
-import {npd, recipeNo, recipeNoDigits, type NPDLookups, type RecipeLine} from './npd-model';
+import {ingredientLabel, npd, recipeNo, recipeNoDigits, type NPDLookups, type RecipeLine} from './npd-model';
 import {detailsFromFlat, type NutRecipe, type RecipeDetails} from './recipe-levels';
 
 type Source = {
@@ -223,7 +223,8 @@ export function CopyNutPicker({
     source.Levels.flatMap(l => l.Ingredients)
       .filter(i => i.IngredientID)
       .map(
-        i => text(lookups.ingredients.find(r => r.ID === i.IngredientID)?.Description) + ' ' + Number(i.RatioPct) + '%'
+        i =>
+          text(ingredientLabel(lookups.ingredients.find(r => r.ID === i.IngredientID))) + ' ' + Number(i.RatioPct) + '%'
       )
       .join(', ') || 'No ingredients';
   return (

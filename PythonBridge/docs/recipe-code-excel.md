@@ -26,7 +26,7 @@ Category, NPD Description and Nut are required on every row. Rows with the same 
 - **Blend %** must total exactly 100 over the nuts. Empty is allowed for one nut. It may be on one row of the nut only, as may Process type and Loss %; rows that disagree are an error.
 - **Level** empty is level 1. Levels run 1, 2, 3 without a gap.
 - **Loss %** empty: Grade Process Loss for the nut, then for All grades, then the Process Type's own loss, then 0, as on screen.
-- **Ingredient:** description or Internal code. A nut or level without an ingredient is a row with empty Ingredient and Ratio %. The nut, or the output of the level before, gets the rest up to 100%.
+- **Ingredient:** description or Internal code. When several vendors supply it, choose the name with the vendor from the list, e.g. "Garlic powder (Olam)". A nut or level without an ingredient is a row with empty Ingredient and Ratio %. The nut, or the output of the level before, gets the rest up to 100%.
 - **Ingredient loss %** only when it differs from the loss of its level.
 - Percentages are typed as 5 or 5%. Both mean 5%.
 

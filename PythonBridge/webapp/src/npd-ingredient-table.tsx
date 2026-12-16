@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {directPriceValues} from './npd-model';
+import {directPriceValues, ingredientLabel} from './npd-model';
 import {date, text} from './api';
 import {IconButton} from './icons';
 import {Modal} from './ui';
@@ -16,7 +16,7 @@ export const IngredientChoices = ({rows}: {rows: NPDRow[]}) =>
       disabled={row.Status === 'Block'}
       data-code={[row.InternalCode, row.SupplierName].filter(Boolean).join(' · ') || undefined}
     >
-      {text(row.Description)}
+      {text(ingredientLabel(row))}
     </option>
   ));
 
@@ -470,14 +470,14 @@ export function RecipeIngredientTable({
                         {String(grade?.Grade || line.GradePath)}
                       </span>
                     ) : !editsRecipe ? (
-                      <output aria-label={'Ingredient line ' + (index + 1)} title={text(ingredient?.Description)}>
-                        {text(ingredient?.Description)}
+                      <output aria-label={'Ingredient line ' + (index + 1)} title={text(ingredientLabel(ingredient))}>
+                        {text(ingredientLabel(ingredient))}
                       </output>
                     ) : (
                       <span className="master-lookup-control">
                         <select
                           aria-label={'Ingredient line ' + (index + 1)}
-                          title={text(ingredient?.Description)}
+                          title={text(ingredientLabel(ingredient))}
                           value={line.IngredientID ?? ''}
                           disabled={disabled}
                           onChange={e =>

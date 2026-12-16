@@ -22,6 +22,7 @@ import {AddMasterButton, canCreateMaster} from './add-master-button';
 import {InlineMasterCreate} from './inline-master-create';
 import {pageAccess, workspacePages} from './workspace-access';
 import {
+  ingredientLabel,
   isManual,
   recipeNo,
   recipeNoDigits,
@@ -1041,8 +1042,8 @@ function PriceMaster({kind, row, initial = {}, session, lookups, onClose, onSave
                   <Select
                     label="Ingredient"
                     value={values.IngredientID}
-                    rows={lookup.ingredients}
-                    name="Description"
+                    rows={lookup.ingredients.map(i => ({...i, Label: ingredientLabel(i)}))}
+                    name="Label"
                     disabled={!canWrite || busy || uncertain}
                     onChange={v => change('IngredientID', v)}
                   />

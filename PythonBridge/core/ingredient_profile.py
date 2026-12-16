@@ -62,6 +62,9 @@ INTERNAL_CODE = """CASE WHEN p.GroupCode IS NOT NULL AND p.IngredientNo IS NOT N
 INGREDIENT_INTERNAL_CODE = f"""(SELECT {INTERNAL_CODE} FROM dbo.NPDIngredientProfile p LEFT JOIN dbo.IngredientSupplier x ON x.VendorID=p.SupplierID WHERE p.IngredientID=i.ID)"""
 # The vendor recorded in Ingredients Master, for queries over dbo.NPDIngredient i.
 INGREDIENT_VENDOR = "(SELECT p.SupplierID FROM dbo.NPDIngredientProfile p WHERE p.IngredientID=i.ID)"
+# Its name where one is chosen: the description, with the vendor when several ingredients share that description.
+INGREDIENT_LABEL = f"""(CASE WHEN EXISTS(SELECT 1 FROM dbo.NPDIngredient same WHERE same.Description=i.Description AND same.ID<>i.ID)
+   THEN CONCAT(i.Description,N' (',COALESCE((SELECT v.VendorName FROM dbo.Vendor v WHERE v.ID={INGREDIENT_VENDOR}),N'no vendor'),N')') ELSE i.Description END)"""
 YesNo = Literal["Y", "N"]
 
 
@@ -327,6 +330,22 @@ def vendor_code(cur, vendor_id, code, ctx):
         raise HTTPException(422, f"NPD Code {old} is used by active ingredient {used}. Change it instead of clearing it.")
     cur.execute("DELETE dbo.IngredientSupplier WHERE VendorID=?", vendor_id)
     audit(cur, "IngredientSupplier", vendor_id, "Clear", {"Previous": old}, ctx)
+
+
+def taken(cur, identity, description, vendor_id):
+    """Another ingredient with this description and vendor (both may be without one), as a message. An ingredient is unique by the two."""
+    row = cur.execute(
+        f"""SELECT v.VendorName,{INGREDIENT_INTERNAL_CODE},i.Status FROM dbo.NPDIngredient i JOIN dbo.NPDIngredientProfile o ON o.IngredientID=i.ID
+         LEFT JOIN dbo.Vendor v ON v.ID=o.SupplierID WHERE i.Description=? AND i.ID<>? AND (o.SupplierID=? OR o.SupplierID IS NULL AND ? IS NULL)""",
+        description,
+        identity or 0,
+        vendor_id,
+        vendor_id,
+    ).fetchone()
+    if not row:
+        return None
+    details = ", ".join(filter(None, (row[1], "blocked" if row[2] == "Block" else None)))
+    return f"{description} " + (f"from vendor {row[0]}" if row[0] else "without a vendor") + " already exists" + (f" ({details})." if details else ".")
 
 
 def require_vendor(cur, identity):

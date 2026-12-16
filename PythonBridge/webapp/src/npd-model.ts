@@ -2,6 +2,8 @@ import type {RecipeDetails, DefaultRecipe} from './recipe-levels';
 import {quantity, multiply, divide, quantityDisplay} from './packaging-summary-model';
 import {call, type Row} from './api';
 export type NPDRow = Record<string, unknown> & {ID: number; RowVersion: string};
+/** The description of an ingredient, with its vendor when several ingredients share that description. */
+export const ingredientLabel = (row?: NPDRow) => row && (row.Label ?? row.Description);
 export type RecipeLine = {
   Kind: 'Raw' | 'Seasoning';
   GradePath: string | null;

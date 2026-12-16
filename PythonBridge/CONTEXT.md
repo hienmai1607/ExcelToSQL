@@ -3,7 +3,7 @@
 ## NPD language
 
 **Ingredient**:
-A seasoning input, including salt and oil: one material from one supplier, with an origin, a base unit of measure, allergens and a specification. Raw grades remain separate from ingredients.
+A seasoning input, including salt and oil: one material from one supplier (unique by description and vendor), with an origin, a base unit of measure, allergens and a specification. Raw grades remain separate from ingredients.
 
 **Recipe Request**:
 A request to develop recipes for captured Opportunity items, with a due date and an assigned NPD person for each item.

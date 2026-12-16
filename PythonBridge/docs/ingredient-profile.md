@@ -1,6 +1,6 @@
 # Ingredient profile
 
-The fields of the "Ingredients (All Factory)" workbook in Ingredients Master. Enter them in the form or with Excel Local Update; there is no separate workbook import. Migrations `167_ingredient_profile.sql`, `168_ingredient_certificates_markets.sql` and `176_ingredient_form_rules.sql`.
+The fields of the "Ingredients (All Factory)" workbook in Ingredients Master. Enter them in the form or with Excel Local Update; there is no separate workbook import. Migrations `167_ingredient_profile.sql`, `168_ingredient_certificates_markets.sql`, `176_ingredient_form_rules.sql` and `179_ingredient_description_vendor.sql`.
 
 ## Ingredient record
 
@@ -28,7 +28,9 @@ Rules:
 - **Hydrogenation follows palm oil.** Contains palm oil/fat = No sets it to Not applicable. Yes requires Non, Partly, Fully or Not recorded. The server checks this too, so an older record with palm oil and no hydrogenation asks for it on its next save.
 - Qualification offers Official and Obsolete. Records saved earlier as Reserve or Testing keep that value until someone changes it.
 - SAP codes are recorded per factory. The single SAP code is no longer shown or required.
-- Descriptions and No are unique. NPD Codes are not: several vendors may share one.
+- **An ingredient is unique by description and vendor** (migration 179). The same description can be recorded once for each vendor, and once without a vendor (Blocked only). Upper and lower case count as the same. The form and Excel name the existing ingredient; a unique index on `dbo.v_IngredientDescriptionVendor` enforces it.
+- Where an ingredient is chosen or shown in a recipe, its vendor is added only when several ingredients share the description, e.g. "Garlic powder (Olam)". The same holds for the lists in Ingredient Pricing Excel and the Recipe Code upload; both also accept the Internal code.
+- Each ingredient has its own No, so the same material from two vendors has two. NPD Codes are not unique: several vendors may share one.
 - The profile has its own `RowVersion`. Recipe Codes capture the version of `dbo.NPDIngredient`, so editing only the profile does not mark open sheets as changed.
 - A certificate is Expired after its expiry date and Expiring soon in the last 60 days (Vietnam time). Suitable, Not certified, Asking suppliers and Out of scope are not checked. The list shows and filters by this.
 - Qualification, allergens, certificates and markets are information in this master only. They do not block or change pricing, Recipe Codes or TCB.
@@ -59,7 +61,7 @@ Salt and oil are ordinary ingredients in the Recipe Code, costed in Seasoning. P
 
 ## Deployment and checks
 
-Apply migrations 167 to 171 after 166 (on the VM with the [combined file](vm-upgrade-167-to-171.md)) and 176 after 175. Deploy `core/`, `templates/Packaging_Master_Local_Update.xlsm` and `webapp/dist/` together, restart the API and hard-refresh the browser. The new API reports 503 on Ingredients Master until they are applied.
+Apply migrations 167 to 171 after 166 (on the VM with the [combined file](vm-upgrade-167-to-171.md)), 176 after 175 and 179 after 178. On the VM, run `sql/179_ingredient_description_vendor.sql` by itself after the [175-178 file](vm-upgrade-175-to-178.md). Do not rerun the 167-171 file after it: that would bring back the rule of one description per ingredient. Deploy `core/`, `templates/Packaging_Master_Local_Update.xlsm` and `webapp/dist/` together, restart the API and hard-refresh the browser. The new API reports 503 on Ingredients Master until they are applied.
 
 ```powershell
 python tests/python/npd_master_excel_contract.py

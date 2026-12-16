@@ -11,7 +11,7 @@ from pydantic import BaseModel,ConfigDict,Field,model_validator
 from auth import AccessContext,get_access_context
 from db import get_raw_cursor,bytes_to_b64
 from packaging_api import rv
-from ingredient_profile import INGREDIENT_INTERNAL_CODE,INGREDIENT_VENDOR,LIST_FILTER,LIST_SELECT,Profile as IngredientProfile,list_params,options,price_vendor,read_profile,require_profile,require_vendor,save_profile
+from ingredient_profile import INGREDIENT_INTERNAL_CODE,INGREDIENT_VENDOR,LIST_FILTER,LIST_SELECT,Profile as IngredientProfile,list_params,options,price_vendor,read_profile,require_profile,require_vendor,save_profile,INGREDIENT_LABEL,taken
 import recipe_codes
 from npd_recipes import RecipeLine,awarded_mt,document,evaluate,obj,quote_key,raw_grades,seasoning_inputs
 
@@ -152,7 +152,7 @@ def lookups(ctx:AccessContext=Depends(get_access_context)):
         units=query(cur,"SELECT ID,UoMCode,UoMName,BaseFactor FROM dbo.UoM WHERE Status='Active' AND Category='Weight/Mass' ORDER BY UoMCode")
         vendors=query(cur,"SELECT ID,VendorName FROM dbo.Vendor WHERE Status='Active' ORDER BY VendorName")
         currencies=query(cur,"SELECT ID,CurrencyCode FROM dbo.Currency ORDER BY CurrencyCode")
-        ingredients=query(cur,'SELECT i.*,'+INGREDIENT_INTERNAL_CODE+' InternalCode,'+INGREDIENT_VENDOR+' SupplierID,(SELECT s.VendorName FROM dbo.Vendor s WHERE s.ID='+INGREDIENT_VENDOR+') SupplierName,u.UoMCode BaseUoM FROM dbo.NPDIngredient i JOIN dbo.UoM u ON u.ID=i.BaseUoMID ORDER BY i.Description') if allowed(ctx,'ingredients') or allowed(ctx,'recipe-sheets') else []
+        ingredients=query(cur,'SELECT i.*,'+INGREDIENT_LABEL+' Label,'+INGREDIENT_INTERNAL_CODE+' InternalCode,'+INGREDIENT_VENDOR+' SupplierID,(SELECT s.VendorName FROM dbo.Vendor s WHERE s.ID='+INGREDIENT_VENDOR+') SupplierName,u.UoMCode BaseUoM FROM dbo.NPDIngredient i JOIN dbo.UoM u ON u.ID=i.BaseUoMID ORDER BY i.Description') if allowed(ctx,'ingredients') or allowed(ctx,'recipe-sheets') else []
         members=eligible_members(cur)
         # Recipe level processes: Process Type Master, with Loss Process Master defaults (grade-specific or All grades).
         # LossPct is the Process Type's own default, used when no grade-specific or All grades row exists.
@@ -253,20 +253,28 @@ def ingredient_save(body:Ingredient,ctx:AccessContext=Depends(get_access_context
     access(ctx,'ingredients',True)
     with transaction(ctx) as cur:
         mass(cur,body.BaseUoMID)
-        if cur.execute('SELECT ID FROM dbo.NPDIngredient WITH(UPDLOCK,HOLDLOCK) WHERE Description=? AND ID<>?',body.Description,body.ID or 0).fetchone():
-            raise ValueError('Description '+body.Description+' is already used by another ingredient.')
         # Every ingredient has a profile, which holds its No.
         if not body.ID and not body.Profile:body.Profile=IngredientProfile()
+        recorded=cur.execute('SELECT SupplierID FROM dbo.NPDIngredientProfile WHERE IngredientID=?',body.ID or 0).fetchval()
+        # A vendor added by this save cannot have the ingredient yet.
+        duplicate=None if body.Profile and body.Profile.NewSupplierName else taken(cur,body.ID,body.Description,body.Profile.SupplierID if body.Profile else recorded)
+        if duplicate:raise ValueError(duplicate)
+        # Description and vendor are in two tables, checked one after the other. When the new description with the old vendor is another
+        # ingredient, a placeholder stands in for the description while the vendor is saved.
+        profile_first=bool(body.ID and body.Profile and taken(cur,body.ID,body.Description,recorded))
         if body.ID:
             old=one(cur,'SELECT * FROM dbo.NPDIngredient WITH(UPDLOCK,HOLDLOCK) WHERE ID=?',body.ID);expected(old,body.RowVersion)
             if old['BaseUoMID']!=body.BaseUoMID and cur.execute('SELECT TOP(1) ID FROM dbo.NPDIngredientPrice WHERE IngredientID=?',body.ID).fetchone():
                 raise ValueError('Base UoM is fixed after pricing is maintained. Create a new ingredient for another base.')
+            if profile_first:
+                cur.execute('UPDATE dbo.NPDIngredient SET Description=CONVERT(NVARCHAR(36),NEWID()) WHERE ID=?',body.ID)
+                require_profile(cur);save_profile(cur,body.ID,body.Profile,ctx)
             # A profile-only edit leaves this row (and the version Recipe Code captured) alone.
             same=(old['Description'],old['Origin'],old['BaseUoMID'],old['Status'])==(body.Description,body.Origin,body.BaseUoMID,body.Status) and body.GradeNature in (None,old['GradeNature'])
             if not (body.Profile and same):cur.execute('UPDATE dbo.NPDIngredient SET Description=?,Origin=?,GradeNature=?,BaseUoMID=?,Status=?,UpdatedBy=?,UpdatedAt=SYSUTCDATETIME() WHERE ID=?',body.Description,body.Origin,body.GradeNature if body.GradeNature is not None else old['GradeNature'],body.BaseUoMID,body.Status,ctx.user_id,body.ID)
             identity=body.ID
         else:identity=cur.execute('INSERT dbo.NPDIngredient(Description,Origin,GradeNature,BaseUoMID,Status,CreatedBy) OUTPUT INSERTED.ID VALUES(?,?,?,?,?,?)',body.Description,body.Origin,body.GradeNature or '',body.BaseUoMID,body.Status,ctx.user_id).fetchval()
-        if body.Profile:require_profile(cur);save_profile(cur,identity,body.Profile,ctx)
+        if body.Profile and not profile_first:require_profile(cur);save_profile(cur,identity,body.Profile,ctx)
         if body.Status=='Active':require_vendor(cur,identity)
         row=one(cur,'SELECT * FROM dbo.NPDIngredient WHERE ID=?',identity)
         profile=read_profile(cur,identity) if body.Profile else None

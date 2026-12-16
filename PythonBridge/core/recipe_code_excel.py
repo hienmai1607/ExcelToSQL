@@ -87,8 +87,9 @@ def masters(cur):
         "Nut": choices(grades, "Name"),
         "Process type": choices(npd.query(cur, "SELECT ID,ProcessType Name,LossPct FROM dbo.LossProcessMaster WHERE Status='Active' ORDER BY ProcessType,ID"), "Name"),
         "Ingredient": choices(
-            npd.query(cur, "SELECT i.ID,i.Description Name," + npd.INGREDIENT_INTERNAL_CODE + " InternalCode FROM dbo.NPDIngredient i WHERE i.Status='Active' ORDER BY i.Description"),
+            npd.query(cur, "SELECT i.ID,i.Description," + npd.INGREDIENT_LABEL + " Name," + npd.INGREDIENT_INTERNAL_CODE + " InternalCode FROM dbo.NPDIngredient i WHERE i.Status='Active' ORDER BY i.Description,Name"),
             "Name",
+            "Description",
             "InternalCode",
         ),
         "losses": {(r["RawGradeID"], r["ProcessTypeID"]): r["LossPct"] for r in losses},
@@ -239,7 +240,8 @@ def read_line(number, cells, found):
             matches = found[heading].get(label(value).casefold(), [])
             if len(matches) != 1:
                 where = {"Category": "NPD Category", "Nut": "Raw Grade Master (Level 1)", "Process type": "Process Type Master", "Ingredient": "Ingredients Master"}[heading]
-                bad(f"{heading} {label(value)} is " + ("more than once in " if matches else "not an active record in ") + where + ".")
+                more = " for several vendors. Choose the one with its vendor, or enter the Internal code" if heading == "Ingredient" else ""
+                bad(f"{heading} {label(value)} is " + ("more than once in " if matches else "not an active record in ") + where + (more if matches else "") + ".")
             value = matches[0] if len(matches) == 1 else None
         elif heading in PERCENT:
             try:

@@ -15,7 +15,7 @@ import {
   type RecipeDetails,
   type RecipeLevel
 } from './recipe-levels';
-import type {NPDLookups, NPDRow} from './npd-model';
+import {ingredientLabel, type NPDLookups, type NPDRow} from './npd-model';
 import type {Row} from './api';
 import {CopyNutPicker} from './recipe-picker';
 import {profileViews, RecipeIngredientProfiles, type ProfileView} from './recipe-ingredient-profiles';
@@ -145,7 +145,8 @@ export function RecipeDetailsView({
       setSaveBusy(false);
     }
   }
-  const ingredientName = (id: number) => String(lookups.ingredients.find(i => i.ID === id)?.Description ?? '#' + id);
+  const ingredientName = (id: number) =>
+    String(ingredientLabel(lookups.ingredients.find(i => i.ID === id)) ?? '#' + id);
   // Line Loss follows the level Loss until edited; a manual value is highlighted and can be reset.
   const lossCell = (
     level: RecipeLevel,
@@ -487,8 +488,8 @@ export function RecipeDetailsView({
                       </td>
                       <td>
                         {displayOnly ? (
-                          <output aria-label={'Ingredient ' + line} title={String(ingredient?.Description ?? dash)}>
-                            {String(ingredient?.Description ?? dash)}
+                          <output aria-label={'Ingredient ' + line} title={String(ingredientLabel(ingredient) ?? dash)}>
+                            {String(ingredientLabel(ingredient) ?? dash)}
                           </output>
                         ) : (
                           <span className="master-lookup-control">

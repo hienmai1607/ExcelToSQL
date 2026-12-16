@@ -8,7 +8,7 @@ import {
   type IngredientTab,
   type SavedProfile
 } from './ingredient-editor';
-import type {NPDLookups, NPDRow} from './npd-model';
+import {ingredientLabel, type NPDLookups, type NPDRow} from './npd-model';
 import type {RecipeDetails} from './recipe-levels';
 import {Badge, InfoTip, Notification} from './ui';
 
@@ -137,7 +137,7 @@ export function RecipeIngredientChecks({ids, lookups}: {ids: number[]; lookups: 
       total[qualification]++;
       notes.push('qualification ' + qualification);
     }
-    const name = String(lookups.ingredients.find(i => i.ID === Number(id))?.Description ?? '#' + id);
+    const name = String(ingredientLabel(lookups.ingredients.find(i => i.ID === Number(id))) ?? '#' + id);
     return notes.length ? [{id, name, notes}] : [];
   });
   if (!found.length) return null;
@@ -319,7 +319,7 @@ export function RecipeIngredientProfiles({
                   <th scope="row">
                     <div>
                       <span>
-                        {String(row?.Description ?? '#' + u.id)}
+                        {String(ingredientLabel(row) ?? '#' + u.id)}
                         <small title={u.where.join('\n')}>
                           {[row?.InternalCode, u.where[0] + (u.where.length > 1 ? ' +' + (u.where.length - 1) : '')]
                             .filter(Boolean)
@@ -329,7 +329,7 @@ export function RecipeIngredientProfiles({
                       {onEdit && row && (
                         <IconButton
                           icon="edit"
-                          label={'Edit ' + view.toLowerCase() + ' of ' + row.Description}
+                          label={'Edit ' + view.toLowerCase() + ' of ' + ingredientLabel(row)}
                           onClick={() => onEdit(u, row)}
                         />
                       )}

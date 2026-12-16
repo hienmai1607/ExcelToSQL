@@ -26,7 +26,7 @@ class Contracts(unittest.TestCase):
   self.admin=AccessContext(1,"Admin",frozenset({"Admin"}))
   self.ingredient=m.normalize_row("ingredients",dict(ID=7,RowVersion=b"\0"*7+b"\1",IngredientCode="ING-0000000007",Description="Salt",
    GradeNature="Fine",Origin="Vietnam",BaseUoM="KG",Status="Active",CreatedAt=datetime(2026,11,1,1,0),CreatedByName="admin",UpdatedAt=None,UpdatedByName=None))
-  self.price=m.normalize_row("ingredient-prices",dict(ID=3,RowVersion=b"\0"*7+b"\2",IngredientCode="ING-0000000007",Description="Salt",BaseUoM="KG",
+  self.price=m.normalize_row("ingredient-prices",dict(ID=3,IngredientID=7,RowVersion=b"\0"*7+b"\2",IngredientCode="ING-0000000007",Description="Salt",BaseUoM="KG",
    VendorName="Vendor A",UnitPrice=Decimal("12.500000"),CurrencyCode="VND",PriceUnit="KG",QuantityFrom=Decimal("0.000000"),QuantityTo=None,
    EffectiveFrom=date(2026,11,1),EffectiveTo=None,ExchangeRateToUSD=None,Status="Active",CreatedAt=None,CreatedByName=None,UpdatedAt=None,UpdatedByName=None))
  def edit(self,source,**kw):
@@ -79,13 +79,13 @@ class Contracts(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"not found"):m.prepare("ingredients",shared.Edit(row=4,command="C",changes={"Description":"Pepper","BaseUoM":"XX"}),{},FakeCursor())
 
  def test_price_resolves_codes_exact_decimals_and_dates(self):
-  body=m.prepare("ingredient-prices",self.edit(self.price,changes={"UnitPrice":"12345.123456","EffectiveTo":"2026-12-31"}),self.price,FakeCursor(7,8,9,10))
+  body=m.prepare("ingredient-prices",self.edit(self.price,changes={"UnitPrice":"12345.123456","EffectiveTo":"2026-12-31"}),self.price,FakeCursor(8,9,10))
   self.assertEqual((body.IngredientID,body.VendorID,body.CurrencyID,body.PriceUoMID),(7,8,9,10))
   self.assertEqual(body.UnitPrice,Decimal("12345.123456"));cur=FakeCursor(7);cur.execute=lambda sql,*p:(self.assertEqual(p,("Salt, fine",)) if "NPDIngredient" in sql else None) or cur;cur.fetchall=lambda:[(7,)];m.prepare("ingredient-prices",self.edit(self.price,changes={"IngredientCode":" Salt, fine "}),self.price,cur);self.assertEqual(body.EffectiveTo,date(2026,12,31));self.assertIsNone(body.QuantityTo)
 
  def test_price_rejects_serial_dates_ranges_and_text_numbers(self):
   for changes,error in (({"EffectiveFrom":"46327"},"date"),({"UnitPrice":"abc"},"numeric"),({"QuantityTo":"0"},"")):
-   with self.assertRaisesRegex(ValueError,error):m.prepare("ingredient-prices",self.edit(self.price,changes=changes),self.price,FakeCursor(7,8,9,10))
+   with self.assertRaisesRegex(ValueError,error):m.prepare("ingredient-prices",self.edit(self.price,changes=changes),self.price,FakeCursor(8,9,10))
 
  def test_readonly_unknown_and_stale_rejected(self):
   for edit,source in ((self.edit(self.price,changes={"Description":"x"}),self.price),(self.edit(self.ingredient,changes={"IngredientCode":"ING-1"}),self.ingredient),
