@@ -10,13 +10,15 @@ Process flowcharts (open in a browser): [all current processes](docs/process-flo
 
 Opportunity: [stage buttons (Proposed, Awarded, Lost, Close)](docs/opportunity-stages.md) and [cost calculators (migration 180)](docs/cost-calculators.md).
 
-Email notifications through Power Automate (trial): [setup and behaviour](docs/email-notifications.md) and [endpoints kept by Admin (migration 182)](docs/webhook-endpoints.md). Attachments can be [copied to SharePoint (migration 183)](docs/attachments-sharepoint.md).
+Recipe confirmation [can be changed while a Packaging Request is open (migration 185)](docs/recipe-after-packaging-request.md).
+
+Email notifications through Power Automate: [events, setup and retries (migration 184)](docs/email-notifications.md) and [endpoints kept by Admin (migration 182)](docs/webhook-endpoints.md). Attachments can be [copied to SharePoint (migration 183)](docs/attachments-sharepoint.md).
 
 Test suite status: [November 2026 refresh, fixes and known failing specs](docs/test-suite-refresh-2026-11.md).
 
 Architecture and performance: [November 2026 measured improvements, CI, formatting and screen addresses](docs/architecture-performance-2026-11.md).
 
-Latest VM upgrade: [migrations 179-183 (cost calculators, moisture text, Power Automate)](docs/vm-upgrade-179-to-183.md), for databases through 178. Before it: [175-178 (sample details, Ingredients Master rules)](docs/vm-upgrade-175-to-178.md) and [172-174 (vendors, Sample Tracking, Recipe Code approval)](docs/vm-upgrade-172-to-174.md).
+Latest VM upgrade: [migrations 184-185 (email notifications, Recipe confirmation)](docs/vm-upgrade-184-to-185.md), for databases through 183. Before it: [179-183 (cost calculators, moisture text, Power Automate)](docs/vm-upgrade-179-to-183.md), [175-178 (sample details, Ingredients Master rules)](docs/vm-upgrade-175-to-178.md) and [172-174 (vendors, Sample Tracking, Recipe Code approval)](docs/vm-upgrade-172-to-174.md).
 
 Earlier VM upgrade: [migrations 167-171 (Ingredient profile, Recipe Codes, NPD masters)](docs/vm-upgrade-167-to-171.md), for databases through 166.
 

@@ -8,10 +8,12 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from notification_events import EVENTS
 
 ADDRESS = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 EMAIL = "^" + ADDRESS.pattern + "$"
@@ -27,7 +29,13 @@ class NoSettings(BaseModel):
 class EmailSettings(NoSettings):
     EmailDomain: str | None = Field(None, max_length=200, pattern=r"^([A-Za-z0-9-]+\.)+[A-Za-z0-9-]+$")
     TestTo: str | None = Field(None, max_length=500, pattern=EMAIL)
+    # Gets a blind copy of every email; several addresses are separated by ;
+    Bcc: str | None = Field(None, max_length=500, pattern=f"^{ADDRESS.pattern}( *; *{ADDRESS.pattern})*$")
+    # Put before every subject, e.g. [TEST] on a UAT system.
+    SubjectMark: str | None = Field(None, max_length=20, pattern=r"^[^\x00-\x1f]+$")
     AppURL: str | None = Field(None, max_length=300, pattern=r"^https?://[^\s/?#@]+/?$")
+    # The emails that are switched off; a new kind of email starts switched on.
+    Off: list[Literal[tuple(EVENTS)]] = Field(default_factory=list, max_length=len(EVENTS))
 
     @model_validator(mode="after")
     def recipients(self):
@@ -48,7 +56,7 @@ class Purpose(NamedTuple):
 
 
 PURPOSES = {
-    "email": Purpose("Email notifications", "Sends an email when a new Packaging Request is created.", EmailSettings),
+    "email": Purpose("Email notifications", "Sends emails when a Packaging or Recipe Request needs someone to act.", EmailSettings),
     "attachments": Purpose("Attachments", "Copies each new Packaging Request attachment to SharePoint, in a folder for the customer and Opportunity.", AttachmentSettings),
 }
 

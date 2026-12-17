@@ -25,11 +25,14 @@ export function GradeSnapshotIcon({
   value,
   productID,
   onChange,
+  recipe,
   mix
 }: {
   value: GradeSnapshot | null;
   productID?: number;
   onChange?: (value: GradeSnapshot) => void;
+  /** Shows "Requires Recipe confirmation" while the grades themselves are locked. No onToggle: shown, not editable. */
+  recipe?: {onToggle?: (required: boolean) => void; note: string};
   mix?: MixStructure | null;
 }) {
   const [open, setOpen] = useState(false),
@@ -112,9 +115,20 @@ export function GradeSnapshotIcon({
           <Modal label="Grade snapshot" className="dialog grade-dialog" onClose={() => setOpen(false)}>
             <header className="customer-editor-heading">
               <h2>Grade snapshot</h2>
+              {recipe && !!draft?.items.length && (
+                <label className="recipe-confirmation-toggle">
+                  <input
+                    type="checkbox"
+                    checked={!!value?.RequiresRecipeConfirmation}
+                    disabled={!recipe.onToggle}
+                    onChange={e => recipe.onToggle?.(e.target.checked)}
+                  />
+                  Requires Recipe confirmation
+                </label>
+              )}
               <IconButton icon="close" label="Close grade snapshot" onClick={() => setOpen(false)} />
             </header>
-            <p>Captured for this request. Product Master changes do not update this copy.</p>
+            <p>{recipe?.note ?? 'Captured for this request. Product Master changes do not update this copy.'}</p>
             {draft?.items.length ? (
               <GradeTree
                 items={draft.items}

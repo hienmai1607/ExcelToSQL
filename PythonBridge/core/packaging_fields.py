@@ -486,10 +486,14 @@ def enriched_response(payload, ctx):
             validate_saved_families(cursor,prepared)
             from grade_density import save_density_defaults
             save_density_defaults(cursor,ctx,payload.rows)
+            approved=[]
             if review_ids:
                 from packaging_review import complete_review_families
-                complete_review_families(cursor,ctx,payload.rows,review_ids,result)
-            if owns_transaction: cursor.execute("COMMIT TRANSACTION")
+                approved=complete_review_families(cursor,ctx,payload.rows,review_ids,result)
+            if owns_transaction:
+                cursor.execute("COMMIT TRANSACTION")
+                from notifications import notify
+                for item_ids,note in approved:notify("PackagingApproved",ctx.username,item_ids,note)
             return {"results":result}
         except Exception as exc:
             cursor.execute('IF @@TRANCOUNT>0 '+('ROLLBACK TRANSACTION' if owns_transaction else 'BEGIN IF XACT_STATE()=1 ROLLBACK TRANSACTION ResponseCalculation; ELSE ROLLBACK TRANSACTION; END'))

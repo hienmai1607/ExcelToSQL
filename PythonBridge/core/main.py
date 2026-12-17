@@ -65,7 +65,18 @@ from schemas import (
     UserAccessBatchRequest,
 )
 
-app = FastAPI(title="Opportunity/Product Bridge API")
+import notifications
+from contextlib import asynccontextmanager
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    stop = notifications.start_sender()
+    yield
+    stop()
+
+
+app = FastAPI(title="Opportunity/Product Bridge API", lifespan=lifespan)
 from inline_master_api import router as inline_master_router
 app.include_router(inline_master_router)
 from pallet_capacity_api import router as pallet_capacity_router
@@ -179,6 +190,7 @@ async def workspace_permissions(request: Request, call_next):
    ctx=await run_in_threadpool(get_access_context,request,
     request.headers.get("X-User-Name"),request.headers.get("X-Authenticated-User"),request.headers.get("X-Proxy-Secret"))
    request.state.bridge_access=ctx
+   notifications.remember_address(request.base_url)
    enforce_route(ctx,request.url.path,request.method)
   except HTTPException as exc:
    if exc.status_code==403:

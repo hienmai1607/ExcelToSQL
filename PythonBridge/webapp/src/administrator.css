@@ -25,3 +25,14 @@
 .webhook-problem{margin-right:auto;align-self:center}
 .webhook-copies{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:4px;font-size:13px}
 .webhook-copy-error{color:var(--danger)}
+.webhook-events{border:1px solid var(--border);border-radius:8px;margin:0;padding:10px 14px 12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 18px;min-width:0}
+.webhook-events legend{padding:0 4px}
+.webhook-dialog .webhook-events .webhook-switch{align-items:flex-start}
+.webhook-events small{display:block}
+.email-log{margin-top:18px}
+.email-log-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px}
+.email-log-heading h2{margin:0;font-size:16px}
+.email-log-heading label{display:flex;flex-direction:row;align-items:center;gap:8px}
+.email-log-to{overflow-wrap:anywhere}
+.email-log-error{color:var(--muted);font-size:12px;margin-top:3px}
+.email-log-empty{padding:14px;margin:0;color:var(--muted)}

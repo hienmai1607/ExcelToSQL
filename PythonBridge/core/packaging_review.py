@@ -8,6 +8,7 @@ def complete_review_families(cur, ctx, rows, review_ids, results):
     from request_groups import perform_group
     supplied = {r.ID: r for r in rows}
     completed = set()
+    approved = []
     for identity in review_ids:
         root = cur.execute("""SELECT root.ID,root.RequestID,root.OpportunityItemID
             FROM dbo.PackagingConfigurationRequestItem i
@@ -36,3 +37,5 @@ def complete_review_families(cur, ctx, rows, review_ids, results):
                 result["NewRowVersion"] = final[result["NewID"]]["RowVersion"]
                 result["Stage"] = final[result["NewID"]]["Stage"]
         completed.add(root[0])
+        approved.append((reply["GroupItemIDs"],note))
+    return approved

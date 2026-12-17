@@ -29,6 +29,8 @@ li{margin:3px 0}
 .key i.d{width:12px;height:12px;border-color:#a06a00;background:#fff4d9;transform:rotate(45deg);border-radius:0}
 .key i.e{border-color:#1f6b52;background:#dff1e8;border-radius:8px}
 .key i.r{height:0;border:0;border-top:2px dashed #b3382c}
+.mail{display:inline-block;background:#e3ebfb;border:1px solid #2f5fb3;color:#1d4590;border-radius:9px;padding:0 8px;font-size:12px;line-height:18px;white-space:nowrap}
+h3{font-size:15px;margin:18px 0 0}
 table{border-collapse:collapse;width:100%;margin-top:14px;font-size:14px}
 th,td{text-align:left;vertical-align:top;padding:7px 10px;border-bottom:1px solid var(--line)}
 th{color:var(--soft);font-weight:600}
@@ -36,15 +38,16 @@ th{color:var(--soft);font-weight:600}
  @page{size:A4 landscape;margin:10mm}
  body{background:#fff;font-size:11px}nav{display:none}header,main{max-width:none;padding:0}
  section{break-inside:avoid;break-after:page;border:0;padding:0;margin:0 0 8px}section:last-child{break-after:auto}
- svg{min-width:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ svg{min-width:0}table{font-size:11px;margin-top:6px}th,td{padding:3px 8px}h3{margin-top:10px;font-size:13px}.mail{font-size:10px;line-height:14px}.key{font-size:11px}
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 </style>
 </head>
 <body>
 <header>
 <h1>Presales system: process flowcharts</h1>
-<p>How an Opportunity moves from entry to costing and samples, and who does each step. Reflects the application at database migration 183 (December 2026).</p>
-<div class="key"><span><i></i>Step</span><span><i class="d"></i>Decision</span><span><i class="e"></i>Result</span><span><i class="r"></i>Returned for correction</span><span>Text in capitals inside a box is the status shown in the application</span></div>
+<p>How an Opportunity moves from entry to costing and samples, and who does each step. Reflects the application at database migration 185 (December 2026).</p>
+<div class="key"><span><i></i>Step</span><span><i class="d"></i>Decision</span><span><i class="e"></i>Result</span><span><i class="r"></i>Returned for correction</span><span><b class="mail">&#9993; P1</b>Email sent at this point</span><span>Text in capitals inside a box is the status shown in the application</span></div>
 </header>
 <nav><div id="nav"></div></nav>
 <main id="main"></main>
@@ -64,17 +67,25 @@ const CHARTS=[
  ['pr.r','sr.l'],['pr.r','d.t'],['nr.r','d.b'],['nr.r','s.l'],['sr.r','s.t'],['d.l','pr.b','Return','r'],['d.l','nr.t','','r'],['d.r','t.l','Accept'],['t.r','r.l']],
  notes:['TCB costing can start at any time. Packaging prices and the recipe seasoning appear in it once Sales accepts them.',
  'Samples do not wait for Sales. They need manager approval only.',
- 'Everything up to costing happens while the Opportunity and its item are in Draft.']},
+ 'Everything up to costing happens while the Opportunity and its item are in Draft.',
+ 'New requests, assignments, submissions, approvals and returns send an email to the person who acts next. Charts 2 and 3 show where, and chart 8 shows how.']},
 {id:'packaging',name:'2. Packaging Request',intro:'From the Sales request to an accepted packaging configuration.',
  lanes:['Sales','Packaging PIC','Packaging Manager'],
  nodes:[['c',0,0,'Create request with due date','Assigned'],['a',1,2,'Assign PIC'],['w',2,1,'Enter response and submit','Working'],
  ['m',3,2,'Manager approves?','Pending Review','d'],['sr',4,1,'Tick Sample ready, if a sample is needed'],['d',5,0,'Requester accepts?','Awaiting Sales','d'],
  ['ok',6,0,'Published to the Opportunity','Approved','e'],['k',6,1,'Packaging Config (PKC) created or reused','','e']],
- edges:[['c.r','a.t'],['a.r','w.b'],['w.r','m.t'],['m.l','w.b','Return','r'],['m.r','sr.b','Approve'],['m.r','d.b'],['d.l','w.t','Return','r'],['d.r','ok.l','Accept'],['ok.b','k.t']],
+ edges:[['c.r','a.t','','','P1'],['a.r','w.b','','','P2'],['w.r','m.t','','','P3'],['m.l','w.b','Return','r','P4'],['m.r','sr.b','Approve'],['m.r','d.b','','','P5'],['d.l','w.t','Return','r','P6'],['d.r','ok.l','Accept'],['ok.b','k.t']],
+ emails:[['P1','Sales creates a request (one email, also with several items)','Packaging Managers','Packaging Request'],
+ ['P2','A PIC is assigned or changed','The new PIC','Packaging Request'],
+ ['P3','The PIC submits the response','Packaging Managers','Packaging Request'],
+ ['P4','The manager returns it, with the reason','PIC','Packaging Request'],
+ ['P5','The manager approves it','Sales person who made the request','Opportunity'],
+ ['P6','Sales returns it, with the reason','PIC and Packaging Managers','Packaging Request']],
  notes:['Response: packing layers, materials and prices, palletization, container load. It can start from an existing Packaging Config.',
  'The PIC cannot approve their own response (Admin can). A return always needs a reason.',
  'After a Sales return, the PIC submits again and the manager approves again. The Sample ready tick is removed.',
  'The manager can cancel a request, with a reason, until it is approved (CANCELED).',
+ 'While the request is open, Sales can still switch on Recipe confirmation and edit the Recipe requirements of the item.',
  'A Mix is accepted or returned as one unit: the parent with all its children. An item can have only one open Packaging Request.']},
 {id:'recipe',name:'3. Recipe Request, Recipe Code and Recipe Sheet',intro:'Two approvals by the NPD Manager: first the recipe (Recipe Code), then its prices (Recipe Sheet).',
  lanes:['Sales','NPD PIC','NPD Manager'],
@@ -82,8 +93,16 @@ const CHARTS=[
  ['w',2,1,'Create or select Recipe Code, submit','Draft'],['m',3,2,'Recipe Code approved?','Pending','d'],
  ['p',4,1,'Recipe Sheet: vendors and prices, submit','Price Ready / Final'],['n',5,2,'Recipe Sheet approved?','Pending','d'],
  ['d',6,0,'Requester accepts?','Awaiting Sales','d'],['ok',7,0,'Seasoning published to TCB','Accepted','e'],['s',7,1,'Recipe sample can be sent','','e']],
- edges:[['c.r','a.t'],['x.r','w.l'],['a.r','w.b'],['w.r','p.l','Already approved'],['w.r','m.t'],['m.l','w.b','Return','r'],['m.r','p.b','Approve'],['p.r','n.t'],['n.l','p.b','Return','r'],['n.r','d.b','Approve'],['n.r','s.b'],['d.l','p.t','Return','r'],['d.r','ok.l','Accept']],
- notes:['The item needs Recipe confirmation switched on, Level 1 grades, net weight, annual units and estimated % awarded.',
+ edges:[['c.r','a.t','','','R1'],['x.r','w.l'],['a.r','w.b','','','R2'],['w.r','p.l','Already approved'],['w.r','m.t','','','R3'],['m.l','w.b','Return','r','R4'],['m.r','p.b','Approve','','R4'],['p.r','n.t','','','R5'],['n.l','p.b','Return','r','R6'],['n.r','d.b','Approve','','R7'],['n.r','s.b'],['d.l','p.t','Return','r','R8'],['d.r','ok.l','Accept']],
+ emails:[['R1','Sales creates a request (one email, also with several items)','NPD Managers','Recipe Request'],
+ ['R2','A PIC is assigned or changed','The new PIC','Recipe Request'],
+ ['R3','A Recipe Code is submitted','NPD Managers','Recipe Code'],
+ ['R4','The manager approves or returns a Recipe Code','The person who submitted it','Recipe Code'],
+ ['R5','A Recipe Sheet is submitted','NPD Managers','Recipe Sheet'],
+ ['R6','The manager returns a Recipe Sheet, with the reason','PIC','Recipe Sheet'],
+ ['R7','The manager approves a Recipe Sheet','Sales person who made the request','Opportunity'],
+ ['R8','Sales returns the recipe, with the reason','PIC and NPD Managers','Recipe Sheet']],
+ notes:['The item needs Recipe confirmation switched on, Level 1 grades, net weight, annual units and estimated % awarded. Recipe confirmation can also be switched on after the Packaging Request was sent.',
  'A Recipe Code holds only the recipe, for example 10001.01. The Recipe Sheet (RCP) links it to one request item and holds the prices.',
  'A Recipe Code made without a request stops after its approval. It can then be selected for any request with the same nuts.',
  'Changing an approved recipe starts a new version, which needs its own approval.',
@@ -96,6 +115,7 @@ const CHARTS=[
  ['s',5,2,'Save parcel','Preparing'],['g',6,2,'Enter courier and Dispatch Date','Dispatched','e']],
  edges:[['t.b','pa.l','Informs','i'],['t.b','ra.l','','i'],['pa.r','pr.l'],['ra.r','n.l'],['pr.r','n.t'],['n.r','p.l'],['p.r','s.l'],['s.r','g.l']],
  notes:['Sample required is information for the teams. It does not start or block anything.',
+ 'No emails are sent for samples.',
  'Recipes have no Sample ready tick, because NPD prepares and sends them.',
  'A Dispatch Date needs a courier and at least one sample. The AWB No. can be added later.']},
 {id:'tcb',name:'5. TCB costing',intro:'Costs one Opportunity item. The sections can be filled in any order, and results update while typing.',
@@ -130,7 +150,18 @@ const CHARTS=[
  ['Vendors','Packaging, NPD, NPD Manager','Packaging and ingredient pricing'],
  ['Ports of entry, product categories, process types and losses','Admin','Products, TCB'],
  ['Container types, users, roles, markets, currencies','Admin','Whole system']],
- after:'This shows the standard access. Roles can give a person more pages, and Admin can edit all of them.'}
+ after:'This shows the standard access. Roles can give a person more pages, and Admin can edit all of them.'},
+{id:'emails',name:'8. Email notifications',intro:'What happens to each email marked P or R in charts 2 and 3. Saving in the application never waits for an email.',
+ lanes:['People','Power Automate','Application','If sending fails'],
+ nodes:[['s',0,0,'Create, assign, submit, approve or return'],['q',1,2,'Email is written to the queue','Waiting'],['t',2,2,'Send to Power Automate'],['d',3,2,'Accepted?','','d'],
+ ['m',4,1,'Outlook sends the email','Sent'],['o',5,0,'Recipient opens the link and acts','','e'],
+ ['w',2,3,'Wait, then try again','Waiting'],['f',4,3,'Listed for Admin with the reason','Failed'],['a',5,3,'Admin corrects the cause and clicks Send again']],
+ edges:[['s.r','q.t','Saved'],['q.r','t.l'],['t.r','d.l'],['d.t','m.l','Yes'],['m.r','o.b'],['d.b','w.r','No','r'],['w.t','t.b','','r'],['d.r','f.t','No, after the last try','r'],['f.r','a.l']],
+ notes:['The application tries again after 1, 5, 15 and 60 minutes, then after 3, 6 and 12 hours. Send again puts the email back in the queue.',
+ 'Nobody gets an email about their own action. If that leaves nobody, no email is sent.',
+ 'After a new request, each product has its own email. A Mix with its children counts as one. Recipe Codes submitted or approved together share one email.',
+ 'No email is sent when Sales accepts, or for cancellations, samples, TCB costing, Opportunity stages and master data.',
+ 'Admin can switch each email on or off, or send all of them to one person for testing: Administrator, Power Automate, Email notifications.']}
 ];
 const W=178,H=122,NW=142,NH=68,DW=152,DH=92,LEFT=112,esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
 const LANE=['#f7f9f8','#eef3f0'];
@@ -145,15 +176,17 @@ function draw(c){
  for(const n of c.nodes)N[n[0]]={x:LEFT+n[1]*W+W/2,y:n[2]*H+H/2,d:n[5]==='d'};
  const at=r=>{const [id,k]=r.split('.'),n=N[id],a=(n.d?DW:NW)/2,b=(n.d?DH:NH)/2;return {k,x:n.x+(k==='l'?-a:k==='r'?a:0),y:n.y+(k==='t'?-b:k==='b'?b:0)}};
  let labels='';
- for(const [f,t,label,k] of c.edges){const a=at(f),b=at(t),hz=x=>x.k==='l'||x.k==='r';
+ for(const [f,t,label,k,mail] of c.edges){const a=at(f),b=at(t),hz=x=>x.k==='l'||x.k==='r';
   if(k==='r'&&!hz(b))b.x+=Math.sign(a.x-b.x)*22; // beside, not over, the forward arrow
   let p=[[a.x,a.y]];
   if(a.x!==b.x&&a.y!==b.y){ if(hz(a)&&!hz(b))p.push([b.x,a.y]);else if(!hz(a)&&hz(b))p.push([a.x,b.y]);else{const m=(a.x+b.x)/2;p.push([m,a.y],[m,b.y])} }
   p.push([b.x,b.y]);
   const col=k==='r'?'#b3382c':'#4d5f58',mk=c.id+(k==='r'?'r':'n');
   s+=`<polyline points="${p.map(q=>q.join()).join(' ')}" fill="none" stroke="${col}" stroke-width="1.7"${k==='r'?' stroke-dasharray="6 4"':k==='i'?' stroke-dasharray="2 4"':''} marker-end="url(#${mk})"${k==='b'?` marker-start="url(#${mk})"`:''}/>`;
+  if(mail){const [cx,cy]=p[1],x=cx+(k==='r'?19:-19),y=cy+Math.sign(p[2][1]-cy)*40; // on the upright part, each on its own side
+   labels+=`<g transform="translate(${x-23},${y-10})"><rect width="46" height="20" rx="10" fill="#e3ebfb" stroke="#2f5fb3" stroke-width="1.3"/><path d="M8 6h11v8H8zM8 6l5.5 4.5L19 6" fill="none" stroke="#1d4590" stroke-width="1.2"/><text x="31" y="14" font-size="11" font-weight="700" text-anchor="middle" fill="#1d4590">${mail}</text></g>`}
   if(label){const q=p[1],v=p[0][0]===q[0],dir=Math.sign(q[0]-p[0][0]),len=Math.abs(q[0]-p[0][0]);
-   const straight=p.length===2,narrow=straight&&len<60,x=v?p[0][0]+7:narrow?q[0]-4:straight?(p[0][0]+q[0])/2:p[0][0]+dir*8,y=v?p[0][1]+20:p[0][1]-7;
+   const straight=p.length===2,narrow=straight&&len<60,x=v?p[0][0]+7:narrow?q[0]-4:straight?(p[0][0]+q[0])/2:p[0][0]+dir*8,y=v?p[0][1]+(q[1]<p[0][1]?-10:20):p[0][1]-7;
    labels+=`<text x="${x}" y="${y}" font-size="12" font-weight="600" fill="${col}" text-anchor="${v?'start':narrow?'end':straight?'middle':dir<0?'end':'start'}" paint-order="stroke" stroke="#f3f6f4" stroke-width="4">${esc(label)}</text>`}}
  for(const [id,,,title,status,kind] of c.nodes){const n=N[id],d=kind==='d',e=kind==='e';
   s+=d?`<polygon points="${n.x-DW/2},${n.y} ${n.x},${n.y-DH/2} ${n.x+DW/2},${n.y} ${n.x},${n.y+DH/2}" fill="#fff4d9" stroke="#a06a00" stroke-width="1.5"/>`
@@ -164,7 +197,7 @@ function draw(c){
  return s+labels+'</svg>'}
 document.getElementById('nav').innerHTML=CHARTS.map(c=>`<a href="#${c.id}">${esc(c.name)}</a>`).join('');
 document.getElementById('main').innerHTML=CHARTS.map(c=>`<section id="${c.id}"><h2>${esc(c.name)}</h2><p>${esc(c.intro)}</p><div class="chart">${draw(c)}</div>
-<ul>${c.notes.map(n=>`<li>${n}</li>`).join('')}</ul>${c.table?`<table><tr>${c.table[0].map(x=>`<th>${x}</th>`).join('')}</tr>${c.table.slice(1).map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</table><p style="margin-top:8px">${c.after}</p>`:''}</section>`).join('');
+<ul>${c.notes.map(n=>`<li>${n}</li>`).join('')}</ul>${c.emails?`<h3>Emails</h3><table><tr><th>No.</th><th>When</th><th>Sent to</th><th>Link opens</th></tr>${c.emails.map(([n,...r])=>`<tr><td><b class="mail">&#9993; ${n}</b></td>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</table>`:''}${c.table?`<table><tr>${c.table[0].map(x=>`<th>${x}</th>`).join('')}</tr>${c.table.slice(1).map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</table><p style="margin-top:8px">${c.after}</p>`:''}</section>`).join('');
 </script>
 </body>
 </html>

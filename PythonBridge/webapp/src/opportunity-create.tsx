@@ -286,7 +286,16 @@ export function OpportunityCreate({
           (lines.filter(c => c.parent === x.parent).findIndex(c => c.key === x.key) + 1)
       : String(roots.findIndex(r => r.key === x.key) + 1);
   }
+  // An open Packaging Request locks the product, grades and packaging; shipment and the recipe part stay editable.
   const shipmentOnly = (x: Line) => !!x.locked && !x.shipmentLocked;
+  const savedGrade = (x: Line) => parseGradeSnapshot(rows?.find(r => Number(r.ItemID) === x.id)?.ProductGradeSnapshot);
+  const shipmentChanged = (x: Line) => JSON.stringify(x.shipment) !== JSON.stringify(originalById.get(x.id)?.shipment);
+  const recipePart = (grade: GradeSnapshot | null) =>
+    JSON.stringify([!!grade?.RequiresRecipeConfirmation, grade?.RecipeRequirements?.SpecialComments || null]);
+  const recipeChanged = (x: Line) => {
+    const saved = savedGrade(x);
+    return !!x.grade && !!saved?.items.length && recipePart(x.grade) !== recipePart(saved);
+  };
   // Line copy: the target keeps its Product and grades; locked parts are never overwritten.
   function copyItemInfo(targetKey: number, sourceKey: number, sections: CopySection[]) {
     const target = lines.find(x => x.key === targetKey),
@@ -607,7 +616,7 @@ export function OpportunityCreate({
   const submitted = lines.filter(
     x =>
       (!x.locked && (!x.parent || x.id) && (!x.id || JSON.stringify(x) !== JSON.stringify(originalById.get(x.id)))) ||
-      (shipmentOnly(x) && JSON.stringify(x.shipment) !== JSON.stringify(originalById.get(x.id)?.shipment))
+      (shipmentOnly(x) && (shipmentChanged(x) || recipeChanged(x) || Object.keys(sampleFlags(x)).length > 0))
   );
   const dirty =
     deliveryDate !== value(header?.EstimateDeliveryDate).slice(0, 10) ||
@@ -865,7 +874,7 @@ export function OpportunityCreate({
       );
       if (!shipmentOnly(x) && requirementsError) errors.push(prefix + requirementsError);
       if (
-        !x.locked &&
+        !x.shipmentLocked &&
         [recipeRequired(x) && x.recipeSample, !x.parent && x.packagingSample].some(
           sample => sample && sample.required && sample.date && !parseDate(sample.date)
         )
@@ -873,7 +882,7 @@ export function OpportunityCreate({
         errors.push(prefix + 'enter a valid Sample Date.');
       const before = originalById.get(x.id);
       if (
-        !x.locked &&
+        !x.shipmentLocked &&
         [
           recipeRequired(x) && x.recipeSample?.required && isPast(x.recipeSample.date, before?.recipeSample?.date),
           !x.parent && x.packagingSample?.required && isPast(x.packagingSample.date, before?.packagingSample?.date)
@@ -968,7 +977,9 @@ export function OpportunityCreate({
                 ID: x.id,
                 RowVersion: x.version,
                 OpportunityNumber: key,
-                ShipmentCostInfo: shipmentPayload(x.shipment, shipmentScope(x))
+                ...(shipmentChanged(x) ? {ShipmentCostInfo: shipmentPayload(x.shipment, shipmentScope(x))} : {}),
+                ...(recipeChanged(x) ? {ProductGradeSnapshot: x.grade} : {}),
+                ...sampleFlags(x)
               }
             : {
                 ...webRequirementPayload(x.requirements, !!x.parent),
@@ -1621,12 +1632,44 @@ export function OpportunityCreate({
                                               : grade =>
                                                   setLines(xs => xs.map(y => (y.key === x.key ? {...y, grade} : y)))
                                           }
+                                          recipe={
+                                            x.recipeLocked
+                                              ? {
+                                                  note: 'Grades and Recipe confirmation are locked by the linked Recipe Request.'
+                                                }
+                                              : shipmentOnly(x)
+                                                ? {
+                                                    note: 'Grades are locked by the Packaging Request. You can still change Recipe confirmation; save the Opportunity to keep it.',
+                                                    onToggle: required =>
+                                                      setLines(xs =>
+                                                        xs.map(y =>
+                                                          y.key === x.key
+                                                            ? {
+                                                                ...y,
+                                                                grade: {
+                                                                  ...(y.grade ?? savedGrade(y))!,
+                                                                  RequiresRecipeConfirmation: required
+                                                                }
+                                                              }
+                                                            : y
+                                                        )
+                                                      )
+                                                  }
+                                                : undefined
+                                          }
                                         />
                                       </div>
                                     </div>
                                   </div>
                                 </section>
                               )}
+                            </fieldset>
+                            <fieldset
+                              className={
+                                'opportunity-protected-fields' + (x.shipmentLocked ? ' display-only-fields' : '')
+                              }
+                              disabled={!!x.shipmentLocked}
+                            >
                               {recipeRequired(x) && (
                                 <details className="opportunity-requirements" onToggle={scrollExpandedSection}>
                                   <summary>Recipe requirements</summary>
@@ -1692,6 +1735,11 @@ export function OpportunityCreate({
                                   </div>
                                 </details>
                               )}
+                            </fieldset>
+                            <fieldset
+                              className={'opportunity-protected-fields' + (x.locked ? ' display-only-fields' : '')}
+                              disabled={x.locked}
+                            >
                               {testingLayout && entryTab === 'product' && children.length > 0 && (
                                 <section className="opportunity-testing-child-summary">
                                   <h4>Mix children ({children.length})</h4>

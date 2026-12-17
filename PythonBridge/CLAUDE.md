@@ -72,11 +72,12 @@ Apply SQL with `sqlcmd -S DESKTOP-5BGMJSC -E -C -d test -b -i <file>`. SQL contr
   - A Recipe Sheet (`RCP-…`) links a request item to a Recipe Code and holds the request details and prices; the Recipe Code page shows the recipe only. A Recipe Code is approved by the NPD manager (`CodeStatus`) before a Recipe Sheet that uses it can be submitted. It can also be created without a request (`RequestItemID` NULL), then without prices (`docs/recipe-codes.md`).
   - Sample Tracking (`SMP-…`) records parcels of samples per customer, from approved Recipe Sheets and manager-approved Packaging Requests confirmed Sample ready; neither waits for Sales (`docs/sample-tracking.md`).
   - Each Opportunity item can have only one open request of each kind.
+- **Email notifications** are queued with `notifications.notify()` after a save is committed and sent by a thread in each API process (`dbo.EmailQueue`, `docs/email-notifications.md`).
 - **TCB** (`tcb_*.py`, `webapp/src/tcb-*.ts(x)`) costs an item from raw-grade prices, process loss, recipe components (Salt/Oil/Seasoning), packaging, pallet, shipment and FX. Each save also captures a version snapshot.
 
 ## Change conventions
 
-- **SQL migrations** are numbered sequentially in `sql/` (latest: `183_*`). They must be rerunnable (guarded `IF COL_LENGTH…`/`OBJECT_ID` checks, `SET XACT_ABORT ON`) and start by checking that their prerequisite migration has been applied.
+- **SQL migrations** are numbered sequentially in `sql/` (latest: `185_*`). They must be rerunnable (guarded `IF COL_LENGTH…`/`OBJECT_ID` checks, `SET XACT_ABORT ON`) and start by checking that their prerequisite migration has been applied.
 - **VM releases** bundle migration ranges into `sql/deploy/upgrade_<from>_to_<to>_vm.sql`, built by `scripts/Build-VMUpgrade*.ps1`, with a matching `docs/vm-upgrade-*.md`. Ship API and `webapp/dist` from the same commit. VM deployment is done by the user, not as part of a change.
 - **Each feature gets a doc in `docs/`** covering behaviour, the migration (or "no SQL migration required"), deployment steps and verification commands. Link it from the related doc or the README.
 - **Restart and refresh.** After API changes, restart uvicorn (the running process doesn't reload). After UI changes, run `npm.cmd run build`; users then hard-refresh.

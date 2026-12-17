@@ -13,6 +13,7 @@ from db import get_raw_cursor,bytes_to_b64
 from packaging_api import rv
 from ingredient_profile import INGREDIENT_INTERNAL_CODE,INGREDIENT_VENDOR,LIST_FILTER,LIST_SELECT,Profile as IngredientProfile,list_params,options,price_vendor,read_profile,require_profile,require_vendor,save_profile,INGREDIENT_LABEL,taken
 import recipe_codes
+from notifications import notify
 from npd_recipes import RecipeLine,awarded_mt,document,evaluate,obj,quote_key,raw_grades,seasoning_inputs
 
 router=APIRouter(prefix='/api/npd',tags=['NPD'])
@@ -409,7 +410,9 @@ def request_create(body:RecipeRequest,ctx:AccessContext=Depends(get_access_conte
             requirements=obj(r['ProductGradeSnapshot']).get('RecipeRequirements') or {}
             cur.execute('INSERT dbo.NPDRecipeRequestItem(RequestID,OpportunityItemID,ProductID,ProductCode,ProductName,WeightGrams,AnnualUnit,EstPctAwarded,GradeSnapshot,LaunchingDate,SpecialComments) VALUES(?,?,?,?,?,?,?,?,?,?,?)',identity,r['OpportunityItemID'],r['ProductID'],r['ProductCode'],r['ProductName'],r['WeightGrams'],r['AnnualUnit'],r['EstPctAwarded'],r['ProductGradeSnapshot'],r['EstimateDeliveryDate'],requirements.get('SpecialComments'))
         audit(cur,'Request',identity,'Create',body.model_dump(mode='json'),ctx)
-        return {'row':one(cur,'SELECT * FROM dbo.NPDRecipeRequest WHERE ID=?',identity)}
+        result={'row':one(cur,'SELECT * FROM dbo.NPDRecipeRequest WHERE ID=?',identity)}
+    notify('RecipeRequestCreated',ctx.username,identity)
+    return result
 
 @router.get('/requests')
 def request_list(page:int=Query(1,ge=1),page_size:int=Query(25,ge=1,le=500),search:str=Query('',max_length=200),ctx:AccessContext=Depends(get_access_context),status:str=Query('',max_length=30),created_by:str=Query('',max_length=200),assigned_to:str=Query('',max_length=200),sort:str=Query('[]',max_length=4000)):
@@ -511,7 +514,9 @@ def assign(item_id:int,body:Assignment,ctx:AccessContext=Depends(get_access_cont
             raise ValueError('Choose an active NPD member with Recipe Code edit access.')
         if cur.execute("SELECT ID FROM dbo.NPDRecipeSheet WHERE RequestItemID=? AND (ApprovalStatus='Pending' OR SalesReviewStatus='Pending')",item_id).fetchone():raise HTTPException(409,'Resolve the pending manager or Sales review before reassigning this item.')
         cur.execute('UPDATE dbo.NPDRecipeRequestItem SET PICUserID=?,AssignedBy=?,AssignedAt=SYSUTCDATETIME() WHERE ID=?',body.PICUserID,ctx.user_id,item_id)
-        result=one(cur,'SELECT * FROM dbo.NPDRecipeRequestItem WHERE ID=?',item_id);audit(cur,'RequestItem',item_id,'Assign',result,ctx);return {'row':result}
+        result=one(cur,'SELECT * FROM dbo.NPDRecipeRequestItem WHERE ID=?',item_id);audit(cur,'RequestItem',item_id,'Assign',result,ctx)
+    if row['PICUserID']!=body.PICUserID:notify('RecipeAssigned',ctx.username,item_id)
+    return {'row':result}
 
 # A recipe without a request (RequestItemID NULL, migration 170) belongs to its creator and has no product, quantity or prices.
 SHEET_SOURCE="""FROM dbo.NPDRecipeSheet s LEFT JOIN dbo.NPDRecipeRequestItem i ON i.ID=s.RequestItemID
@@ -1085,7 +1090,9 @@ def sheet_review(sheet_id:int,body:Review,ctx:AccessContext=Depends(get_access_c
                     set_code(cur,row,result,ctx,official=True)
                 cur.execute("UPDATE dbo.NPDRecipeSheet SET ApprovalStatus='Approved',CalculationJSON=?,ApprovedBy=?,ApprovedAt=SYSUTCDATETIME(),ReviewComment=?,SalesReviewStatus=?,SalesReviewedBy=NULL,SalesReviewedAt=NULL,SalesReviewComment=NULL WHERE ID=?",document(result),ctx.user_id,body.Comment,'Pending',sheet_id)
                 cur.execute('UPDATE dbo.NPDRecipeRequestItem SET IsOpen=1 WHERE ID=?',row['RequestItemID'])
-        result=sheet_row(cur,sheet_id);audit(cur,'Sheet',sheet_id,body.Action,result,ctx);return {'row':result}
+        result=sheet_row(cur,sheet_id);audit(cur,'Sheet',sheet_id,body.Action,result,ctx)
+    notify({'Submit':'RecipeSubmitted','Approve':'RecipeApproved','Return':'RecipeReturned'}[body.Action],ctx.username,sheet_id,body.Comment)
+    return {'row':result}
 
 
 class CodeReview(BaseModel):
@@ -1096,6 +1103,11 @@ class CodeReview(BaseModel):
 
 @router.post('/sheets/{sheet_id}/code-review')
 def code_review(sheet_id:int,body:CodeReview,ctx:AccessContext=Depends(get_access_context)):
+    result=change_code_status(sheet_id,body,ctx)
+    notify('RecipeCodeSubmitted' if body.Action=='Submit' else 'RecipeCodeReviewed',ctx.username,[sheet_id],body.Comment)
+    return result
+
+def change_code_status(sheet_id,body,ctx):
     """Approval of the recipe itself, without prices. It comes before the approval of the Recipe Sheets that use it."""
     with transaction(ctx,sheet_item(sheet_id)) as cur:
         recipe_codes.lock(cur)

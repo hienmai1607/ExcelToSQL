@@ -138,9 +138,23 @@ def validate_new_shipment(models):
         if row.ContainerRequest not in CONTAINER_TYPES:
             raise HTTPException(422, f"Item {row.row_num}: Container Type is required (20DC, 20RC, 40DC, 40HC or 40RHC).")
 
+RECIPE_FIELDS = ("ProductGradeSnapshot", "RecipeSampleRequired", "RecipeSampleNote", "RecipeSampleDate")
+
+def recipe_part(stored, entered):
+    """The saved grades with the entered Recipe confirmation and requirements; None when the grades differ."""
+    import json
+    from decimal import Decimal
+    saved = json.loads(stored or "{}")
+    def grades(snapshot):
+        return sorted((str(g.get("ParentID")), int(g["ID"]), g.get("RawGradeID") or 0, g.get("RawMaterialID") or 0,
+                       g.get("Grade") or "", Decimal(str(g["RatioPct"])), bool(g.get("Process"))) for g in snapshot.get("items") or [])
+    if not entered or not saved.get("items") or grades(saved) != grades(entered):
+        return None
+    return {**saved, "RequiresRecipeConfirmation": entered["RequiresRecipeConfirmation"], "RecipeRequirements": entered["RecipeRequirements"]}
+
 def split_shipment_edits(cursor, models, username):
-    """Route exact shipment-only updates through the existing audited SQL guard.
-    Identity, requirements and stage edits remain on their protected batch path.
+    """Route updates of only the shipment and/or the recipe part through the existing audited SQL guard: these stay
+    editable while a Packaging Request is open. Identity, requirements and stage edits remain on their protected batch path.
     """
     import json
     from db import b64_to_bytes
@@ -153,23 +167,28 @@ def split_shipment_edits(cursor, models, username):
         raise ValueError("Duplicate Opportunity item IDs.")
     normal, results = [], []
     for row in models:
-        if not (row.command == "U" and row.id and "ShipmentCostInfo" in row.model_fields_set
-                and not (row.model_fields_set - metadata - {"ShipmentCostInfo"})):
+        fields = row.model_fields_set - metadata
+        if not (row.command == "U" and row.id and fields and fields <= {"ShipmentCostInfo", *RECIPE_FIELDS}):
             normal.append(row)
             continue
-        current = cursor.execute("""SELECT o.OpportunityNumber,i.ParentItemID
+        current = cursor.execute("""SELECT o.OpportunityNumber,i.ParentItemID,i.ProductGradeSnapshot
             FROM dbo.OpportunityItem i WITH(UPDLOCK,HOLDLOCK)
             JOIN dbo.Opportunity o ON o.ID=i.OpportunityID WHERE i.ID=?""", row.id).fetchone()
         if current is None or current.OpportunityNumber != row.opportunity_number:
             raise ValueError("Shipment item belongs to another Opportunity or no longer exists. Refresh before saving.")
-        if current.ParentItemID is not None:
+        extra = {k: v for k, v in row.model_dump(mode="json").items() if k in fields}
+        if "ProductGradeSnapshot" in fields:
+            extra["ProductGradeSnapshot"] = recipe_part(current.ProductGradeSnapshot, extra["ProductGradeSnapshot"])
+            if extra["ProductGradeSnapshot"] is None:  # also changes the grades
+                normal.append(row)
+                continue
+        if current.ParentItemID is not None and "ShipmentCostInfo" in fields:
             from shipment_ownership import validate_child_others
             validate_child_others(row.ShipmentCostInfo.model_dump(mode="json") if row.ShipmentCostInfo else None)
-        value = row.ShipmentCostInfo.model_dump(mode="json") if row.ShipmentCostInfo else None
         cursor.execute("EXEC dbo.usp_OpportunityItem_Fields_Save ?,?,?,?,0",
                        username, row.id, b64_to_bytes(row.row_version),
-                       json.dumps({"ShipmentCostInfo": value}))
+                       json.dumps(extra))
         version = consume(cursor)[0][0]["RowVersion"]
-        results.append(dict(RowNum=row.row_num, Status="OK", Message="Updated shipment and costs",
+        results.append(dict(RowNum=row.row_num, Status="OK", Message="Updated",
                             NewID=row.id, NewRowVersion=version))
     return normal, results

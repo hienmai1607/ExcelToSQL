@@ -83,7 +83,8 @@ def perform_group(item_id,payload,ctx,assignment=False,cursor=None):
                     if isinstance(exc,HTTPException):raise
                     raise HTTPException(422,'Group action failed at request item '+str(row[0])+'. No group changes were saved. '+str(exc)) from exc
             if owns:cur.execute('COMMIT')
-            return dict(result=next(r for r in results if r['ID']==root[0]),results=results,GroupItemIDs=[r[0] for r in group])
+            return dict(result=next(r for r in results if r['ID']==root[0]),results=results,GroupItemIDs=[r[0] for r in group],
+                Changed=any(r[5]!=payload.PICUserID if assignment else r[4]!=payload.TargetStage for r in group))
         except Exception:
             cur.execute('IF @@TRANCOUNT>0 '+('ROLLBACK' if owns else 'BEGIN IF XACT_STATE()=1 ROLLBACK TRANSACTION RequestFamily; ELSE ROLLBACK; END'))
             raise

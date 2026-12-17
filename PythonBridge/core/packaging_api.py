@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 import notifications
 from pydantic import BaseModel, ConfigDict, Field, field_validator, computed_field
 from auth import AccessContext, get_access_context
@@ -416,8 +416,7 @@ def lookups(ctx: AccessContext = Depends(get_access_context)):
     return {'materials':results[0],'currencies':results[1],'packagingTypes':types,'pallets':pallets}
 
 @router.post('/manual')
-def manual_create(payload: ManualRequest, ctx: AccessContext = Depends(get_access_context),
-                  request: Request = None, background: BackgroundTasks = None):
+def manual_create(payload: ManualRequest, ctx: AccessContext = Depends(get_access_context)):
     require(ctx,'Opportunity','Admin')
     # Reconcile lost replies using the same key; never create a second document.
     existing=execute('EXEC dbo.usp_PackagingRequest_Replay_Read ?,?', [ctx.username,str(payload.CreationKey)])
@@ -435,8 +434,7 @@ def manual_create(payload: ManualRequest, ctx: AccessContext = Depends(get_acces
         documents.append(data)
     sql='EXEC dbo.usp_PackagingRequest_CreateJson ?,?,?,?,?,?,?'
     results=execute(sql,[json.dumps(documents),ctx.username,payload.OpportunityID,rv(payload.ExpectedRowVersion),str(payload.CreationKey),payload.ResponseDue,payload.RequestNotes])
-    if background is not None:
-        background.add_task(notifications.packaging_request_created,results[0][0]['ID'],str(request.base_url))
+    notifications.notify('PackagingRequestCreated',ctx.username,results[0][0]['ID'])
     return {'header':results[0][0],'items':results[1],'replayed':False}
 
 @router.post('/items/{item_id}/assign')
@@ -444,7 +442,10 @@ def assign(item_id: int, payload: Assignment, ctx: AccessContext = Depends(get_a
     if not ctx.can_manage_packaging:
         raise HTTPException(403, 'Packaging manager access is required.')
     from request_groups import perform_group
-    return perform_group(item_id,payload,ctx,assignment=True)
+    reply=perform_group(item_id,payload,ctx,assignment=True)
+    # Choosing the same PIC again is not news.
+    if reply.pop('Changed',False):notifications.notify('PackagingAssigned',ctx.username,reply['GroupItemIDs'])
+    return reply
 
 @router.post('/items/{item_id}/transition')
 def transition(item_id: int, payload: Transition, ctx: AccessContext = Depends(get_access_context)):
@@ -455,7 +456,10 @@ def transition(item_id: int, payload: Transition, ctx: AccessContext = Depends(g
     elif not ctx.can_manage_packaging:
         raise HTTPException(403, 'Packaging manager access is required.')
     from request_groups import perform_group
-    return perform_group(item_id,payload,ctx)
+    reply=perform_group(item_id,payload,ctx)
+    event={'Pending Review':'PackagingSubmitted','Approved':'PackagingApproved','Returned':'PackagingReturned'}.get(payload.TargetStage)
+    if reply.pop('Changed',False) and event:notifications.notify(event,ctx.username,reply['GroupItemIDs'],payload.Comment)
+    return reply
 
 @router.post("/vendor/batch")
 def vendor_save(payload:VendorBatch,ctx:AccessContext=Depends(get_access_context)):

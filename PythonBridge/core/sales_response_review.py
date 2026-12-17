@@ -6,6 +6,7 @@ from auth import AccessContext, get_access_context
 from db import get_raw_cursor
 from npd_api import query, one, transaction, audit, sheet_row, publish
 from npd_recipes import obj
+from notifications import notify
 from packaging_api import rv
 import packaging_config_api as configs
 from sample_tracking_api import withdraw_after_return
@@ -165,4 +166,7 @@ def decide(kind:Kind,identity:int,body:Decision,ctx:AccessContext=Depends(get_ac
             cur.execute('''UPDATE dbo.NPDRecipeSheet SET SalesReviewStatus=?,SalesReviewedBy=?,SalesReviewedAt=SYSUTCDATETIME(),
                 SalesReviewComment=?,UpdatedBy=?,UpdatedAt=SYSUTCDATETIME() WHERE ID=?''','Accepted' if body.Action=='Accept' else 'Returned',ctx.user_id,body.Comment,ctx.user_id,identity)
             audit(cur,'Sheet',identity,'Sales '+body.Action,{'Comment':body.Comment},ctx)
-        return {'status':'Accepted' if body.Action=='Accept' else 'Returned',**({'PackagingConfig':config_number,'PackagingConfigReused':config_reused} if config_number else {})}
+    if body.Action=='Return':
+        if kind=='packaging':notify('PackagingSalesReturned',ctx.username,[r['ID'] for r in rows],body.Comment)
+        else:notify('RecipeSalesReturned',ctx.username,identity,body.Comment)
+    return {'status':'Accepted' if body.Action=='Accept' else 'Returned',**({'PackagingConfig':config_number,'PackagingConfigReused':config_reused} if config_number else {})}

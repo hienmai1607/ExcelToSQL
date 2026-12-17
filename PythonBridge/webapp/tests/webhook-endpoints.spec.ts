@@ -11,10 +11,20 @@ async function setup(page: Page, admin = true) {
     UpdatedByName: null,
     RowVersion: null
   };
-  const state: {rows: any[]; fail: string} = {
+  const state: {rows: any[]; emails: any[]; fail: string} = {
     fail: '',
+    emails: [],
     rows: [
-      {...row, Purpose: 'email', Name: 'Email notifications', Description: 'Sends an email.'},
+      {
+        ...row,
+        Purpose: 'email',
+        Name: 'Email notifications',
+        Description: 'Sends an email.',
+        Events: [
+          {Key: 'PackagingRequestCreated', name: 'New Packaging Request', recipients: 'Packaging Managers'},
+          {Key: 'RecipeReturned', name: 'Recipe Sheet returned by the manager', recipients: 'PIC'}
+        ]
+      },
       {
         ...row,
         Purpose: 'attachments',
@@ -39,10 +49,19 @@ async function setup(page: Page, admin = true) {
       });
     if (path.endsWith('/preferences')) return route.fulfill({json: {settings: {}, version: 0}});
     if (path.startsWith('/api/administrator/webhooks')) {
+      if (path.endsWith('/email/messages')) {
+        const status = new URL(request.url()).searchParams.get('status');
+        const rows = state.emails.filter(e => !status || e.Status === status);
+        return route.fulfill({json: {rows, total: rows.length}});
+      }
       if (request.method() === 'GET') return route.fulfill({json: {rows: state.rows}});
       const body = request.postDataJSON();
       sent.push({path, body});
       if (state.fail) return route.fulfill({status: 502, json: {detail: state.fail}});
+      if (path.endsWith('/send-again')) {
+        state.emails[0] = {...state.emails[0], Status: 'Waiting', Attempts: 0, Error: null};
+        return route.fulfill({json: {queued: true}});
+      }
       if (path.endsWith('/copy-missing')) {
         const left = state.rows[1].Copies.Pending - 3;
         state.rows[1].Copies = {Pending: Math.max(0, left), Failed: 0};
@@ -83,7 +102,11 @@ test('Admin sets up, tests and turns off the email endpoint', async ({page}, inf
   await expect(address).toHaveAttribute('type', 'password');
   await expect(save).toBeDisabled();
   await dialog.getByLabel('Email domain').fill('company.com');
+  await dialog.getByLabel('BCC every email to').fill('admin@company.com');
+  await expect(dialog.getByText('add bcc to the flow')).toBeVisible();
+  await dialog.getByLabel('Text before the subject').fill('[TEST]');
   await dialog.getByLabel('Send everything to').fill('me@company.com');
+  await expect(dialog.getByText('Not used in test mode.')).toBeVisible();
   await expect(dialog.getByRole('button', {name: 'Send test'})).toBeDisabled();
   await page.screenshot({path: info.outputPath('webhook.png')});
   await save.click();
@@ -94,7 +117,14 @@ test('Admin sets up, tests and turns off the email endpoint', async ({page}, inf
       RowVersion: null,
       IsEnabled: true,
       WebhookURL: url,
-      Settings: {EmailDomain: 'company.com', TestTo: 'me@company.com', AppURL: null}
+      Settings: {
+        EmailDomain: 'company.com',
+        TestTo: 'me@company.com',
+        Bcc: 'admin@company.com',
+        SubjectMark: '[TEST]',
+        AppURL: null,
+        Off: []
+      }
     }
   });
   await expect(page.getByRole('row', {name: /Email notifications/})).toContainText('On Test mode');
@@ -119,6 +149,62 @@ test('Admin sets up, tests and turns off the email endpoint', async ({page}, inf
   await save.click();
   await expect(page.getByRole('row', {name: /Email notifications/})).toContainText('Not set up');
   expect(sent[4].body.WebhookURL).toBe('');
+});
+
+test('Admin switches off one email and sends a failed one again', async ({page}, info) => {
+  const {sent, state} = await setup(page);
+  const email = {CreatedAt: '2026-12-17T08:00:00', NextAttemptAt: null, Event: 'New Packaging Request'};
+  state.rows[0] = {
+    ...state.rows[0],
+    IsEnabled: true,
+    HasWebhook: true,
+    Settings: {EmailDomain: 'company.com'},
+    UpdatedAt: '2026-12-17T08:00:00',
+    UpdatedByName: 'Admin',
+    RowVersion: 'v'
+  };
+  state.emails = [
+    {
+      ...email,
+      ID: 2,
+      To: 'boss',
+      Subject: 'New Packaging Request PCR-2 - Northstar',
+      Status: 'Failed',
+      Attempts: 8,
+      SentAt: null,
+      Error: 'the flow answered 401'
+    },
+    {
+      ...email,
+      ID: 1,
+      To: 'a@company.com;b@company.com',
+      Subject: 'New Packaging Request PCR-1 - Northstar',
+      Status: 'Sent',
+      Attempts: 1,
+      SentAt: '2026-12-17T08:00:05',
+      Error: null
+    }
+  ];
+  await page.getByRole('button', {name: 'Refresh Power Automate'}).click();
+  const log = page.getByRole('region', {name: 'Emails'}),
+    failed = log.getByRole('row', {name: /PCR-2/});
+  await expect(log.getByRole('row', {name: /PCR-1/})).toContainText('a@company.com, b@company.com');
+  await expect(failed).toContainText('Attempt 8: the flow answered 401.');
+  await page.screenshot({path: info.outputPath('emails.png')});
+  await log.getByLabel('Status').selectOption('Failed');
+  await expect(log.getByRole('row', {name: /PCR-1/})).toHaveCount(0);
+  await failed.getByRole('button', {name: /Send again/}).click();
+  await expect(log.getByText('No emails.')).toBeVisible();
+  expect(sent[0].path).toBe('/api/administrator/webhooks/email/messages/2/send-again');
+
+  await page.getByRole('button', {name: 'Edit Email notifications'}).click();
+  const dialog = page.getByRole('dialog', {name: 'Email notifications'});
+  await dialog.getByLabel('New Packaging Request').uncheck();
+  await dialog.locator('.webhook-events').scrollIntoViewIfNeeded();
+  await page.screenshot({path: info.outputPath('switches.png')});
+  await dialog.getByRole('button', {name: 'Save', exact: true}).click();
+  await expect(page.getByRole('row', {name: /Email notifications/})).toContainText('1 switched off');
+  expect(sent[1].body.Settings.Off).toEqual(['PackagingRequestCreated']);
 });
 
 test('only Admin sees Power Automate', async ({page}) => {

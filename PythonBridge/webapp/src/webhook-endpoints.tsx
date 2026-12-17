@@ -2,9 +2,17 @@ import {useEffect, useState} from 'react';
 import {call} from './api';
 import {timestamp} from './datetime';
 import {IconButton} from './icons';
-import {Badge, ErrorNote, Modal, Notification} from './ui';
+import {Badge, ErrorNote, Modal, Notification, Pager} from './ui';
 
-type Settings = {EmailDomain?: string; TestTo?: string; AppURL?: string; BaseFolder?: string};
+type Settings = {
+  EmailDomain?: string;
+  TestTo?: string;
+  Bcc?: string;
+  SubjectMark?: string;
+  AppURL?: string;
+  Off?: string[];
+  BaseFolder?: string;
+};
 type Endpoint = {
   Purpose: string;
   Name: string;
@@ -17,6 +25,22 @@ type Endpoint = {
   RowVersion: string | null;
   /** Attachments that are not in SharePoint yet. */
   Copies?: {Pending: number; Failed: number} | null;
+  /** The emails that can be switched off one by one. */
+  Events?: {Key: string; name: string; recipients: string}[] | null;
+  /** The SQL migration that is still needed. */
+  Missing?: string | null;
+};
+type Email = {
+  ID: number;
+  Event: string;
+  To: string;
+  Subject: string;
+  Status: 'Waiting' | 'Sent' | 'Failed';
+  Attempts: number;
+  CreatedAt: string;
+  SentAt: string | null;
+  NextAttemptAt: string | null;
+  Error: string | null;
 };
 const path = '/api/administrator/webhooks';
 const status = (row: Endpoint) => (row.IsEnabled ? 'On' : row.HasWebhook ? 'Off' : 'Not set up');
@@ -82,6 +106,7 @@ export function WebhookEndpoints() {
                   </td>
                   <td>
                     {row.Description}
+                    {row.Missing && <div className="webhook-copy-error">{row.Missing}</div>}
                     {row.IsEnabled && !!row.Copies?.Pending && (
                       <CopyMissing copies={row.Copies} onDone={() => setRevision(n => n + 1)} />
                     )}
@@ -89,6 +114,7 @@ export function WebhookEndpoints() {
                   <td>
                     <Badge value={status(row)} />
                     {row.IsEnabled && row.Settings.TestTo && ' Test mode'}
+                    {row.IsEnabled && !!row.Settings.Off?.length && ` ${row.Settings.Off.length} switched off`}
                   </td>
                   <td>{row.UpdatedAt ? `${row.UpdatedByName}, ${timestamp(row.UpdatedAt)}` : '—'}</td>
                 </tr>
@@ -97,6 +123,7 @@ export function WebhookEndpoints() {
           </table>
         </div>
       </section>
+      {rows.some(row => row.Purpose === 'email' && row.UpdatedAt && !row.Missing) && <EmailLog revision={revision} />}
       {current && (
         <EndpointEditor
           key={current.Purpose + current.RowVersion}
@@ -110,6 +137,116 @@ export function WebhookEndpoints() {
         />
       )}
     </div>
+  );
+}
+
+/** What was sent, what is waiting for a retry and what failed. */
+function EmailLog({revision}: {revision: number}) {
+  const [status, setStatus] = useState(''),
+    [page, setPage] = useState(1),
+    [size, setSize] = useState(25),
+    [data, setData] = useState<{rows: Email[]; total: number}>({rows: [], total: 0}),
+    [again, setAgain] = useState(0),
+    [busy, setBusy] = useState(true),
+    [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    setBusy(true);
+    setError('');
+    call<{rows: Email[]; total: number}>(`${path}/email/messages?status=${status}&page=${page}&page_size=${size}`)
+      .then(result => active && setData(result))
+      .catch(e => active && setError(e.message))
+      .finally(() => active && setBusy(false));
+    return () => {
+      active = false;
+    };
+  }, [status, page, size, revision, again]);
+  async function send(row: Email) {
+    setBusy(true);
+    setError('');
+    try {
+      await call(`${path}/email/messages/${row.ID}/send-again`, {});
+      setAgain(n => n + 1);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="panel email-log" aria-label="Emails" aria-busy={busy}>
+      <div className="email-log-heading">
+        <h2>Emails</h2>
+        <label>
+          Status
+          <select
+            value={status}
+            onChange={e => {
+              setStatus(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All</option>
+            <option>Waiting</option>
+            <option>Sent</option>
+            <option>Failed</option>
+          </select>
+        </label>
+      </div>
+      <ErrorNote value={error} />
+      <div className="table-wrap">
+        <table aria-label="Emails">
+          <thead>
+            <tr>
+              <th>Created</th>
+              <th>Email</th>
+              <th>To</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.rows.map(row => (
+              <tr key={row.ID}>
+                <td>{timestamp(row.CreatedAt)}</td>
+                <td title={row.Event}>{row.Subject}</td>
+                <td className="email-log-to">{row.To.replaceAll(';', ', ')}</td>
+                <td>
+                  <Badge value={row.Status} /> {row.SentAt && timestamp(row.SentAt)}
+                  {row.Error && (
+                    <div className="email-log-error">
+                      {row.Attempts > 0 && `Attempt ${row.Attempts}: `}
+                      {row.Error}.{row.NextAttemptAt && ` Next attempt ${timestamp(row.NextAttemptAt)}.`}
+                    </div>
+                  )}
+                  {(row.Status === 'Failed' || (row.Status === 'Waiting' && row.Error)) && (
+                    <button
+                      type="button"
+                      className="link"
+                      disabled={busy}
+                      aria-label={'Send again: ' + row.Subject}
+                      onClick={() => void send(row)}
+                    >
+                      {row.Status === 'Failed' ? 'Send again' : 'Send now'}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!busy && !error && !data.rows.length && <p className="email-log-empty">No emails.</p>}
+      </div>
+      <Pager
+        page={page}
+        size={size}
+        total={data.total}
+        busy={busy}
+        onPage={setPage}
+        onSize={n => {
+          setSize(n);
+          setPage(1);
+        }}
+      />
+    </section>
   );
 }
 
@@ -161,7 +298,10 @@ function EndpointEditor({row, onClose, onSaved}: {row: Endpoint; onClose: () => 
     remove: false,
     EmailDomain: row.Settings.EmailDomain ?? '',
     TestTo: row.Settings.TestTo ?? '',
+    Bcc: row.Settings.Bcc ?? '',
+    SubjectMark: row.Settings.SubjectMark ?? '',
     AppURL: row.Settings.AppURL ?? '',
+    Off: row.Settings.Off ?? [],
     BaseFolder: row.Settings.BaseFolder ?? ''
   };
   const [form, setForm] = useState(start),
@@ -188,14 +328,23 @@ function EndpointEditor({row, onClose, onSaved}: {row: Endpoint; onClose: () => 
     setBusy('save');
     setError('');
     const settings = email
-      ? {EmailDomain: form.EmailDomain, TestTo: form.TestTo, AppURL: form.AppURL}
+      ? {
+          EmailDomain: form.EmailDomain,
+          TestTo: form.TestTo,
+          Bcc: form.Bcc,
+          SubjectMark: form.SubjectMark,
+          AppURL: form.AppURL
+        }
       : {BaseFolder: form.BaseFolder};
     try {
       await call(path + '/' + row.Purpose, {
         RowVersion: row.RowVersion,
         IsEnabled: form.enabled,
         WebhookURL: form.url.trim() || (form.remove ? '' : null),
-        Settings: Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, v.trim() || null]))
+        Settings: {
+          ...Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, v.trim() || null])),
+          ...(email && {Off: form.Off})
+        }
       });
       onSaved();
     } catch (e) {
@@ -285,6 +434,30 @@ function EndpointEditor({row, onClose, onSaved}: {row: Endpoint; onClose: () => 
               <small>Only this person gets the emails, marked [TEST]. Leave it blank for the real recipients.</small>
             </label>
             <label>
+              BCC every email to
+              <input
+                maxLength={500}
+                placeholder="admin@company.com"
+                value={form.Bcc}
+                onChange={e => change({Bcc: e.target.value})}
+              />
+              <small>
+                {form.TestTo.trim()
+                  ? 'Not used in test mode.'
+                  : 'The recipients do not see it. Separate several addresses with ; and add bcc to the flow.'}
+              </small>
+            </label>
+            <label>
+              Text before the subject
+              <input
+                maxLength={20}
+                placeholder="[TEST]"
+                value={form.SubjectMark}
+                onChange={e => change({SubjectMark: e.target.value})}
+              />
+              <small>Shows that an email comes from a test system. Leave it blank for real use.</small>
+            </label>
+            <label>
               App address for links
               <input
                 maxLength={300}
@@ -294,6 +467,28 @@ function EndpointEditor({row, onClose, onSaved}: {row: Endpoint; onClose: () => 
               />
               <small>Blank uses the address of the person who saved the request.</small>
             </label>
+            <fieldset className="webhook-events">
+              <legend>Emails to send</legend>
+              {(row.Events ?? []).map(event => (
+                <label key={event.Key} className="webhook-switch">
+                  <input
+                    type="checkbox"
+                    checked={!form.Off.includes(event.Key)}
+                    onChange={e =>
+                      change({
+                        Off: e.target.checked
+                          ? form.Off.filter(key => key !== event.Key)
+                          : [...form.Off, event.Key].sort()
+                      })
+                    }
+                  />
+                  <span>
+                    {event.name}
+                    <small>{event.recipients}</small>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
           </>
         )}
         {!email && (

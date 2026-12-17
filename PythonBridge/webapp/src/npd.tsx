@@ -232,7 +232,9 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
   // Recipe Requests page. The first render never rewrites the address.
   const sheetPage = page === 'recipe-sheets' || codes || page === 'recipe-requests';
   const route = useRoute(),
-    shownSheet = useRef<number | null | undefined>(undefined);
+    shownSheet = useRef<number | null | undefined>(undefined),
+    // A link such as /workbench/recipe-requests/RRQ-0000001712 (from a notification email) opens that request once.
+    linkedRequest = useRef(page === 'recipe-requests' && /^RRQ-/i.test(route.record ?? '') ? route.record : null);
   useEffect(() => {
     if (!sheetPage || route.page !== page) return;
     const wanted = sheetIdFrom(route.record);
@@ -268,7 +270,16 @@ export function NPDWorkspace({page, session}: {page: string; session: Session}) 
       ),
       npd.lookups()
     ])
-      .then(([data, lookup]) => {
+      .then(async ([data, lookup]) => {
+        const wanted = linkedRequest.current;
+        if (active && wanted) {
+          const match = (row: NPDRow) => row.RequestNumber === wanted,
+            found = data.rows.find(match) ?? (await npd.list('requests', 1, wanted, 25)).rows.find(match);
+          if (!active) return;
+          linkedRequest.current = null;
+          if (found) setSelected(found);
+          else reviewError.current = wanted + ' was not found, or you do not have access to it.';
+        }
         if (active) {
           setRows(data.rows);
           setChosen([]);

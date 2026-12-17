@@ -4,7 +4,7 @@
 
 | Endpoint | Sends |
 | --- | --- |
-| Email notifications | An email when a new Packaging Request is created: see [email notifications](email-notifications.md) |
+| Email notifications | Emails when a Packaging or Recipe Request needs someone to act, with a list of sent and failed emails (migration 184): see [email notifications](email-notifications.md) |
 | Attachments | A copy of each new Packaging Request attachment, for SharePoint: see [attachments in SharePoint](attachments-sharepoint.md) |
 
 Only an Administrator can open the page. Changes apply at once, without restarting the API. Each database has its own settings, so a production database can use other flows than the test database.

@@ -158,3 +158,22 @@ test('a Packaging Request link from an email opens that request', async ({page})
   if (await signIn.isVisible()) await signIn.click();
   await expect.poll(() => opened).toContain('34020');
 });
+
+test('a Recipe Request link from an email opens that request', async ({page}) => {
+  const request = {ID: 1712, RequestNumber: 'RRQ-0000001712', OpportunityNumber: 'OPP-1', CustomerName: 'Northstar'},
+    opened: string[] = [];
+  await setup(page, './recipe-requests/RRQ-0000001712');
+  await page.route('**/api/npd/requests**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname !== '/api/npd/requests') {
+      opened.push(url.pathname);
+      return route.fulfill({json: {rows: [], total: 0}});
+    }
+    return route.fulfill({json: {rows: url.searchParams.get('search') ? [request] : [], total: 1}});
+  });
+  await page.reload();
+  const signIn = page.getByRole('button', {name: 'Sign in', exact: true});
+  await expect(signIn.or(page.getByRole('heading', {name: 'Recipe Requests'})).first()).toBeVisible();
+  if (await signIn.isVisible()) await signIn.click();
+  await expect.poll(() => opened.some(path => path.includes('/1712'))).toBe(true);
+});

@@ -3,7 +3,7 @@ import base64
 import json
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import attachment_copy
@@ -11,6 +11,8 @@ import webhook_endpoints as hooks
 from administrator_api import administrator, expected_version, transaction
 from auth import AccessContext
 from db import get_raw_cursor
+import notifications
+from notification_events import EVENTS
 from notifications import message
 
 router = APIRouter(prefix="/api/administrator/webhooks", tags=["Administrator"])
@@ -49,6 +51,7 @@ def read(ctx: AccessContext = Depends(administrator)):
             ).fetchall()
         }
         copies = attachment_copy.counts(cur) if attachment_copy.installed(cur) else None
+        queue_ready = notifications.installed(cur)
     rows = []
     for key, purpose in hooks.PURPOSES.items():
         r = saved.get(key)
@@ -64,6 +67,9 @@ def read(ctx: AccessContext = Depends(administrator)):
                 "UpdatedByName": r.UserName if r else None,
                 "RowVersion": base64.b64encode(r.RowVersion).decode("ascii") if r else None,
                 "Copies": copies if key == "attachments" else None,
+                "Events": [{"Key": k, **e._asdict()} for k, e in EVENTS.items()] if key == "email" else None,
+                # Emails are kept and sent from dbo.EmailQueue.
+                "Missing": "Install SQL migration 184 to send emails." if key == "email" and not queue_ready else None,
             }
         )
     return {"rows": rows}
@@ -116,13 +122,61 @@ def test(purpose: Key, body: EndpointTest, ctx: AccessContext = Depends(administ
     if purpose == "email":
         if not body.To:
             raise HTTPException(422, "Enter the email address for the test.")
-        payload = message("Test", [body.To], "Presales notification test", "The connection works.", {"Sent by": ctx.username})
+        settings = json.loads(row.SettingsJSON)
+        payload = message(
+            "Test", [body.To], "Presales notification test", "The connection works.", {"Sent by": ctx.username},
+            bcc=None if settings.get("TestTo") else settings.get("Bcc"), mark=settings.get("SubjectMark"),
+        )  # fmt: skip
     else:
         payload = attachment_copy.sample(json.loads(row.SettingsJSON).get("BaseFolder"))
     try:
         return {"status": hooks.post(row.WebhookURL, payload, attachment_copy.COPY_TIMEOUT_SECONDS)}
     except Exception as exc:
         raise HTTPException(502, "Not sent: " + hooks.reason(exc) + ".") from None
+
+
+@router.get("/email/messages")
+def messages(status: Literal["", "Waiting", "Sent", "Failed"] = "", page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=200), ctx: AccessContext = Depends(administrator)):
+    """The emails, newest first."""
+    with get_raw_cursor() as cur:
+        if not notifications.installed(cur):
+            return {"rows": [], "total": 0}
+        where = {"": "1=1", "Waiting": "Status IN('Pending','Sending')"}.get(status, f"Status='{status}'")
+        rows = cur.execute(
+            f"""SELECT ID,Event,Recipients,SentTo,Subject,Status,Attempts,CreatedAt,NextAttemptAt,SentAt,LastError FROM dbo.EmailQueue WHERE {where}
+             ORDER BY ID DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY""",
+            (page - 1) * page_size, page_size,
+        ).fetchall()  # fmt: skip
+        total = cur.execute(f"SELECT COUNT(*) FROM dbo.EmailQueue WHERE {where}").fetchval()
+    return {
+        "rows": [
+            {
+                "ID": r.ID,
+                "Event": EVENTS[r.Event].name if r.Event in EVENTS else r.Event,
+                "To": r.SentTo or ", ".join(json.loads(r.Recipients)),
+                "Subject": r.Subject,
+                "Status": "Waiting" if r.Status in ("Pending", "Sending") else r.Status,
+                "Attempts": r.Attempts,
+                "CreatedAt": r.CreatedAt,
+                "SentAt": r.SentAt,
+                "NextAttemptAt": r.NextAttemptAt if r.Status == "Pending" else None,
+                "Error": r.LastError,
+            }
+            for r in rows
+        ],
+        "total": total,
+    }
+
+
+@router.post("/email/messages/{identity}/send-again")
+def send_again(identity: int = Path(ge=1), ctx: AccessContext = Depends(administrator)):
+    with get_raw_cursor() as cur:
+        if not hooks.endpoint(cur, "email"):
+            raise HTTPException(422, "Turn on Email notifications first.")
+        if not notifications.installed(cur) or not notifications.send_again(cur, identity):
+            raise HTTPException(409, "This email was already sent or is being sent. Refresh the list.")
+    notifications.wake()
+    return {"queued": True}
 
 
 @router.post("/attachments/copy-missing")

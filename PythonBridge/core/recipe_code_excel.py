@@ -17,6 +17,7 @@ from db import get_raw_cursor
 from excel_dropdowns import col
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
+from notifications import notify
 from npd_recipes import RecipeLine, validate_submission
 from pydantic import BaseModel, ConfigDict, Field
 from recipe_levels import RecipeDetails
@@ -484,11 +485,14 @@ def bulk_review(body: BulkReview, ctx: AccessContext = Depends(get_access_contex
     results = []
     for item in body.Items:
         try:
-            row = npd.code_review(item.ID, npd.CodeReview(RowVersion=item.RowVersion, Action=body.Action), ctx)["row"]
+            row = npd.change_code_status(item.ID, npd.CodeReview(RowVersion=item.RowVersion, Action=body.Action), ctx)["row"]
             results.append(dict(ID=item.ID, RecipeCode=row["RecipeCode"], Status=row["CodeStatus"], Error=None))
         except HTTPException as exc:
             results.append(dict(ID=item.ID, Error=str(exc.detail)))
         except Exception:
             log.exception("Recipe Code review failed for sheet %s", item.ID)
             results.append(dict(ID=item.ID, Error="Not changed because of an unexpected problem. Refresh and retry."))
+    changed = [r["ID"] for r in results if not r["Error"]]
+    if changed:
+        notify("RecipeCodeSubmitted" if body.Action == "Submit" else "RecipeCodeReviewed", ctx.username, changed)
     return {"rows": results}

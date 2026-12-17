@@ -214,6 +214,71 @@ test('locked item label does not overlap Product Info', async ({page}) => {
   expect(badge.x + badge.width).toBeLessThanOrEqual(fields.x - 4);
 });
 
+for (const linked of [false, true])
+  test(`Recipe confirmation with an open Packaging Request${linked ? ' is locked by a linked Recipe Request' : ' can still be ticked'}`, async ({
+    page
+  }, info) => {
+    const grades = {
+      items: [
+        {ParentID: '0', ID: 1, RawGradeID: 5, RawMaterialID: null, Grade: 'Cashews', RatioPct: '100', Process: false}
+      ]
+    };
+    const state = await setup(page, false, true);
+    await page.route('**/api/opportunity/grid**', route =>
+      route.fulfill({
+        json: {
+          rows: rows.map(r => ({
+            ...r,
+            HasOpenPackagingRequest: true,
+            HasLinkedRecipeRequest: linked,
+            ProductGradeSnapshot: JSON.stringify(grades)
+          })),
+          total: 1,
+          page: 1
+        }
+      })
+    );
+    await page.reload();
+    const signIn = page.getByRole('button', {name: 'Sign in', exact: true}),
+      edit = page.getByRole('button', {name: 'Edit Opportunity OPP-1', exact: true});
+    await expect(signIn.or(edit).first()).toBeVisible();
+    if (await signIn.isVisible()) await signIn.click();
+    await edit.click();
+    const form = page.getByRole('dialog', {name: 'Edit Opportunity', exact: true}),
+      item = form.getByRole('region', {name: 'Item 1', exact: true});
+    await item.getByRole('button', {name: 'View grade snapshot'}).click();
+    const snapshot = page.getByRole('dialog', {name: 'Grade snapshot', exact: true}),
+      box = snapshot.getByLabel('Requires Recipe confirmation');
+    if (linked) {
+      await expect(box).toBeDisabled();
+      return;
+    }
+    await box.check();
+    await page.screenshot({path: info.outputPath('snapshot.png')});
+    await snapshot.getByRole('button', {name: 'Close grade snapshot'}).click();
+    await item.getByText('Recipe requirements', {exact: true}).click();
+    await item.getByLabel(/^Recipe special comments/).fill('Low salt');
+    await expect(item.getByLabel('Annual units *')).toBeDisabled();
+    await page.screenshot({path: info.outputPath('item.png')});
+    await form.getByRole('button', {name: 'Review & save'}).click();
+    await page.getByRole('button', {name: 'Confirm save', exact: true}).click();
+    await expect.poll(() => state.writes.length).toBe(1);
+    expect(state.writes[0].item_rows).toEqual([
+      {
+        RowNum: 2,
+        Command: 'U',
+        ID: 11,
+        RowVersion: 'AAAAAAAAAAI=',
+        OpportunityNumber: 'OPP-1',
+        ProductGradeSnapshot: {
+          ...grades,
+          RequiresRecipeConfirmation: true,
+          RecipeRequirements: {SpecialComments: 'Low salt'}
+        }
+      }
+    ]);
+  });
+
 test('legacy pallet can be replaced by an active master choice', async ({page}) => {
   const state = await setup(page);
   await page.getByRole('button', {name: 'Edit Opportunity OPP-1', exact: true}).click();
