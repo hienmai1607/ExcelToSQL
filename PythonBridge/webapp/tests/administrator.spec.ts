@@ -85,15 +85,15 @@ async function setup(page: Page, admin = true, access: Record<string, string> | 
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
   return writes;
 }
-test('Administrator group and all four pages are Admin-only', async ({page}, info) => {
+test('Administrator group and all its pages are Admin-only', async ({page}, info) => {
   await setup(page);
   const nav = page.getByRole('navigation', {name: 'Workspace navigation'}),
     group = nav.getByRole('region', {name: 'Administrator'});
   await expect(group).toBeVisible();
   await expect(nav.getByRole('region')).toHaveCount(6);
-  // 33: the Recipe Components page was removed (components are a fixed system catalog); Packaging Configs,
-  // Recipe Code, Sample Tracking, NPD Category and Ingredient Group were added. Page buttons only: each page also has a favourites star and each group a fold toggle.
-  await expect(nav.locator('.nav-item > button:first-child')).toHaveCount(33);
+  // 34: the Recipe Components page was removed (components are a fixed system catalog); Packaging Configs,
+  // Recipe Code, Sample Tracking, NPD Category, Ingredient Group and Power Automate were added. Page buttons only: each page also has a favourites star and each group a fold toggle.
+  await expect(nav.locator('.nav-item > button:first-child')).toHaveCount(34);
   for (const title of ['User role', 'User master', 'Market Master', 'Currency Master']) {
     await nav.getByRole('button', {name: title, exact: true}).click();
     await expect(page.getByRole('heading', {name: title, exact: true})).toBeVisible();

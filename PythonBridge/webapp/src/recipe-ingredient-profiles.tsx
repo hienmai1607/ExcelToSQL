@@ -39,7 +39,7 @@ const FIELDS: Partial<Record<ProfileView, [string, string][]>> = {
   ],
   Specification: [
     ['ShelfLife', 'Shelf-life'],
-    ['MoistureMaxPct', 'Moisture max (%)'],
+    ['MoistureMaxPct', 'Moisture %'],
     ['Form', 'Form'],
     ['StorageCondition', 'Storage condition'],
     ['Packing', 'Packing manner'],

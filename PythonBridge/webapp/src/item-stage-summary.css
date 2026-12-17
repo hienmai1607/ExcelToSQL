@@ -1,5 +1,7 @@
 .item-stage-summary{padding:18px;min-width:0}
-.item-stage-summary>h2{margin:0 0 8px}
+.stage-summary-heading{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin-bottom:8px}
+.stage-summary-heading h2{margin:0}
+.stage-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .stage-item{border:1px solid var(--border);border-radius:8px;margin-top:18px;padding:16px;min-width:0}
 .stage-child{border-left:4px solid var(--info-solid)}
 .stage-item>header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px}

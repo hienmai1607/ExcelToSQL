@@ -9,3 +9,19 @@
 @media(max-width:700px){.role-permission-list{grid-template-columns:1fr}}
 
 .role-permission-list>label:first-child{grid-column:auto!important}
+
+/* Power Automate endpoints */
+.app dialog.webhook-dialog[open]{width:min(620px,calc(100vw - 32px));max-width:calc(100vw - 32px);height:fit-content;max-height:calc(100dvh - 32px);overflow:auto}
+.webhook-fields{border:0;margin:0;padding:0;display:grid;gap:14px;justify-items:stretch}
+.webhook-dialog label:not(.webhook-switch){display:flex;flex-direction:column;gap:5px;min-width:0}
+.webhook-dialog label>input:not([type=checkbox]){box-sizing:border-box;width:100%;min-width:0;max-width:none}
+.webhook-dialog small{color:var(--muted);font-size:12px;font-weight:400}
+.webhook-fields>.link{justify-self:start}
+.webhook-dialog .webhook-switch{display:flex;flex-direction:row;align-items:center;gap:8px}
+.webhook-switch input{width:16px;height:16px}
+.webhook-test{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
+.webhook-test>label{flex:1 1 240px}
+.webhook-test>small,.webhook-test>p{flex-basis:100%;margin:0}
+.webhook-problem{margin-right:auto;align-self:center}
+.webhook-copies{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:4px;font-size:13px}
+.webhook-copy-error{color:var(--danger)}

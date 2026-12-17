@@ -1,4 +1,5 @@
 import {requestFamilies} from './request-families';
+import {readRoute} from './route';
 import {loadMixRequest} from './mix-same-config';
 import {pageAccess} from './workspace-access';
 import {ResizableTable, ColumnResizer, columnWidth} from './column-widths';
@@ -56,7 +57,9 @@ export function Requests({canAssign, user}: {canAssign: boolean; user: string}) 
     [detailBusy, setDetailBusy] = useState(false),
     [detailTick, setDetailTick] = useState(0);
   const [savedDetailTick, setSavedDetailTick] = useState(0),
-    detailQuery = useRef('');
+    detailQuery = useRef(''),
+    // A link such as /workbench/requests/PCR-34020 (from a notification email) opens that request once.
+    linked = useRef(readRoute().record);
   const [message, setMessage] = useState(''),
     [pics, setPics] = useState<Row[]>([]);
   const visibleFilters = headerView.view.filters ?? ['search', 'status'],
@@ -121,8 +124,17 @@ export function Requests({canAssign, user}: {canAssign: boolean; user: string}) 
     setError('');
     api
       .requests(page, size, filters.search, filters.status, headerSort, filters.created_by, filters.assigned_to)
-      .then(d => {
-        if (active) setData(d);
+      .then(async d => {
+        if (!active) return;
+        setData(d);
+        const wanted = linked.current;
+        if (!wanted) return;
+        const match = (row: Row) => row.RequestNumber === wanted,
+          found = d.rows.find(match) ?? (await api.requests(1, 25, wanted, '', headerSort, '', '')).rows.find(match);
+        if (!active) return;
+        linked.current = null;
+        if (found) setSelected(found);
+        else setError(wanted + ' was not found, or you do not have access to it.');
       })
       .catch(e => {
         if (active) {

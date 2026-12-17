@@ -113,9 +113,9 @@ class Contracts(unittest.TestCase):
   source={**self.ingredient,"RowVersion":self.ingredient["RowVersion"]+":P1"}
   send=lambda **changes:m.prepare("ingredients",self.edit(source,changes=changes),source,FakeCursor(5,9),recorded)
   self.assertIsNone(send(Origin="Thailand").Profile)
-  body=send(InternalSpec=200000014764.0,MoistureMaxPct="10%",CPCSAPCode=2,NinjaSAPName="B",GroupName="Seasoning")
+  body=send(InternalSpec=200000014764.0,MoistureMaxPct="max 10%",CPCSAPCode=2,NinjaSAPName="B",GroupName="Seasoning")
   self.assertEqual(body.RowVersion,self.ingredient["RowVersion"])
-  p=body.Profile;self.assertEqual((p.RowVersion,p.InternalSpec,str(p.MoistureMaxPct),p.GroupCode,p.SupplierID,p.Allergens[0].AllergenKey,p.SupplierCode),("P1","200000014764","10","SSN",4,"Milk",None))
+  p=body.Profile;self.assertEqual((p.RowVersion,p.InternalSpec,p.MoistureMaxPct,p.GroupCode,p.SupplierID,p.Allergens[0].AllergenKey,p.SupplierCode),("P1","200000014764","max 10%","SSN",4,"Milk",None))
   self.assertEqual([(f.Factory,f.SAPName,f.SAPCode) for f in p.Factories],[("CPC","A","2"),("Ninja","B",None)])
   p=send(HalalExpiryDate=46387.0,BRCExpiryDate="2027-01-31",HalalCertStatus="Certified",DocSpec="Yes",DocCoAComments="by mail",MarketNotComply="ID").Profile
   self.assertEqual({c.CertType:str(c.ExpiryDate) for c in p.Certificates},{"Halal":"2026-12-31","BRC":"2027-01-31"})

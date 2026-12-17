@@ -35,6 +35,21 @@ class DutyLine(BaseModel):
     TaxType: str = Field(min_length=1, max_length=100)
     Pct: DutyPercent
 
+class CostLine(BaseModel):
+    """One calculator line; the cost is the sum of its lines (migration 180)."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    Name: str = Field(min_length=1, max_length=100)
+    Amount: USD
+
+# Costs with a calculator, by the field that keeps their lines. Each Mix child owns its Others costs.
+BREAKDOWNS = {
+    "CostBreakdown": ("FobbingUSDPerContainer", "FreightUSDPerContainer", "ImportClearanceCustomerPerContainer", "PortToWHCustomerPerContainer",
+                      "OverageShortageDamagePct", "WHToCoManWHUSDPerPallet", "CoManOverheadUSDPerPallet", "FreightToCustomerUSDPerPallet",
+                      "SpoilageAllowancePct", "PaymentTermPct", "CoManFeePct", "BrokerFeePct"),
+    "OthersBreakdown": ("InitialDesignUSD", "InitialDesignCustomer", "OtherFixedCostsUSD"),
+}
+CostLines = dict[str, Annotated[list[CostLine], Field(min_length=1, max_length=50)]]
+
 class ShipmentCostInfo(BaseModel):
     model_config = ConfigDict(extra="forbid")
     Incoterm: Literal["CFA", "CFR", "CIF", "CIP", "CPT", "DAP", "DDP", "DPU", "EXW", "FAS", "FCA", "FOB"] | None = None
@@ -43,6 +58,8 @@ class ShipmentCostInfo(BaseModel):
     FreightUSDPerContainer: USD | None = None
     DutyPct: DutyPercent | None = None
     DutyBreakdown: list[DutyLine] | None = Field(None, min_length=1, max_length=50)
+    CostBreakdown: CostLines | None = None
+    OthersBreakdown: CostLines | None = None
     ImportClearanceUSDPerContainer: USD | None = None
     PortToWHUSDPerContainer: USD | None = None
     WHCostUSDPerPallet: USD | None = None
@@ -92,6 +109,16 @@ class ShipmentCostInfo(BaseModel):
             if self.DutyPct is not None and self.DutyPct != total:
                 raise ValueError("Duty % must match the sum of its tax lines.")
             self.DutyPct = total
+        for owner, allowed in BREAKDOWNS.items():
+            for key, lines in (getattr(self, owner) or {}).items():
+                if key not in allowed:
+                    raise ValueError("Unknown cost breakdown: " + key + ".")
+                total = sum((line.Amount for line in lines), Decimal(0))
+                if key.endswith("Pct") and total > 100:
+                    raise ValueError("Percentage lines must not exceed 100% in total.")
+                if getattr(self, key) is not None and getattr(self, key) != total:
+                    raise ValueError("A cost must match the sum of its calculator lines.")
+                setattr(self, key, total)
         if self.InitialDesignUSD is not None and self.InitialDesignCustomer is not None:
             raise ValueError("Choose USD or customer currency for Initial Design, not both.")
         if self.MarginPct is not None and self.MarginUSDPerLb is not None:

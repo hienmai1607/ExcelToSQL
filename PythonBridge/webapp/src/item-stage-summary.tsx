@@ -1,6 +1,7 @@
 import {useId, useState} from 'react';
 import type {Row} from './api';
 import {timestamp} from './datetime';
+import {ItemStageActions, OpportunityClose} from './opportunity-stage-actions';
 import './item-stage-summary.css';
 
 type RecipeEvidence = {
@@ -53,6 +54,7 @@ type Evidence = {
   SubmittedAt?: string;
   ReviewedAt?: string;
   Reason?: string;
+  ItemReason?: string;
   TCBSaved?: boolean;
   TCBCalculated?: boolean;
   ShipmentSaved?: boolean;
@@ -108,13 +110,26 @@ export function stagePosition(row: Row, e: Evidence) {
   if (e.TCBEntriesComplete && !e.TCBBlockedByChildren) return 6;
   return packagingPosition(row, e);
 }
-export function ItemStageSummary({items}: {items: Row[]}) {
+export function ItemStageSummary({
+  items,
+  header,
+  canEdit = false,
+  onChanged = () => {}
+}: {
+  items: Row[];
+  header?: Row;
+  canEdit?: boolean;
+  onChanged?: () => void;
+}) {
   const gradientPrefix = useId().replace(/:/g, '');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const toggle = (key: string) => setExpanded(current => ({...current, [key]: !current[key]}));
   return (
     <section className="item-stage-summary panel" aria-label="Stage Summary">
-      <h2>Stage Summary</h2>
+      <div className="stage-summary-heading">
+        <h2>Stage Summary</h2>
+        {canEdit && header && <OpportunityClose header={header} items={items} onDone={onChanged} />}
+      </div>
       <p className="muted">
         Current saved progress for every item, including children. Packaging, Recipe and TCB Entries run in parallel
         from Product Review to TCB Review. Required recipes show their request, assignment, submission and review
@@ -172,7 +187,9 @@ export function ItemStageSummary({items}: {items: Row[]}) {
                     ? 'Entries saved; Analysis incomplete'
                     : 'Awaiting entries',
           row.ItemStage === 'Proposed' ? 'Proposed' : reviewComplete ? 'Ready for proposal' : '',
-          row.ItemStage === 'Awarded' ? 'Awarded' : row.ItemStage === 'Lost' ? 'Lost' : ''
+          row.ItemStage === 'Awarded' || row.ItemStage === 'Lost'
+            ? [row.ItemStage, e.ItemReason].filter(Boolean).join(' - ')
+            : ''
         ];
         return (
           <article
@@ -195,6 +212,7 @@ export function ItemStageSummary({items}: {items: Row[]}) {
                     : steps[position]}
                 {position === 1 && e.ProductReviewComplete ? ' - Complete' : position === 5 ? ' - ' + stage : ''}
               </span>
+              {canEdit && <ItemStageActions row={row} items={items} onDone={onChanged} />}
             </header>
             <div className="stage-flow-scroll" tabIndex={0} aria-label={'Workflow for Item ' + row.ItemNumber}>
               <div className={'stage-workflow' + (recipeRequired ? ' has-recipe-branch' : '')}>
@@ -513,7 +531,10 @@ export function ItemStageSummary({items}: {items: Row[]}) {
                         ? 'Returned for revision'
                         : 'Rejected'}
                 </strong>
-                <span>Reason: {e.Reason || 'Not recorded or not available with your access.'}</span>
+                <span>
+                  Reason:{' '}
+                  {(itemCanceled && e.ItemReason) || e.Reason || 'Not recorded or not available with your access.'}
+                </span>
               </div>
             )}
           </article>

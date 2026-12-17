@@ -20,7 +20,7 @@ from opportunity_views import OpportunityViews, OpportunityView, HEADER_COLUMNS,
 from packaging_fields import OPPORTUNITYITEM_FIELDS, PARENT_LOGISTICS_FIELDS
 from product_excel_api import sheet, header_styles
 from shipment_columns import SHIPMENT_COLUMNS, SHIPMENT_LABELS, shipment_columns
-from shipment_fields import ShipmentCostInfo
+from shipment_fields import BREAKDOWNS, ShipmentCostInfo
 from tcb_analysis_columns import TCB_LABELS
 from opportunity_excel_sheet import workbook_sheet, format_styles
 ITEM_COLUMNS = VIEW_ITEM_COLUMNS - {'ShipmentCostInfo'}
@@ -271,6 +271,10 @@ def merge_shipment(ctx,original,changes,header):
  if mode in ("Percent","USDPerLb"):
   shipment["MarginMode"]=mode
   shipment["MarginPct" if mode=="USDPerLb" else "MarginUSDPerLb"]=None
+ # As for Duty %: a cost typed in Excel, or cleared, no longer has calculator lines.
+ for owner in BREAKDOWNS:
+  if shipment.get(owner):
+   shipment[owner]={key:lines for key,lines in shipment[owner].items() if key not in changes and shipment.get(key) is not None} or None
  return ShipmentCostInfo(**shipment).model_dump(mode="json",exclude_unset=True) if any(v is not None for v in shipment.values()) else None
 
 def prepare(group,ctx):

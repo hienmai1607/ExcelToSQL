@@ -1,5 +1,7 @@
 # Item Stage Summary
 
+The buttons that change the stage are described in [Opportunity stages](opportunity-stages.md).
+
 Opportunity details now has a read-only Stage Summary tab. It shows every saved
 item and mix child, even when children are collapsed in the other grid tabs.
 Product Info no longer has a TCB calculator launcher; use TCB Review.

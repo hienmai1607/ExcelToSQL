@@ -1,6 +1,6 @@
 # Ingredient profile
 
-The fields of the "Ingredients (All Factory)" workbook in Ingredients Master. Enter them in the form or with Excel Local Update; there is no separate workbook import. Migrations `167_ingredient_profile.sql`, `168_ingredient_certificates_markets.sql`, `176_ingredient_form_rules.sql` and `179_ingredient_description_vendor.sql`.
+The fields of the "Ingredients (All Factory)" workbook in Ingredients Master. Enter them in the form or with Excel Local Update; there is no separate workbook import. Migrations `167_ingredient_profile.sql`, `168_ingredient_certificates_markets.sql`, `176_ingredient_form_rules.sql`, `179_ingredient_description_vendor.sql` and `181_ingredient_moisture_text.sql`.
 
 ## Ingredient record
 
@@ -9,7 +9,7 @@ Each ingredient is one material from one vendor. The record has these tabs:
 - **General**: group, qualification (Official or Obsolete), vendor and its NPD Code, manufacturer, No, Internal code, Internal SPEC, SAP name and code per factory, awarded SKUs.
 - **Documents**: one answer (Yes, Not applicable, Asking suppliers) and comments for each document or statement. Other statements are text.
 - **Composition & allergens**: allergens, composition, additives, treatments, vegan and vegetarian.
-- **Specification & safety**: shelf-life (text), moisture, storage, packing and food safety control.
+- **Specification & safety**: shelf-life (text), moisture % (text, e.g. `max 10` or `4 - 6`), storage, packing and food safety control.
 - **Certificates**: one line each for HACCP, SQF, ISO 9001, ISO 22000, FSSC 22000, BRC, Halal, Kosher, Organic (EU, NOP, JAS) and RSPO, with expiry date and note. Only Halal and Kosher also have status, agency and type, and name on certificate. Other certificates are text.
 - **Markets**: markets it complies and does not comply with, dosage and label names, as text.
 
@@ -61,7 +61,7 @@ Salt and oil are ordinary ingredients in the Recipe Code, costed in Seasoning. P
 
 ## Deployment and checks
 
-Apply migrations 167 to 171 after 166 (on the VM with the [combined file](vm-upgrade-167-to-171.md)), 176 after 175 and 179 after 178. On the VM, run `sql/179_ingredient_description_vendor.sql` by itself after the [175-178 file](vm-upgrade-175-to-178.md). Do not rerun the 167-171 file after it: that would bring back the rule of one description per ingredient. Deploy `core/`, `templates/Packaging_Master_Local_Update.xlsm` and `webapp/dist/` together, restart the API and hard-refresh the browser. The new API reports 503 on Ingredients Master until they are applied.
+Apply migrations 167 to 171 after 166 (on the VM with the [combined file](vm-upgrade-167-to-171.md)), 176 after 175 and 179 after 178. On the VM, run the [179-183 file](vm-upgrade-179-to-183.md) after the [175-178 file](vm-upgrade-175-to-178.md). Do not rerun the 167-171 file after it: that would bring back the rule of one description per ingredient. Deploy `core/`, `templates/Packaging_Master_Local_Update.xlsm` and `webapp/dist/` together, restart the API and hard-refresh the browser. The new API reports 503 on Ingredients Master until they are applied.
 
 ```powershell
 python tests/python/npd_master_excel_contract.py

@@ -4,6 +4,7 @@ import json
 CHILD_OTHER_KEYS = frozenset((
     "PackingUSDPerLb", "InitialDesignUSD", "InitialDesignCustomer", "OtherFixedCostsUSD",
     "InterestPct", "InterestDays", "InterestMonths", "MarginPct", "MarginMode", "MarginUSDPerLb",
+    "OthersBreakdown",
 ))
 
 

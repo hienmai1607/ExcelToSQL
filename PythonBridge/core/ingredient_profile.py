@@ -6,7 +6,6 @@ never marks an open sheet as changed.
 
 import re
 from datetime import date
-from decimal import Decimal
 from typing import Literal
 
 from fastapi import HTTPException
@@ -132,7 +131,7 @@ class ProfileFields(BaseModel):
     ShelfLife: str | None = Field(None, max_length=1100)
     StorageCondition: str | None = Field(None, max_length=2000)
     Packing: str | None = Field(None, max_length=2000)
-    MoistureMaxPct: Decimal | None = Field(None, ge=0, le=100, max_digits=6, decimal_places=3)
+    MoistureMaxPct: str | None = Field(None, max_length=300)
     MoistureMethod: str | None = Field(None, max_length=300)
     Form: str | None = Field(None, max_length=100)
     Microbiological: str | None = Field(None, max_length=4000)
@@ -236,8 +235,10 @@ def list_params(search="", status="", group="", qualification="", allergen="", c
 
 
 def require_profile(cur):
-    if not cur.execute("SELECT COL_LENGTH('dbo.NPDIngredientDocument','Comments')").fetchval():
-        raise HTTPException(503, "Install SQL migration 176 before using Ingredients Master.")
+    if not cur.execute(
+        "SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.NPDIngredientProfile') AND name='MoistureMaxPct' AND system_type_id=TYPE_ID('nvarchar')"
+    ).fetchval():
+        raise HTTPException(503, "Install SQL migration 181 before using Ingredients Master.")
 
 
 def read_profile(cur, identity):
@@ -254,8 +255,6 @@ def read_profile(cur, identity):
     if not rows:
         return None
     profile = rows[0]
-    if profile["MoistureMaxPct"] is not None:
-        profile["MoistureMaxPct"] = format(Decimal(profile["MoistureMaxPct"]).normalize(), "f")
     profile["Allergens"] = query(
         cur, "SELECT AllergenKey,Detail FROM dbo.NPDIngredientAllergen WHERE IngredientID=? ORDER BY AllergenKey", identity
     )

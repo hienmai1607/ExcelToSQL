@@ -9,6 +9,7 @@ import {
 } from '../src/shipment-model';
 import {childOtherKeys} from '../src/shipment-ownership';
 import {allowedContainerTypes} from '../src/container-loading';
+import {costCalculators, costLines, costTotal, sentCostLines, withCostLines} from '../src/cost-lines';
 import {warehouseTotal} from '../src/warehouse-cost-model';
 const heading = 'Shipment, Logistics, Co-Man & Others info';
 const rv = 'AAAAAAAAAAE=';
@@ -20,6 +21,14 @@ async function setDuty(page: Page, item: Locator, pct: string) {
   await popup.getByLabel('Tax type line 1').fill('Import duty');
   await popup.getByLabel('Percentage line 1').fill(pct);
   await popup.getByRole('button', {name: 'Apply duty', exact: true}).click();
+  await expect(popup).toHaveCount(0);
+}
+/** A cost with a calculator: its box opens the calculator, which starts with one line named after the cost. */
+async function setCost(page: Page, item: Locator, label: string, amount: string) {
+  await item.getByLabel(label, {exact: true}).click();
+  const popup = page.locator('dialog.line-calculator-dialog');
+  await popup.locator('input[inputmode=decimal]').first().fill(amount);
+  await popup.getByRole('button', {name: 'Apply', exact: true}).click();
   await expect(popup).toHaveCount(0);
 }
 async function setWarehouse(page: Page, item: Locator, amount: string) {
@@ -72,11 +81,11 @@ test('USD warehouse total is calculator-only and has no duplicate USD conversion
     .getByRole('dialog', {name: 'Edit Opportunity', exact: true})
     .getByRole('region', {name: 'Item 1', exact: true});
   await item.getByText(heading, {exact: true}).click();
-  await expect(item.getByLabel('WH Cost (USD/pallet)', {exact: true})).toHaveValue('1500.00');
+  await expect(item.getByLabel('WH Cost (USD/pallet)', {exact: true})).toHaveValue('1,500.00');
   await expect(item.getByLabel('WH Cost (USD/pallet)', {exact: true})).not.toBeEditable();
   await expect(item.getByLabel('WH Cost USD per pallet', {exact: true})).toHaveCount(0);
   await setWarehouse(page, item, '2000');
-  await expect(item.getByLabel('WH Cost (USD/pallet)', {exact: true})).toHaveValue('2000.00');
+  await expect(item.getByLabel('WH Cost (USD/pallet)', {exact: true})).toHaveValue('2,000.00');
   await expect(item.getByLabel('WH Cost USD per pallet', {exact: true})).toHaveCount(0);
 });
 
@@ -90,7 +99,7 @@ test('all Incoterms retain every cost field and Fobbing precedes Freight', async
   }
   const logistics = item.getByRole('region', {name: 'Logistics', exact: true});
   expect(await logistics.locator('.shipment-cost-field .field-label').allTextContents()).toEqual(
-    expect.arrayContaining(['Fobbing (USD/cont)', 'Freight (USD/cont)'])
+    expect.arrayContaining(['Fobbing', 'Freight'])
   );
   const fobbing = await item.getByLabel('Fobbing (USD/cont)', {exact: true}).boundingBox(),
     freight = await item.getByLabel('Freight (USD/cont)', {exact: true}).boundingBox();
@@ -99,7 +108,6 @@ test('all Incoterms retain every cost field and Fobbing precedes Freight', async
   await expect(item.getByLabel('Duty %', {exact: true})).toHaveAttribute('readonly', '');
   await item.getByRole('button', {name: 'Calculate duty', exact: true}).click();
   const duty = page.getByRole('dialog', {name: 'Duty calculator', exact: true});
-  await duty.getByRole('button', {name: 'Add tax line', exact: true}).click();
   await duty.getByLabel('Tax type line 1').fill('Import duty');
   await duty.getByLabel('Percentage line 1').fill('2.5');
   await duty.getByRole('button', {name: 'Add tax line', exact: true}).click();
@@ -243,10 +251,8 @@ test('processing Mix child reopens its own Others Info and saves without protect
   await expect(entry.getByLabel('Product', {exact: true})).toBeDisabled();
   await expect(entry.getByLabel('Initial Design currency', {exact: true})).toHaveValue('Customer');
   const design = entry.getByLabel('Initial Design', {exact: true});
-  await expect(design).toBeEditable();
-  await expect(design).toHaveValue('300');
-  await design.fill('400');
-  await design.blur();
+  await expect(design).toHaveValue('300.00');
+  await setCost(page, entry, 'Initial Design', '400');
   await form.getByRole('button', {name: 'Review & save', exact: true}).click();
   await page.getByRole('button', {name: 'Confirm save', exact: true}).click();
   expect(writes[0].item_rows).toHaveLength(1);
@@ -425,6 +431,7 @@ test('shipment costs use explicit currency bases, grouped under one collapse, fi
     );
     if (field.key === 'WHCostCustomerPerPallet') await setWarehouse(page, item, '12.5');
     else if (field.key === 'DutyPct') await setDuty(page, item, '12.5');
+    else if (costCalculators[field.key]) await setCost(page, item, (await input.getAttribute('aria-label'))!, '12.5');
     else await input.fill(field.kind === 'days' ? '3' : field.kind === 'text' ? 'Net 30' : '12.5');
     await input.blur();
     await expect(input).toHaveValue(field.kind === 'days' ? '3' : field.kind === 'text' ? 'Net 30' : '12.50');
@@ -452,8 +459,7 @@ test('Mix parent owns shared costs and each child saves independent Others Info'
   await item.getByLabel('Container Type', {exact: true}).selectOption('20DC');
   await item.getByLabel('Loading request', {exact: true}).selectOption('Both');
   await expect(item.getByLabel('Container Type', {exact: true})).toHaveValue('20DC');
-  await item.getByLabel('Freight (USD/cont)', {exact: true}).fill('800');
-  await item.getByLabel('Freight (USD/cont)', {exact: true}).blur();
+  await setCost(page, item, 'Freight (USD/cont)', '800');
   for (const number of ['1.1', '1.2']) {
     const child = form.getByRole('region', {name: 'Item ' + number, exact: true});
     await expect(child.getByText(heading, {exact: true})).toHaveCount(0);
@@ -482,7 +488,7 @@ test('Mix parent owns shared costs and each child saves independent Others Info'
     'Margin basis'
   ])
     await expect(item.getByLabel(label, {exact: true})).toHaveCount(0);
-  await expect(item.getByLabel('Fobbing (USD/cont)', {exact: true})).toBeEditable();
+  await expect(item.getByRole('button', {name: 'Calculate Fobbing', exact: true})).toBeEnabled();
   await expect(item.getByLabel('Payment term', {exact: true})).toBeEditable();
   await form.screenshot({path: info.outputPath('mix-child-others.png')});
   await form.getByRole('button', {name: 'Review & save'}).click();
@@ -502,13 +508,13 @@ test('destination costs use customer currency and Initial Design defaults to USD
 }, info) => {
   const writes = await setup(page),
     {form, item} = await create(page);
-  await item.getByLabel('Port - WH (AUD/cont)', {exact: true}).fill('150');
+  await setCost(page, item, 'Port - WH (AUD/cont)', '150');
   await expect(item.getByLabel('Port - WH USD per cont', {exact: true})).toHaveText('100 USD/cont');
   await setWarehouse(page, item, '30');
   await expect(item.getByLabel('WH Cost USD per pallet', {exact: true})).toHaveText('20 USD/pallet');
   await expect(item.getByLabel('Initial Design currency', {exact: true})).toHaveValue('USD');
   await item.getByLabel('Initial Design currency', {exact: true}).selectOption('Customer');
-  await item.getByLabel('Initial Design', {exact: true}).fill('300');
+  await setCost(page, item, 'Initial Design', '300');
   await expect(item.getByLabel('Initial Design USD', {exact: true})).toHaveText('200 USD');
   const design = item.getByLabel('Initial Design', {exact: true}),
     selector = item.getByLabel('Initial Design currency', {exact: true});
@@ -517,6 +523,7 @@ test('destination costs use customer currency and Initial Design defaults to USD
   expect(Math.abs(currencyBox!.y - amountBox!.y)).toBeLessThan(2);
   for (const width of [1920, 390]) {
     await page.setViewportSize({width, height: 1080});
+    await item.locator('.shipment-sections').screenshot({path: info.outputPath('w' + width + '.png')});
     expect(await item.locator('.shipment-sections').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
   }
   await page.setViewportSize({width: 1920, height: 1080});
@@ -570,7 +577,7 @@ test('customer design basis reopens and switching back saves only USD; legacy de
   await expect(item.getByLabel('Port - WH (AUD/cont)', {exact: true})).toHaveValue('');
   await expect(item.getByLabel('Port - WH USD per cont', {exact: true})).toHaveText('Saved: 150.00 USD/cont');
   await item.getByLabel('Initial Design currency', {exact: true}).selectOption('USD');
-  await item.getByLabel('Initial Design', {exact: true}).fill('200');
+  await setCost(page, item, 'Initial Design', '200');
   await form.getByRole('button', {name: 'Review & save'}).click();
   await page.getByRole('button', {name: 'Confirm save', exact: true}).click();
   expect(writes[0].item_rows[0].ShipmentCostInfo).toMatchObject({
@@ -677,7 +684,7 @@ test('revised cost controls, conditional sections, conversions and five-column a
   const title = await shipment.getByRole('heading', {name: 'Shipment', exact: true}).boundingBox(),
     first = boxes[0];
   expect(title!.x + title!.width).toBeLessThanOrEqual(first.x);
-  await item.getByLabel('Import clearance (AUD/cont)', {exact: true}).fill('150');
+  await setCost(page, item, 'Import clearance (AUD/cont)', '150');
   await expect(item.getByLabel('Import clearance USD per cont', {exact: true})).toHaveText('100 USD/cont');
   await item.getByLabel('Interest days', {exact: true}).fill('30');
   await item.getByLabel('Margin basis', {exact: true}).selectOption('USDPerLb');
@@ -690,7 +697,7 @@ test('revised cost controls, conditional sections, conversions and five-column a
   await expect(item.getByLabel('No of Primary Unit', {exact: true})).toHaveValue('');
   await item.getByLabel('Incoterm', {exact: true}).selectOption('DDP');
   await expect(item.getByRole('region', {name: 'Co-Man', exact: true})).toBeVisible();
-  await item.getByLabel('Payment Term %', {exact: true}).fill('2');
+  await setCost(page, item, 'Payment Term %', '2');
   await expect(item.locator('.shipment-sections').getByRole('button', {name: /^Clear /})).toHaveCount(0);
   await page.screenshot({path: info.outputPath('revised-cost-layout.png')});
   await page.setViewportSize({width: 600, height: 900});
@@ -812,7 +819,7 @@ test('saved costs reopen and unavailable historical port is preserved', async ({
   const form = page.getByRole('dialog', {name: 'Edit Opportunity', exact: true}),
     item = form.getByRole('region', {name: 'Item 1', exact: true});
   await item.getByText(heading, {exact: true}).click();
-  await expect(item.getByLabel('Freight (USD/cont)', {exact: true})).toHaveValue('1234.50');
+  await expect(item.getByLabel('Freight (USD/cont)', {exact: true})).toHaveValue('1,234.50');
   await expect(item.getByLabel('Port of Entry', {exact: true})).toHaveValue('99');
   await expect(item.getByText(/^Legacy:/)).toHaveCount(0);
   // The saved Duty % opens as line 1; replace it with one tax line.
@@ -899,6 +906,12 @@ for (const mix of [false, true])
           await setDuty(page, item, '12.5');
           continue;
         }
+        if (costCalculators[field.key]) {
+          const label =
+            field.key === 'InitialDesignUSD' ? 'Initial Design' : field.label.replace('customer currency', 'AUD');
+          await setCost(page, item, label, '12.5');
+          continue;
+        }
         await expect(
           item.getByLabel(
             field.key === 'ImportClearanceCustomerPerContainer'
@@ -948,7 +961,7 @@ for (const mix of [false, true])
         await expect(entry.getByText(heading, {exact: true})).toHaveCount(0);
         await entry.getByText('Others Info', {exact: true}).click();
         await expect(entry.getByLabel('Packing cost (USD/lbs)', {exact: true})).toHaveCount(0);
-        await expect(entry.getByLabel('Initial Design', {exact: true})).toBeEditable();
+        await expect(entry.getByRole('button', {name: 'Calculate Initial Design', exact: true})).toBeEnabled();
       }
       await expect(form.getByRole('button', {name: 'Review & save'})).toBeEnabled();
       await form.getByRole('button', {name: 'Review & save'}).click();
@@ -991,4 +1004,87 @@ test('legacy Duty % opens as one editable Duty line and sums exactly', async () 
     ])
   ).toBeNull();
   expect(dutyTotal([{TaxType: ' ', Pct: '1'}])).toBeNull();
+});
+
+test('cost lines add up exactly and keep only the costs that are sent', () => {
+  expect(costLines('', 'FreightUSDPerContainer', '1550')).toEqual([{Name: 'Freight', Amount: '1550'}]);
+  const lines = [
+    {Name: 'Ocean', Amount: '1500.10'},
+    {Name: 'BAF', Amount: '0.2'}
+  ];
+  expect(costTotal(lines, false)).toBe('1500.30');
+  expect(costTotal([...lines, {Name: ' ', Amount: '1'}], false)).toBeNull();
+  expect(costTotal([{Name: 'Ocean', Amount: '1.234'}], false)).toBeNull();
+  expect(costTotal([{Name: 'Fee', Amount: '100.01'}], true)).toBeNull();
+  const raw = withCostLines('', 'FreightUSDPerContainer', lines);
+  expect(costLines(raw, 'FreightUSDPerContainer', '')).toEqual(lines);
+  expect(withCostLines(raw, 'FreightUSDPerContainer', [])).toBe('');
+  expect(sentCostLines(raw, () => false)).toBeNull();
+  expect(
+    shipmentError({...shipmentValues(), CostBreakdown: raw, FreightUSDPerContainer: '9'}, undefined, undefined, [])
+  ).toBe('Freight must match its calculator lines.');
+});
+
+test('a cost calculator adds lines, reopens them and saves them with the total', async ({page}, info) => {
+  const writes = await setup(page),
+    {form, item} = await create(page);
+  await item.getByLabel('Container Type', {exact: true}).selectOption('40DC');
+  await item.getByLabel('Loading request', {exact: true}).selectOption('Pallet load');
+  await item.getByRole('button', {name: 'Calculate Freight', exact: true}).click();
+  const popup = page.getByRole('dialog', {name: 'Freight calculator', exact: true});
+  await expect(popup.getByLabel('Description line 1')).toHaveValue('Freight');
+  await expect(popup.getByLabel('Amount line 1')).toBeFocused();
+  await popup.getByLabel('Description line 1').fill('Ocean freight');
+  await popup.getByLabel('Amount line 1').fill('1,500');
+  await popup.getByLabel('Amount line 1').press('Enter');
+  await expect(popup.getByLabel('Description line 2')).toBeFocused();
+  await popup.getByLabel('Amount line 2').fill('50.5');
+  await expect(popup.getByRole('button', {name: 'Apply', exact: true})).toBeDisabled();
+  await popup.getByLabel('Description line 2').fill('BAF');
+  await expect(popup.getByRole('status')).toHaveText('Freight: 1,550.50 USD/cont');
+  await popup.screenshot({path: info.outputPath('calculator.png')});
+  await popup.getByRole('button', {name: 'Apply', exact: true}).click();
+  await expect(item.getByLabel('Freight (USD/cont)', {exact: true})).toHaveValue('1,550.50');
+  await item.getByRole('button', {name: 'Calculate Freight', exact: true}).click();
+  await expect(popup.getByLabel('Description line 2')).toHaveValue('BAF');
+  await popup.getByRole('button', {name: 'Cancel', exact: true}).click();
+  // USD lines are kept on the form but not sent once Initial Design is in customer currency.
+  await setCost(page, item, 'Initial Design', '1270');
+  await item.getByLabel('Initial Design currency', {exact: true}).selectOption('Customer');
+  await setCost(page, item, 'Initial Design', '300');
+  await setCost(page, item, 'Port - WH (AUD/cont)', '2660.06');
+  await setCost(page, item, 'Broker Fee %', '1.5');
+  // Applying an empty calculator clears the cost.
+  await setCost(page, item, 'Broker Fee %', '');
+  await expect(item.getByLabel('Broker Fee %', {exact: true})).toHaveValue('');
+  await setCost(page, item, 'Co-Man fee %', '2');
+  // The columns of all four rows line up.
+  const lefts = await item
+    .locator('.shipment-sections')
+    .evaluate(el => [...el.querySelectorAll('.shipment-entry-grid')].map(g => g.children[1].getBoundingClientRect().x));
+  expect(Math.abs(lefts[1] - lefts[2])).toBeLessThan(1);
+  await item.locator('.shipment-sections').screenshot({path: info.outputPath('shipment-grid.png')});
+  for (const width of [1366, 1100]) {
+    await page.setViewportSize({width, height: 900});
+    await item.locator('.shipment-sections').screenshot({path: info.outputPath('shipment-grid-' + width + '.png')});
+  }
+  await form.getByRole('button', {name: 'Review & save'}).click();
+  await page.getByRole('button', {name: 'Confirm save', exact: true}).click();
+  expect(writes[0].item_rows[0].ShipmentCostInfo).toMatchObject({
+    FreightUSDPerContainer: '1550.50',
+    InitialDesignCustomer: '300.00',
+    InitialDesignUSD: null,
+    OthersBreakdown: {InitialDesignCustomer: [{Name: 'Initial Design', Amount: '300'}]}
+  });
+  const saved = writes[0].item_rows[0].ShipmentCostInfo;
+  expect(Object.keys(saved.OthersBreakdown)).toEqual(['InitialDesignCustomer']);
+  expect(Object.keys(saved.CostBreakdown).sort()).toEqual([
+    'CoManFeePct',
+    'FreightUSDPerContainer',
+    'PortToWHCustomerPerContainer'
+  ]);
+  expect(saved.CostBreakdown.FreightUSDPerContainer).toEqual([
+    {Name: 'Ocean freight', Amount: '1500'},
+    {Name: 'BAF', Amount: '50.5'}
+  ]);
 });

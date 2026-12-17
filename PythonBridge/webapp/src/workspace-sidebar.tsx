@@ -139,7 +139,8 @@ export function navigationGroups(session: Session) {
               {key: 'admin-roles', label: 'User role', icon: 'grade' as IconName, allowed: true},
               {key: 'admin-users', label: 'User master', icon: 'customer' as IconName, allowed: true},
               {key: 'admin-markets', label: 'Market Master', icon: 'package' as IconName, allowed: true},
-              {key: 'admin-currencies', label: 'Currency Master', icon: 'price' as IconName, allowed: true}
+              {key: 'admin-currencies', label: 'Currency Master', icon: 'price' as IconName, allowed: true},
+              {key: 'admin-webhooks', label: 'Power Automate', icon: 'settings' as IconName, allowed: true}
             ]
           }
         ]

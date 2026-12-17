@@ -3,6 +3,8 @@ import {AddMasterButton} from './add-master-button';
 import type {Row} from './api';
 import {WarehouseCost} from './warehouse-cost';
 import {DutyCalculator} from './duty-calculator';
+import {LineCalculator} from './line-calculator';
+import {costCalculators, costLines, grouped, withCostLines} from './cost-lines';
 import {IconButton} from './icons';
 import {FieldLabel} from './ui';
 import {quantity, divide, quantityDisplay} from './packaging-summary-model';
@@ -61,7 +63,8 @@ export function ShipmentSections({
   onRequirementChange: (key: string, value: string) => void;
 }) {
   const [warehouseOpen, setWarehouseOpen] = useState(false),
-    [dutyOpen, setDutyOpen] = useState(false);
+    [dutyOpen, setDutyOpen] = useState(false),
+    [costOpen, setCostOpen] = useState<CostField | null>(null);
   const available = ports.filter(
     p => String(p.CustomerID) === String(customer?.ID) && String(p.MarketID) === String(customer?.MarketID)
   );
@@ -134,6 +137,15 @@ export function ShipmentSections({
         : field.key === 'InitialDesignUSD'
           ? 'Initial Design (USD)'
           : field.label;
+  /** USD amounts typed or calculated in customer currency replace the older USD value. */
+  function clearLegacy(key: string) {
+    const legacy = customerCosts[key]?.legacy;
+    if (legacy) onChange(legacy, '');
+    if (key === 'ImportClearanceCustomerPerContainer') {
+      onChange('ImportClearanceUSDPerContainer', '');
+      onChange('ImportClearanceCustomerPerPallet', '');
+    }
+  }
   function costInput(field: CostField) {
     const value = values[field.key] || '';
     return (
@@ -141,31 +153,34 @@ export function ShipmentSections({
         aria-label={costLabel(field)}
         inputMode={field.kind === 'days' ? 'numeric' : field.kind === 'text' ? 'text' : 'decimal'}
         maxLength={field.kind === 'text' ? 200 : undefined}
-        readOnly={child || field.key === 'WHCostCustomerPerPallet' || field.key === 'DutyPct'}
-        value={
-          child && field.kind !== 'days' && field.kind !== 'text' && field.kind !== 'pct4' ? fixedCost(value) : value
-        }
-        onChange={event => {
-          onChange(field.key, event.target.value);
-          if (field.key === 'WHCostCustomerPerPallet') onChange('WHCostBreakdown', '');
-          const legacy = customerCosts[field.key]?.legacy;
-          if (legacy) onChange(legacy, '');
-          if (field.key === 'ImportClearanceCustomerPerContainer') {
-            onChange('ImportClearanceUSDPerContainer', '');
-            onChange('ImportClearanceCustomerPerPallet', '');
-          }
-        }}
+        readOnly={child}
+        value={child && field.kind !== 'days' && field.kind !== 'text' ? fixedCost(value) : value}
+        onChange={event => onChange(field.key, event.target.value)}
         onBlur={() => {
-          if (
-            !child &&
-            field.key !== 'WHCostCustomerPerPallet' &&
-            field.key !== 'DutyPct' &&
-            field.kind !== 'days' &&
-            field.kind !== 'text'
-          )
-            onChange(field.key, fixedCost(value));
+          if (!child && field.kind !== 'days' && field.kind !== 'text') onChange(field.key, fixedCost(value));
         }}
       />
+    );
+  }
+  /** The unit shown inside the box of a calculated amount, so labels stay short and columns line up. */
+  const costUnit = (field: CostField) => costLabel(field).match(/ \(([^)]+)\)$/)?.[1] ?? '';
+  const shortLabel = (field: CostField) => costLabel(field).replace(/ \([^)]+\)$/, '');
+  /** A calculated cost: the whole box opens its calculator. */
+  function calculatedInput(field: CostField, open: () => void, button: string) {
+    const value = values[field.key] || '';
+    return (
+      <span className="calculated-cost">
+        <input
+          aria-label={costLabel(field)}
+          readOnly
+          tabIndex={-1}
+          placeholder="Calculate"
+          value={grouped(field.kind === 'pct4' ? value : fixedCost(value))}
+          onClick={open}
+        />
+        {costUnit(field) && <small aria-hidden="true">{costUnit(field)}</small>}
+        <IconButton icon="calculator" label={button} onClick={open} />
+      </span>
     );
   }
   function cost(field: CostField) {
@@ -174,6 +189,14 @@ export function ShipmentSections({
     const value = values[field.key] || '',
       amount = quantity(value, true),
       fx = currency === 'USD' ? quantity('1') : quantity(exchangeRate);
+    const calculated =
+      field.key === 'WHCostCustomerPerPallet'
+        ? {name: 'warehouse cost', open: () => setWarehouseOpen(true)}
+        : field.key === 'DutyPct'
+          ? {name: 'duty', open: () => setDutyOpen(true)}
+          : costCalculators[field.key]
+            ? {name: costCalculators[field.key].name, open: setCostOpen}
+            : null;
     const customerCost = customerCosts[field.key],
       suffix = customerCost?.unit ? '/' + customerCost.unit : '';
     const legacy = customerCost?.legacy ? values[customerCost.legacy] : '';
@@ -188,16 +211,15 @@ export function ShipmentSections({
             ? 'Saved: ' + fixedCost(legacy) + ' USD' + suffix
             : '';
     return (
-      <div key={design ? 'InitialDesign' : field.key} className="shipment-cost-field">
-        <FieldLabel>{costLabel(field)}</FieldLabel>
+      <div
+        key={design ? 'InitialDesign' : field.key}
+        className={'shipment-cost-field' + (design ? ' initial-design-field' : '')}
+      >
+        <FieldLabel>{calculated ? shortLabel(field) : costLabel(field)}</FieldLabel>
         <span className="shipment-cost-input">
-          {costInput(field)}
-          {field.key === 'WHCostCustomerPerPallet' && (
-            <IconButton icon="calculator" label="Calculate warehouse cost" onClick={() => setWarehouseOpen(true)} />
-          )}
-          {field.key === 'DutyPct' && (
-            <IconButton icon="calculator" label="Calculate duty" onClick={() => setDutyOpen(true)} />
-          )}{' '}
+          {calculated
+            ? calculatedInput(field, () => calculated.open(field), 'Calculate ' + calculated.name)
+            : costInput(field)}
           {design && (
             <select
               aria-label="Initial Design currency"
@@ -211,12 +233,12 @@ export function ShipmentSections({
               {currency && currency !== 'USD' && <option value="Customer">{currency}</option>}
             </select>
           )}
-          {conversion && (
-            <output aria-label={customerCost.name + ' USD' + (customerCost.unit ? ' per ' + customerCost.unit : '')}>
-              {conversion}
-            </output>
-          )}
         </span>
+        {conversion && (
+          <output aria-label={customerCost.name + ' USD' + (customerCost.unit ? ' per ' + customerCost.unit : '')}>
+            {conversion}
+          </output>
+        )}
       </div>
     );
   }
@@ -252,6 +274,51 @@ export function ShipmentSections({
           onApply={(breakdown, total) => {
             onChange('DutyBreakdown', breakdown);
             onChange('DutyPct', total);
+          }}
+        />
+      )}
+      {costOpen && (
+        <LineCalculator
+          label={costCalculators[costOpen.key].name + ' calculator'}
+          title={shortLabel(costOpen)}
+          name={costCalculators[costOpen.key].name}
+          unit={
+            costUnit(costOpen) ||
+            (costOpen.key === 'InitialDesignCustomer'
+              ? currency || 'customer currency'
+              : costOpen.key === 'InitialDesignUSD'
+                ? 'USD'
+                : '')
+          }
+          percent={costOpen.kind === 'pct'}
+          headings={{
+            name: 'Description',
+            amount: costOpen.kind === 'pct' ? 'Percentage' : 'Amount',
+            add: 'Add line',
+            remove: 'Remove line'
+          }}
+          initial={costLines(
+            values[costCalculators[costOpen.key].owner] || '',
+            costOpen.key,
+            values[costOpen.key] || ''
+          )}
+          readOnly={child}
+          hint={
+            customerCosts[costOpen.key] && currency !== 'USD'
+              ? total => {
+                  const amount = quantity(total, true),
+                    fx = quantity(exchangeRate),
+                    unit = customerCosts[costOpen.key].unit;
+                  return amount && fx ? quantityDisplay(divide(amount, fx), 2) + ' USD' + (unit ? '/' + unit : '') : '';
+                }
+              : undefined
+          }
+          onClose={() => setCostOpen(null)}
+          onApply={(lines, total) => {
+            const {owner} = costCalculators[costOpen.key];
+            onChange(owner, withCostLines(values[owner] || '', costOpen.key, lines));
+            onChange(costOpen.key, total);
+            clearLegacy(costOpen.key);
           }}
         />
       )}

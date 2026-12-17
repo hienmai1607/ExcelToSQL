@@ -34,7 +34,8 @@ const listNames: Record<string, string> = {
   'admin-roles': 'User role',
   'admin-users': 'User master',
   'admin-markets': 'Market Master',
-  'admin-currencies': 'Currency Master'
+  'admin-currencies': 'Currency Master',
+  'admin-webhooks': 'Power Automate'
 };
 /** A readable page name for the trail; pages added later still read well ("new-page" → "New Page"). */
 const pageName = (page: string) =>

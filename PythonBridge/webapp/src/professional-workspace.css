@@ -199,7 +199,14 @@ summary>.field-label{font-weight:inherit}
 .shipment-cost-input.margin-cost-input select{max-width:none;width:130px;flex:0 0 130px}
 .shipment-cost-input.margin-cost-input input{width:0;flex:1 1 0}
 .shipment-cost-input.margin-cost-input>*{height:32px}
-.shipment-cost-input output{font-size:11px;min-width:64px;overflow-wrap:anywhere}
+.shipment-cost-field>output{font-size:12px;color:var(--muted);line-height:1.2}
+/* A calculated cost: amount, unit and calculator button in one box that opens the calculator. */
+.calculated-cost{display:flex;align-items:center;flex:1 1 auto;min-width:0;box-sizing:border-box;border:1px solid var(--border);border-radius:6px;background:var(--surface);padding-left:10px}
+.calculated-cost:hover,.calculated-cost:focus-within{border-color:var(--primary)}
+.app .calculated-cost input[readonly]{flex:1 1 0;width:0;min-width:3rem;cursor:pointer;text-overflow:ellipsis}
+.calculated-cost input::placeholder{color:var(--muted)}
+.calculated-cost>small{flex:none;font-size:11px;color:var(--muted);white-space:nowrap;padding-left:4px}
+.calculated-cost>.icon-button{flex:none;border:0;background:transparent;box-shadow:none}
 .opportunity-entry-dialog .shipment-entry-grid label,.opportunity-entry-dialog .packaging-entry-grid label{overflow-wrap:anywhere}
 @media(max-width:1100px){.opportunity-entry-dialog .shipment-entry-grid,.opportunity-entry-dialog .packaging-entry-grid,.opportunity-entry-dialog .packing-way-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:550px){.opportunity-entry-dialog .opportunity-entry-row{grid-template-columns:1fr}.opportunity-entry-dialog .shipment-entry-grid,.opportunity-entry-dialog .packaging-entry-grid,.opportunity-entry-dialog .packing-way-grid{grid-template-columns:1fr}.opportunity-entry-dialog .shipment-sections>section>h4,.opportunity-entry-dialog section[aria-label="Palletization request"]>h4,.opportunity-entry-dialog section[aria-label="Packing Way request"] .response-section-heading>h4{position:static;width:auto;margin-bottom:8px}}

@@ -7,11 +7,12 @@ from pathlib import Path
 from uuid import UUID, uuid4
 from zipfile import ZipFile, BadZipFile
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 from auth import AccessContext, get_access_context
 from db import get_raw_cursor
+import attachment_copy
 
 router = APIRouter(prefix="/api/packaging/items", tags=["Packaging attachments"])
 log = logging.getLogger(__name__)
@@ -99,7 +100,8 @@ def list_attachments(item_id:int, ctx:AccessContext=Depends(get_access_context))
 @router.put("/{item_id}/attachments/{upload_id}")
 async def upload(item_id:int, upload_id:UUID, request:Request,
                  filename:str=Query(...,min_length=1,max_length=255),
-                 ctx:AccessContext=Depends(get_access_context)):
+                 ctx:AccessContext=Depends(get_access_context),
+                 background:BackgroundTasks=None):
     suffix,mime=filename_info(filename)
     await run_in_threadpool(database,"EXEC dbo.usp_PackagingAttachment_Authorize ?,?,1",[ctx.username,item_id])
     length=request.headers.get("content-length")
@@ -131,6 +133,8 @@ async def upload(item_id:int, upload_id:UUID, request:Request,
         row=rows[0]
         if str(row["StorageKey"])!=key:
             final.unlink()  # confirmed idempotent replay; retain original object
+        if background is not None:
+            background.add_task(attachment_copy.copy_uploaded,str(row["ID"]))
         return {"attachment":public(row)}
     finally:
         temporary.unlink(missing_ok=True)

@@ -1,5 +1,7 @@
 # Incoterms and warehouse costs (148)
 
+The other Logistics, Co-Man and Others costs have calculators too: see [cost calculators (180)](cost-calculators.md).
+
 The alphabetical Incoterm list contains CFA (existing), CFR, CIF, CIP, CPT, DAP, DDP, DPU, EXW, FAS, FCA and FOB, without duplicates. Incoterm selection no longer hides Co-Man or other cost fields. Existing Mix parent/child ownership and loading-mode controls remain applicable.
 
 Fobbing (USD/cont) is the first Logistics field, immediately before Freight (USD/cont). Shipment cost labels use USD instead of `$` and cont instead of Container/container. Destination costs retain the actual customer currency.

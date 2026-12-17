@@ -34,6 +34,7 @@ const NPDWorkspace = lazyComponent(() => import('./npd').then(m => m.NPDWorkspac
 const NPDMasters = lazyComponent(() => import('./npd-masters').then(m => m.NPDMasters));
 const SampleTracking = lazyComponent(() => import('./sample-tracking').then(m => m.SampleTracking));
 const PackagingConfigs = lazyComponent(() => import('./packaging-configs').then(m => m.PackagingConfigs));
+const WebhookEndpoints = lazyComponent(() => import('./webhook-endpoints').then(m => m.WebhookEndpoints));
 const Administrator = lazyComponent(() => import('./administrator').then(m => m.Administrator));
 const ContainerMaster = lazyComponent(() => import('./container-master').then(m => m.ContainerMaster));
 const GradeDensityMaster = lazyComponent(() => import('./grade-density-master').then(m => m.GradeDensityMaster));
@@ -179,7 +180,8 @@ function App() {
               'admin-roles',
               'admin-users',
               'admin-markets',
-              'admin-currencies'
+              'admin-currencies',
+              'admin-webhooks'
             ].includes(tab) && (
               <header className="topbar">
                 <span>
@@ -199,6 +201,8 @@ function App() {
               <AttachmentQueue user={session.username} />
               {!tab.startsWith('admin-') && !pageAccess(session, tab) ? (
                 <p>No access is assigned for this page.</p>
+              ) : tab === 'admin-webhooks' && session.is_admin ? (
+                <WebhookEndpoints />
               ) : tab.startsWith('admin-') && session.is_admin ? (
                 <Administrator
                   key={tab}
@@ -785,7 +789,20 @@ function Opportunities({session}: {session: Session}) {
                               {text(opportunityDisplay(r, c))}
                             </button>
                           ) : c === 'HeaderStage' ? (
-                            <Badge value={r[c]} />
+                            <button
+                              type="button"
+                              className="link"
+                              aria-label={'Stage ' + text(r[c]) + ', open Stage Summary'}
+                              title="Open Stage Summary"
+                              disabled={saving}
+                              onClick={() => {
+                                open(rows);
+                                setRecipeTab(false);
+                                setStageSummary(true);
+                              }}
+                            >
+                              <Badge value={r[c]} />
+                            </button>
                           ) : c === 'ItemCount' ? (
                             <button
                               className="record-count"
@@ -931,7 +948,7 @@ function Opportunities({session}: {session: Session}) {
               }}
             />
           ) : stageSummary ? (
-            <ItemStageSummary items={items} />
+            <ItemStageSummary items={items} header={header} canEdit={canEdit} onChanged={refreshSales} />
           ) : (
             <div className="panel opportunity-items-box">
               <div className="table-wrap">

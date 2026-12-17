@@ -139,3 +139,22 @@ test('a page the user cannot open falls back to their own page', async ({page}) 
   await setup(page, './administrator-only-page', ['Opportunity']);
   await expect.poll(() => pathOf(page)).toBe('/workbench/opportunities');
 });
+
+test('a Packaging Request link from an email opens that request', async ({page}) => {
+  const request = {RequestID: 34020, RequestNumber: 'PCR-34020', OpportunityNumber: 'OPP-1', CustomerName: 'Northstar'},
+    opened: string[] = [];
+  await setup(page, './requests/PCR-34020');
+  await page.route('**/api/workbench/requests**', route => {
+    const search = new URL(route.request().url()).searchParams.get('search');
+    return route.fulfill({json: {rows: search === 'PCR-34020' ? [request] : [], total: 1}});
+  });
+  await page.route('**/api/packaging/requests**', route => {
+    opened.push(new URL(route.request().url()).searchParams.get('request_id') ?? '');
+    return route.fulfill({json: {rows: [], total: 0}});
+  });
+  await page.reload();
+  const signIn = page.getByRole('button', {name: 'Sign in', exact: true});
+  await expect(signIn.or(page.getByRole('heading', {name: 'Packaging Requests'})).first()).toBeVisible();
+  if (await signIn.isVisible()) await signIn.click();
+  await expect.poll(() => opened).toContain('34020');
+});

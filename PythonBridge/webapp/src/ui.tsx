@@ -334,6 +334,8 @@ export function Modal({
     const node = ref.current!;
     if (!hidden) {
       node.showModal();
+      // A dialog can name the control to start in.
+      node.querySelector<HTMLElement>('[data-autofocus]')?.focus();
       // The browser focuses the first control. When that is a help icon its tip would open by itself.
       if (document.activeElement?.matches('.info-tip')) {
         node.tabIndex = -1;

@@ -139,6 +139,7 @@ def sorted_grid(username, page, page_size, sort, opportunity_number=None, custom
             stage_request.SubmittedAt AS _StageSubmittedAt,stage_request.ReviewedAt AS _StageReviewedAt,
             stage_request.SalesReviewStatus AS _StageSalesReviewStatus,
             CASE WHEN @CanReadDraft=1 OR stage_request.Stage IN('Approved','Canceled') THEN stage_request.ManagerComment END AS _StageReason,
+            (SELECT TOP(1) h.Reason FROM dbo.OpportunityItemStageHistory h WHERE h.OpportunityItemID=i.ID AND h.ToStage=i.Stage ORDER BY h.ID DESC) AS _ItemStageReason,
             (SELECT TOP(1) recipe_header.RequestNumber,recipe_header.RequestedAt,recipe_item.IsOpen,recipe_item.IsLinked,
               recipe_pic.UserName PIC,recipe_item.AssignedAt,recipe_sheet.SheetNumber,recipe_sheet.ApprovalStatus,recipe_sheet.SalesReviewStatus,
               recipe_sheet.SubmittedAt,COALESCE(recipe_sheet.ApprovedAt,recipe_review.CreatedAt) ReviewedAt,

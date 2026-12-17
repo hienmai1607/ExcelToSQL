@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presales system: process flowcharts</title>
+<style>
+:root{--ink:#1d2a26;--soft:#5b6b65;--line:#d5ddd9;--paper:#fff;--ground:#f3f6f4;--accent:#1f6b52}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+header,main{max-width:1440px;margin:0 auto;padding:0 24px}
+header{padding-top:28px}
+h1{font-size:26px;margin:0 0 4px}
+header p{margin:0;color:var(--soft);max-width:80ch}
+nav{position:sticky;top:0;z-index:2;background:var(--ground);border-bottom:1px solid var(--line);margin-top:14px}
+nav div{max-width:1440px;margin:0 auto;padding:10px 24px;display:flex;flex-wrap:wrap;gap:6px 18px}
+nav a{color:var(--accent);text-decoration:none;font-weight:600;font-size:14px}
+nav a:hover,nav a:focus-visible{text-decoration:underline}
+section{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:18px 20px;margin:20px 0;scroll-margin-top:60px}
+h2{font-size:19px;margin:0 0 2px}
+section>p{margin:0 0 12px;color:var(--soft);max-width:95ch}
+.chart{overflow-x:auto}
+svg{display:block;width:100%;min-width:980px;height:auto;font-family:inherit}
+ul{margin:12px 0 0;padding-left:20px;max-width:110ch}
+li{margin:3px 0}
+.key{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:12px;font-size:13px;color:var(--soft)}
+.key span{display:inline-flex;align-items:center;gap:7px}
+.key i{width:20px;height:13px;border:1.5px solid #64766f;border-radius:3px;background:#fff}
+.key i.d{width:12px;height:12px;border-color:#a06a00;background:#fff4d9;transform:rotate(45deg);border-radius:0}
+.key i.e{border-color:#1f6b52;background:#dff1e8;border-radius:8px}
+.key i.r{height:0;border:0;border-top:2px dashed #b3382c}
+table{border-collapse:collapse;width:100%;margin-top:14px;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:7px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--soft);font-weight:600}
+@media print{
+ @page{size:A4 landscape;margin:10mm}
+ body{background:#fff;font-size:11px}nav{display:none}header,main{max-width:none;padding:0}
+ section{break-inside:avoid;break-after:page;border:0;padding:0;margin:0 0 8px}section:last-child{break-after:auto}
+ svg{min-width:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<header>
+<h1>Presales system: process flowcharts</h1>
+<p>How an Opportunity moves from entry to costing and samples, and who does each step. Reflects the application at database migration 183 (December 2026).</p>
+<div class="key"><span><i></i>Step</span><span><i class="d"></i>Decision</span><span><i class="e"></i>Result</span><span><i class="r"></i>Returned for correction</span><span>Text in capitals inside a box is the status shown in the application</span></div>
+</header>
+<nav><div id="nav"></div></nav>
+<main id="main"></main>
+<script>
+// Each chart: lanes (rows), nodes [id, column, lane, title, status, kind], edges [from.side, to.side, label, kind].
+// kind: d decision, e result. Edge kind: r returned, i information. Sides: l r t b.
+const CHARTS=[
+{id:'overview',name:'1. Overview',intro:'The complete process. Packaging and Recipe requests run in parallel, and each item needs only the requests that apply to it.',
+ lanes:['Master data','Packaging','Sales','NPD / R&D'],
+ nodes:[
+ ['m0',0,0,'Customers and Products'],['m3',3,0,'Packaging materials, prices, pallets'],['m5',5,0,'Raw prices, loss processes, ports'],
+ ['o',0,2,'Create Opportunity','Draft'],['i',1,2,'Complete items and requirements'],['q',2,2,'Create the requests needed'],
+ ['p',2,1,'Packaging Request (PCR)'],['pr',3,1,'PIC responds, manager approves'],['sr',6,1,'Tick Sample ready'],
+ ['n',2,3,'Recipe Request'],['nr',3,3,'Recipe Code, then Recipe Sheet, approved'],
+ ['d',4,2,'Sales accepts?','','d'],['t',5,2,'TCB costing'],['r',6,2,'Proposal and customer result','','e'],['s',7,3,'Sample Tracking: send parcel','','e']],
+ edges:[['m0.b','o.t'],['m3.b','pr.t'],['m5.b','t.t'],['o.r','i.l'],['i.r','q.l'],['q.t','p.b'],['q.b','n.t'],['p.r','pr.l'],['n.r','nr.l'],
+ ['pr.r','sr.l'],['pr.r','d.t'],['nr.r','d.b'],['nr.r','s.l'],['sr.r','s.t'],['d.l','pr.b','Return','r'],['d.l','nr.t','','r'],['d.r','t.l','Accept'],['t.r','r.l']],
+ notes:['TCB costing can start at any time. Packaging prices and the recipe seasoning appear in it once Sales accepts them.',
+ 'Samples do not wait for Sales. They need manager approval only.',
+ 'Everything up to costing happens while the Opportunity and its item are in Draft.']},
+{id:'packaging',name:'2. Packaging Request',intro:'From the Sales request to an accepted packaging configuration.',
+ lanes:['Sales','Packaging PIC','Packaging Manager'],
+ nodes:[['c',0,0,'Create request with due date','Assigned'],['a',1,2,'Assign PIC'],['w',2,1,'Enter response and submit','Working'],
+ ['m',3,2,'Manager approves?','Pending Review','d'],['sr',4,1,'Tick Sample ready, if a sample is needed'],['d',5,0,'Requester accepts?','Awaiting Sales','d'],
+ ['ok',6,0,'Published to the Opportunity','Approved','e'],['k',6,1,'Packaging Config (PKC) created or reused','','e']],
+ edges:[['c.r','a.t'],['a.r','w.b'],['w.r','m.t'],['m.l','w.b','Return','r'],['m.r','sr.b','Approve'],['m.r','d.b'],['d.l','w.t','Return','r'],['d.r','ok.l','Accept'],['ok.b','k.t']],
+ notes:['Response: packing layers, materials and prices, palletization, container load. It can start from an existing Packaging Config.',
+ 'The PIC cannot approve their own response (Admin can). A return always needs a reason.',
+ 'After a Sales return, the PIC submits again and the manager approves again. The Sample ready tick is removed.',
+ 'The manager can cancel a request, with a reason, until it is approved (CANCELED).',
+ 'A Mix is accepted or returned as one unit: the parent with all its children. An item can have only one open Packaging Request.']},
+{id:'recipe',name:'3. Recipe Request, Recipe Code and Recipe Sheet',intro:'Two approvals by the NPD Manager: first the recipe (Recipe Code), then its prices (Recipe Sheet).',
+ lanes:['Sales','NPD PIC','NPD Manager'],
+ nodes:[['c',0,0,'Create Recipe Request'],['x',0,1,'Or: New Recipe Code without request, or Excel upload'],['a',1,2,'Assign PIC'],
+ ['w',2,1,'Create or select Recipe Code, submit','Draft'],['m',3,2,'Recipe Code approved?','Pending','d'],
+ ['p',4,1,'Recipe Sheet: vendors and prices, submit','Price Ready / Final'],['n',5,2,'Recipe Sheet approved?','Pending','d'],
+ ['d',6,0,'Requester accepts?','Awaiting Sales','d'],['ok',7,0,'Seasoning published to TCB','Accepted','e'],['s',7,1,'Recipe sample can be sent','','e']],
+ edges:[['c.r','a.t'],['x.r','w.l'],['a.r','w.b'],['w.r','p.l','Already approved'],['w.r','m.t'],['m.l','w.b','Return','r'],['m.r','p.b','Approve'],['p.r','n.t'],['n.l','p.b','Return','r'],['n.r','d.b','Approve'],['n.r','s.b'],['d.l','p.t','Return','r'],['d.r','ok.l','Accept']],
+ notes:['The item needs Recipe confirmation switched on, Level 1 grades, net weight, annual units and estimated % awarded.',
+ 'A Recipe Code holds only the recipe, for example 10001.01. The Recipe Sheet (RCP) links it to one request item and holds the prices.',
+ 'A Recipe Code made without a request stops after its approval. It can then be selected for any request with the same nuts.',
+ 'Changing an approved recipe starts a new version, which needs its own approval.',
+ 'The manager can close a request item unless a review is pending. For a Mix, recipes are requested for the children.',
+ 'If the grades, weight or quantities change after the request, Sales cannot accept: close the item and create a new request.']},
+{id:'samples',name:'4. Sample Tracking',intro:'One record (SMP) is one parcel to one customer. It can combine samples from several Opportunities.',
+ lanes:['Sales','Packaging','NPD / R&D'],
+ nodes:[['t',0,0,'Tick Sample required, with note and date'],['pa',1,1,'Packaging Request approved by manager'],['pr',2,1,'Tick Sample ready, enter quantity'],
+ ['ra',1,2,'Recipe Sheet approved by manager'],['n',3,2,'New parcel: choose customer'],['p',4,2,'Tick the samples and enter details'],
+ ['s',5,2,'Save parcel','Preparing'],['g',6,2,'Enter courier and Dispatch Date','Dispatched','e']],
+ edges:[['t.b','pa.l','Informs','i'],['t.b','ra.l','','i'],['pa.r','pr.l'],['ra.r','n.l'],['pr.r','n.t'],['n.r','p.l'],['p.r','s.l'],['s.r','g.l']],
+ notes:['Sample required is information for the teams. It does not start or block anything.',
+ 'Recipes have no Sample ready tick, because NPD prepares and sends them.',
+ 'A Dispatch Date needs a courier and at least one sample. The AWB No. can be added later.']},
+{id:'tcb',name:'5. TCB costing',intro:'Costs one Opportunity item. The sections can be filled in any order, and results update while typing.',
+ lanes:['Source','Sales'],
+ nodes:[['a',0,0,'Raw Pricing for the item’s grades'],['b',1,0,'Process losses of the Product'],['c',2,0,'Accepted recipe'],['d',3,0,'Accepted packaging response'],['e',4,0,'Customer, ports and exchange rates'],
+ ['1',0,1,'Choose raw prices'],['2',1,1,'Check process loss'],['3',2,1,'Seasoning share and price'],['4',3,1,'Packaging and pallet cost'],['5',4,1,'Shipment, duty and other costs'],
+ ['6',5,1,'Save TCB: version snapshot'],['7',6,1,'Analysis and comparison','','e']],
+ edges:[['a.b','1.t'],['b.b','2.t'],['c.b','3.t'],['d.b','4.t'],['e.b','5.t'],['1.r','2.l'],['2.r','3.l'],['3.r','4.l'],['4.r','5.l'],['5.r','6.l'],['6.r','7.l']],
+ notes:['An item can have several saved TCB versions. Only the active version feeds the Opportunity; another one is used after Set active.',
+ 'For a Mix, product costs are entered on the children, and shipment on the parent.',
+ 'TCB can be saved only while the Opportunity and the item are in Draft.']},
+{id:'stages',name:'6. Opportunity stages',intro:'Sales records the result of each item on the Stage Summary tab. Click the Stage of an Opportunity in the list to open it.',
+ lanes:['Opportunity','Item','Item, lost or not needed'],
+ nodes:[['h1',0,0,'Draft'],['h3',4,0,'Closed','','e'],
+ ['i1',0,1,'Draft'],['i3',2,1,'Proposed'],['i4',4,1,'Awarded','','e'],['i7',2,2,'Canceled','','e'],['i6',4,2,'Lost','','e']],
+ edges:[['h1.r','h3.l','Sales closes it when every item is finished'],['i1.r','i3.l','Proposed / Back to Draft','b'],['i3.r','i4.l','Customer accepts'],['i3.r','i6.l'],['i1.b','i7.l','No longer needed'],['i3.b','i7.t']],
+ notes:['The Opportunity stays in Draft while its items are Proposed, Awarded or Lost, so the other items can still be edited.',
+ 'A Proposed item and its TCB are read-only. Back to Draft opens them again.',
+ 'Lost and Canceled need a reason. Awarded, Lost, Canceled and Closed cannot be undone.',
+ 'The children of a Mix follow their parent. If every item is Canceled, the Opportunity becomes Canceled instead of Closed.']},
+{id:'masters',name:'7. Master data',intro:'The same steps apply to every master, on screen or with a Local Update workbook where one is offered.',
+ lanes:['User','System'],
+ nodes:[['o',0,0,'Open the master page'],['e',1,0,'Edit on screen, or download and edit in Excel'],['s',2,0,'Review and save'],['d',3,1,'Valid and not changed by others?','','d'],['k',4,1,'Saved with audit log'],['u',5,0,'Available for new records','','e']],
+ edges:[['o.r','e.l'],['e.r','s.l'],['s.r','d.t'],['d.l','e.b','No: correct or refresh','r'],['d.r','k.l','Yes'],['k.r','u.b']],
+ notes:['Set a record to Block to stop new use. Requests already created keep the values they captured.'],
+ table:[['Master data','Maintained by','Used in'],
+ ['Customers','Customer access','Opportunity, Sample Tracking'],
+ ['Products, with their grades and process losses','Product access','Opportunity items'],
+ ['Raw materials, raw pricing, raw grades, unit conversions','Raw Material access','Product grades, TCB'],
+ ['Packaging materials, prices, types, dimensions, pallets, grade densities, unit conversions','Packaging','Packaging response, TCB'],
+ ['Ingredients, ingredient pricing, NPD categories, ingredient groups','NPD, NPD Manager','Recipe Code, Recipe Sheet'],
+ ['Vendors','Packaging, NPD, NPD Manager','Packaging and ingredient pricing'],
+ ['Ports of entry, product categories, process types and losses','Admin','Products, TCB'],
+ ['Container types, users, roles, markets, currencies','Admin','Whole system']],
+ after:'This shows the standard access. Roles can give a person more pages, and Admin can edit all of them.'}
+];
+const W=178,H=122,NW=142,NH=68,DW=152,DH=92,LEFT=112,esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const LANE=['#f7f9f8','#eef3f0'];
+function wrap(t,n){const out=[];let l='';for(const w of t.split(' ')){if((l+' '+w).trim().length>n){out.push(l);l=w}else l=(l+' '+w).trim()}out.push(l);return out}
+function draw(c){
+ const cols=Math.max(...c.nodes.map(n=>n[1]))+1,w=LEFT+cols*W+10,h=c.lanes.length*H,N={};
+ let s=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(c.name)}"><defs>`;
+ for(const [k,f] of [['n','#4d5f58'],['r','#b3382c']])s+=`<marker id="${c.id}${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="${f}"/></marker>`;
+ s+='</defs>';
+ c.lanes.forEach((l,i)=>{s+=`<rect x="0" y="${i*H}" width="${w}" height="${H}" fill="${LANE[i%2]}"/><rect x="0" y="${i*H}" width="${LEFT-12}" height="${H}" fill="#1f6b52" fill-opacity="${i%2?.16:.1}"/>`;
+  const t=wrap(l,12);t.forEach((x,j)=>s+=`<text x="12" y="${i*H+H/2+5+(j-(t.length-1)/2)*17}" font-size="13.5" font-weight="600" fill="#174d3c">${esc(x)}</text>`)});
+ for(const n of c.nodes)N[n[0]]={x:LEFT+n[1]*W+W/2,y:n[2]*H+H/2,d:n[5]==='d'};
+ const at=r=>{const [id,k]=r.split('.'),n=N[id],a=(n.d?DW:NW)/2,b=(n.d?DH:NH)/2;return {k,x:n.x+(k==='l'?-a:k==='r'?a:0),y:n.y+(k==='t'?-b:k==='b'?b:0)}};
+ let labels='';
+ for(const [f,t,label,k] of c.edges){const a=at(f),b=at(t),hz=x=>x.k==='l'||x.k==='r';
+  if(k==='r'&&!hz(b))b.x+=Math.sign(a.x-b.x)*22; // beside, not over, the forward arrow
+  let p=[[a.x,a.y]];
+  if(a.x!==b.x&&a.y!==b.y){ if(hz(a)&&!hz(b))p.push([b.x,a.y]);else if(!hz(a)&&hz(b))p.push([a.x,b.y]);else{const m=(a.x+b.x)/2;p.push([m,a.y],[m,b.y])} }
+  p.push([b.x,b.y]);
+  const col=k==='r'?'#b3382c':'#4d5f58',mk=c.id+(k==='r'?'r':'n');
+  s+=`<polyline points="${p.map(q=>q.join()).join(' ')}" fill="none" stroke="${col}" stroke-width="1.7"${k==='r'?' stroke-dasharray="6 4"':k==='i'?' stroke-dasharray="2 4"':''} marker-end="url(#${mk})"${k==='b'?` marker-start="url(#${mk})"`:''}/>`;
+  if(label){const q=p[1],v=p[0][0]===q[0],dir=Math.sign(q[0]-p[0][0]),len=Math.abs(q[0]-p[0][0]);
+   const straight=p.length===2,narrow=straight&&len<60,x=v?p[0][0]+7:narrow?q[0]-4:straight?(p[0][0]+q[0])/2:p[0][0]+dir*8,y=v?p[0][1]+20:p[0][1]-7;
+   labels+=`<text x="${x}" y="${y}" font-size="12" font-weight="600" fill="${col}" text-anchor="${v?'start':narrow?'end':straight?'middle':dir<0?'end':'start'}" paint-order="stroke" stroke="#f3f6f4" stroke-width="4">${esc(label)}</text>`}}
+ for(const [id,,,title,status,kind] of c.nodes){const n=N[id],d=kind==='d',e=kind==='e';
+  s+=d?`<polygon points="${n.x-DW/2},${n.y} ${n.x},${n.y-DH/2} ${n.x+DW/2},${n.y} ${n.x},${n.y+DH/2}" fill="#fff4d9" stroke="#a06a00" stroke-width="1.5"/>`
+   :`<rect x="${n.x-NW/2}" y="${n.y-NH/2}" width="${NW}" height="${NH}" rx="${e?16:5}" fill="${e?'#dff1e8':'#fff'}" stroke="${e?'#1f6b52':'#64766f'}" stroke-width="1.5"/>`;
+  const L=wrap(title,d?13:20),rows=L.length+(status?1:0),lh=d?14:15.5,y0=n.y-(rows-1)*lh/2+4;
+  L.forEach((x,j)=>s+=`<text x="${n.x}" y="${y0+j*lh}" font-size="${d?12:13}" text-anchor="middle" fill="#1d2a26">${esc(x)}</text>`);
+  if(status)s+=`<text x="${n.x}" y="${y0+L.length*lh}" font-size="10" font-weight="700" text-anchor="middle" fill="#1f6b52">${esc(status.toUpperCase())}</text>`}
+ return s+labels+'</svg>'}
+document.getElementById('nav').innerHTML=CHARTS.map(c=>`<a href="#${c.id}">${esc(c.name)}</a>`).join('');
+document.getElementById('main').innerHTML=CHARTS.map(c=>`<section id="${c.id}"><h2>${esc(c.name)}</h2><p>${esc(c.intro)}</p><div class="chart">${draw(c)}</div>
+<ul>${c.notes.map(n=>`<li>${n}</li>`).join('')}</ul>${c.table?`<table><tr>${c.table[0].map(x=>`<th>${x}</th>`).join('')}</tr>${c.table.slice(1).map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</table><p style="margin-top:8px">${c.after}</p>`:''}</section>`).join('');
+</script>
+</body>
+</html>

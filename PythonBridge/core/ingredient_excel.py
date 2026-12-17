@@ -61,7 +61,7 @@ LABELS = {
     "Vegetarian": "Vegetarian",
     "CountryOfOrigin": "Country of origin",
     "ShelfLife": "Shelf-life",
-    "MoistureMaxPct": "Moisture max (%)",
+    "MoistureMaxPct": "Moisture %",
     "MoistureMethod": "Moisture method",
     "Form": "Form",
     "StorageCondition": "Storage condition",
@@ -149,8 +149,6 @@ def attach(cur, rows):
         if not profile:
             continue
         cells = {k: profile.get(k) for k in LABELS if k in profile and k != "Allergens"}
-        if cells["MoistureMaxPct"] is not None:
-            cells["MoistureMaxPct"] = f"{float(cells['MoistureMaxPct']):g}"
         for group, key, columns in ROW_GROUPS:
             found = {r[key]: r for r in profile[group]}
             cells.update({k: found[name][part] for k, (name, part) in columns.items() if name in found})
@@ -235,8 +233,6 @@ def merge(cur, changes, source, recorded):
     values.update({k: v for k, v in changed.items() if k in DIRECT})
     if values.get("PalmOil") == "N" and changed.get("Hydrogenation") not in (None, "Not applicable"):
         raise ValueError("Hydrogenation: Palm oil is N, so this is Not applicable. Set Palm oil to Y first.")
-    if changed.get("MoistureMaxPct"):
-        values["MoistureMaxPct"] = changed["MoistureMaxPct"].removesuffix("%").strip()
     if "GroupName" in changed:
         name = changed["GroupName"]
         active = [g for g in groups(cur) if g["Status"] == "Active"]

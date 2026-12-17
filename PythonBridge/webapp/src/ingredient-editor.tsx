@@ -328,20 +328,6 @@ export function IngredientEditor({
       <input maxLength={max} value={profile.fields[key]} disabled={disabled} onChange={e => set(key, e.target.value)} />
     </label>
   );
-  const number = (key: Field, label: string, min: number, max: number, step: string) => (
-    <label>
-      {label}
-      <input
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        value={profile.fields[key]}
-        disabled={disabled}
-        onChange={e => set(key, e.target.value)}
-      />
-    </label>
-  );
   const area = (key: Field, label: string, max: number, rows = 3) => (
     <label className="ingredient-wide">
       {label}
@@ -806,7 +792,7 @@ export function IngredientEditor({
                       'e.g. 12 months'
                     )}
                   </label>
-                  {number('MoistureMaxPct', 'Moisture max (%)', 0, 100, '0.001')}
+                  {input('MoistureMaxPct', 'Moisture %', 300)}
                   {input('MoistureMethod', 'Moisture method', 300)}
                   {input('Form', 'Form', 100)}
                   {area('StorageCondition', 'Storage condition', 2000, 2)}

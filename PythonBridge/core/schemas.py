@@ -101,7 +101,7 @@ class OpportunityBatchRequest(BaseModel):
 
 
 class OpportunityStageTransitionRequest(BaseModel):
-    """Workflow command issued by PowerApps, never by the Excel editor."""
+    """Single stage step for other applications. The workbench uses opportunity_stage_api."""
 
     target_stage: str = Field(..., alias="TargetStage", min_length=1, max_length=20)
     expected_row_version: str = Field(..., alias="ExpectedRowVersion")

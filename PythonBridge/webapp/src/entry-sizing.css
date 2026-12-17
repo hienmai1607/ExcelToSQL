@@ -77,48 +77,25 @@
   width: auto;
 }
 
-/* Shipment, logistics, Co-Man and Others: money and counts compact, percentages smaller,
-   choices medium, free text (Payment term) medium-wide. */
-.opportunity-entry-dialog .shipment-entry-grid > :has(input[inputmode='decimal'], input[inputmode='numeric']) {
-  min-width: var(--entry-money);
-  width: max-content;
+/* Shipment, Logistics, Co-Man and Others share one set of columns (at most seven), so the boxes of all
+   four rows line up. Margin (basis + value), Payment term and Port of Entry take two columns. */
+.opportunity-entry-dialog .shipment-entry-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(max(10.75rem, (100% - 6 * 14px) / 7), 1fr)) !important;
+  gap: 10px 14px !important;
 }
-.opportunity-entry-dialog .shipment-entry-grid > :has(input[inputmode='numeric']) {
-  /* Whole counts such as Interest days. */
-  min-width: var(--entry-number);
-  width: max-content;
+.opportunity-entry-dialog .shipment-entry-grid > * {
+  width: auto;
 }
-.opportunity-entry-dialog .shipment-entry-grid > :has(input[aria-label$='%'], input[aria-label$='% *']) {
-  min-width: var(--entry-pct);
-  width: max-content;
+.opportunity-entry-dialog .shipment-entry-grid > :is(.margin-cost-field, .initial-design-field, :has(.add-master-button)) {
+  grid-column: span 2 !important;
 }
-.opportunity-entry-dialog .shipment-entry-grid > :has(input[inputmode]):has(.icon-button) {
-  /* Duty % and WH Cost: the value plus its calculator button. */
-  min-width: calc(var(--entry-money) + 36px);
-  width: max-content;
+@media (min-width: 1500px) {
+  /* Wide enough for an amount and its currency in one column, which keeps Others on one row. */
+  .opportunity-entry-dialog .shipment-entry-grid > .initial-design-field {
+    grid-column: span 1 !important;
+  }
 }
-.opportunity-entry-dialog .shipment-entry-grid > :has(input[inputmode]):has(select) {
-  /* Initial Design: the amount plus its currency choice. */
-  min-width: calc(var(--entry-money) + 72px);
-  width: max-content;
-}
-.opportunity-entry-dialog .shipment-cost-input > input {
-  flex: 1 1 auto;
-  min-width: 5rem;
-}
-.opportunity-entry-dialog .shipment-entry-grid > :has(select):not(:has(input)) {
-  min-width: var(--entry-choice);
-  width: max-content;
-}
-.opportunity-entry-dialog .shipment-entry-grid > :has(select):has(.add-master-button) {
-  /* A master choice with its edit button (Port of Entry): room for typical port names. */
-  min-width: calc(16rem + 36px);
-}
-.opportunity-entry-dialog .shipment-entry-grid > :has(input[inputmode='text']) {
-  min-width: var(--entry-text);
-  width: max-content;
-}
-
 /* Hook for percentages that have no accessible label to match (Estimated award %). */
 .opportunity-entry-dialog .opportunity-product-fields .opportunity-numbers > label.entry-pct:has(input) {
   /* Wide enough to keep "Estimated award %" on one line. */
@@ -176,10 +153,21 @@
     width: auto;
     max-width: none;
   }
+  .opportunity-entry-dialog .shipment-entry-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .app .opportunity-entry-dialog .shipment-entry-grid .calculated-cost input[readonly] {
+    min-width: 2.5rem;
+  }
   /* On phone widths a long label wraps rather than widening its field past the screen. */
   .opportunity-entry-dialog :is(.opportunity-header-fields, .opportunity-product-fields, .shipment-entry-grid, .pallet-requirement-grid) .field-label {
     white-space: normal;
   }
+}
+
+/* Shipment labels are short; on a narrow column they wrap rather than run into the next one. */
+.opportunity-entry-dialog .shipment-entry-grid .field-label {
+  white-space: normal;
 }
 
 /* Dates keep their own control: the visible text box fills the date field and the native picker stays

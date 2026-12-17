@@ -4,6 +4,7 @@ export const childOtherKeys = new Set([
   'InitialDesignUSD',
   'InitialDesignCustomer',
   'OtherFixedCostsUSD',
+  'OthersBreakdown',
   'InterestPct',
   'InterestDays',
   'InterestMonths',

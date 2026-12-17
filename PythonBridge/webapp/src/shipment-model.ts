@@ -1,3 +1,4 @@
+import {costMismatch, sentCostLines} from './cost-lines';
 import {dutyLines, dutyTotal, dutyDisplay} from './duty-model';
 import type {Row} from './api';
 import {allowedContainerTypes, containerTypes} from './container-loading';
@@ -58,9 +59,9 @@ export const costSections: {title: string; fields: CostField[]}[] = [
   }
 ];
 export const fields = costSections.flatMap(s => s.fields);
+const breakdownKeys = ['WHCostBreakdown', 'DutyBreakdown', 'CostBreakdown', 'OthersBreakdown'];
 const keys = [
-  'WHCostBreakdown',
-  'DutyBreakdown',
+  ...breakdownKeys,
   'PaymentTermDays',
   'Incoterm',
   'PortOfEntryID',
@@ -90,9 +91,7 @@ export function shipmentValues(raw?: unknown): Record<string, string> {
   const values = Object.fromEntries(
     keys.map(key => [
       key,
-      (key === 'WHCostBreakdown' || key === 'DutyBreakdown') && data[key] != null
-        ? JSON.stringify(data[key])
-        : String(data[key] ?? '')
+      breakdownKeys.includes(key) && data[key] != null ? JSON.stringify(data[key]) : String(data[key] ?? '')
     ])
   );
   if (data.InterestDays == null && data.InterestMonths != null)
@@ -108,10 +107,10 @@ export function shipmentPayload(values: Record<string, string>, scope: ShipmentS
     key => scope === 'all' || (scope === 'child-others' ? childOtherKeys.has(key) : !childOtherKeys.has(key))
   );
   if (!selectedKeys.some(key => key !== 'MarginMode' && values[key])) return null;
-  return Object.fromEntries(
+  const payload: Record<string, unknown> = Object.fromEntries(
     selectedKeys.map(key => [
       key,
-      key === 'WHCostBreakdown' || key === 'DutyBreakdown'
+      breakdownKeys.includes(key)
         ? values[key]
           ? JSON.parse(values[key])
           : null
@@ -129,6 +128,9 @@ export function shipmentPayload(values: Record<string, string>, scope: ShipmentS
               : values[key]
     ])
   );
+  for (const owner of ['CostBreakdown', 'OthersBreakdown'])
+    if (payload[owner]) payload[owner] = sentCostLines(values[owner], key => payload[key] != null);
+  return payload;
 }
 export function fixedCost(value: string) {
   if (!/^\d+(\.\d{1,2})?$/.test(value)) return value;
@@ -167,6 +169,8 @@ export function shipmentError(
     const total = dutyTotal(dutyLines(values.DutyBreakdown, ''));
     if (total === null || total !== dutyDisplay(values.DutyPct || '')) return 'Duty % must match its tax lines.';
   }
+  const mismatch = costMismatch(values);
+  if (mismatch) return mismatch + ' must match its calculator lines.';
   if (values.MarginMode && !['Percent', 'USDPerLb'].includes(values.MarginMode)) return 'Choose a Margin basis.';
   for (const field of [
     ...fields,

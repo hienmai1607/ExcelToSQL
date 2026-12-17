@@ -26,6 +26,7 @@ def stage_summary(row):
         "SubmittedAt": str(row.pop("_StageSubmittedAt", None) or ""),
         "ReviewedAt": str(row.pop("_StageReviewedAt", None) or ""),
         "Reason": row.pop("_StageReason", None),
+        "ItemReason": row.pop("_ItemStageReason", None),
         "TCBSaved": bool(inputs),
         "TCBCalculated": saved.get("ProductUSDPerLb") is not None,
         "ShipmentSaved": bool(shipping),

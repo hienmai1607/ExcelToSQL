@@ -77,6 +77,8 @@ from business_deletion_api import router as business_deletion_router
 app.include_router(business_deletion_router)
 from grade_density_api import router as grade_density_router
 app.include_router(grade_density_router)
+from webhook_endpoints_api import router as webhook_endpoints_router
+app.include_router(webhook_endpoints_router)  # before /api/administrator/{entity}
 app.include_router(administrator_router)
 app.include_router(opportunity_changes_router)
 app.include_router(packaging_changes_router)
@@ -95,6 +97,8 @@ app.include_router(npd_router)
 app.include_router(npd_masters_router)
 from sales_response_review import router as sales_response_review_router
 app.include_router(sales_response_review_router)
+from opportunity_stage_api import router as opportunity_stage_router
+app.include_router(opportunity_stage_router)
 from sample_tracking_api import router as sample_tracking_router, request_router as sample_ready_router
 app.include_router(sample_tracking_router)
 app.include_router(sample_ready_router)
