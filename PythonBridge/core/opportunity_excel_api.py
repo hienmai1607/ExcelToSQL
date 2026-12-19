@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import Literal
 from auth import AccessContext, get_access_context
 from packaging_api import require, execute
-from opportunity_views import OpportunityViews, OpportunityView, HEADER_COLUMNS, VIEW_ITEM_COLUMNS, sorted_grid
+from opportunity_views import OpportunityViews, OpportunityView, HEADER_COLUMNS, VIEW_ITEM_COLUMNS, sorted_grid, status_grid
 from packaging_fields import OPPORTUNITYITEM_FIELDS, PARENT_LOGISTICS_FIELDS
 from product_excel_api import sheet, header_styles
 from shipment_columns import SHIPMENT_COLUMNS, SHIPMENT_LABELS, shipment_columns
@@ -73,7 +73,9 @@ def read_page(body,ctx):
   if values.get(key):
    try:date.fromisoformat(values[key])
    except ValueError:raise HTTPException(422,"Use YYYY-MM-DD for bid date filters.")
- data=sorted_grid(ctx.username,body.page,body.page_size,json.dumps([s.model_dump() for s in header.sort]) if header else "[]",
+ # The stage filter may be a work status (work_status.py); status_grid filters on it. The workbook keeps the
+ # stored Stage column, which Local Update needs to know what can be edited, so it sorts on that column.
+ data=status_grid(ctx.username,body.page,body.page_size,status_sort=False,sort=json.dumps([s.model_dump() for s in header.sort]) if header else "[]",
   **{k:values.get(k) or None for k in ("opportunity_number","customer_name","stage","bid_open_from","bid_open_to","created_by")})
  # Header pagination guarantees that no document is split across pages.
  if body.views.items and body.views.items.sort:

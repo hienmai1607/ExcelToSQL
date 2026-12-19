@@ -125,7 +125,7 @@ def item_read(username,request_id,page,size,stage,opportunity_number,sort,reques
         ;WITH Items AS (SELECT i.ID ItemID,i.RequestID,i.OpportunityItemID,oi.ProductID,i.ProductCode,i.ItemDescription,i.AnnualUnit,oi.MixChildNumber,
           CASE WHEN @CanReadDraft=1 OR i.Stage IN('Approved','Awaiting Sales') THEN i.SameConfig END SameConfig,
           CASE WHEN @CanReadDraft=1 OR parent_container.Stage IN('Approved','Awaiting Sales') THEN parent_container.SameConfig END MixSameConfig,
-          i.PackagingRequirement,i.Stage ItemStage,i.PICUserID,pic.UserName PIC,
+          i.PackagingRequirement,i.Stage ItemStage,oi.Stage OpportunityItemStage,i.PICUserID,pic.UserName PIC,
           CASE WHEN i.Stage IN('Approved','Awaiting Sales') THEN reviewer.UserName END ApprovedByName,
           @CanReadDraft AS NutDensityDefaultsVisible,i.ProductName,i.WeightGrams,i.Category,i.Grade,i.MixRatioPct,oi.ParentItemID,i.ProductMixSnapshot,
           CASE WHEN @CanReadDraft=1 OR i.Stage IN('Approved','Awaiting Sales') THEN COALESCE(i.ApplicableNetWeightGrams,i.WeightGrams) END ApplicableNetWeightGrams,

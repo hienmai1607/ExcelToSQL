@@ -67,7 +67,7 @@ export const headerLabels: Record<string, string> = {
   BidOpen: 'Bid open',
   BidClose: 'Bid close',
   EstimateDeliveryDate: 'Estimate Delivery Date',
-  HeaderStage: 'Stage',
+  HeaderStage: 'Status',
   ItemCount: 'Items',
   CustomerCurrencyCode: 'Customer currency',
   ExchangeRateVNDPerUSD: 'Exchange rate VND per USD',
@@ -77,7 +77,7 @@ export const itemLabels = itemFieldLabels('opportunity');
 export const opportunityFilters: Record<string, string> = {
   opportunity_number: 'Opportunity number',
   customer_name: 'Customer',
-  stage: 'Stage',
+  stage: 'Status',
   bid_open_from: 'Bid open from',
   bid_open_to: 'Bid open to',
   created_by: 'Created by'

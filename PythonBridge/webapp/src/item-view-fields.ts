@@ -145,7 +145,8 @@ export function itemFieldGroups(
       fields: {
         ...productFields,
         ...(domain === 'opportunity'
-          ? {EstPctAwarded: 'Estimated award %', ShelfPrice: 'Shelf price'}
+          ? // The Opportunity grid shows the work status (work-status.tsx) in this column, not the stored stage.
+            {ItemStage: 'Status', EstPctAwarded: 'Estimated award %', ShelfPrice: 'Shelf price'}
           : {PIC: 'Current PIC'})
       }
     },

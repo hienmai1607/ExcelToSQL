@@ -8,13 +8,13 @@ PAGES = {
  "raw-materials":"Raw Material","raw-prices":"Raw Pricing","raw-grades":"Raw Grade Master",
  "categories":"Category Master","loss-processes":"Process Types","loss-defaults":"Loss Process Master","ports":"Ports of Entry",
  "vendors":"Vendors","conversions":"Unit Conversions","uoms":"Units of Measure",
- "ingredients":"Ingredients Master","ingredient-prices":"Ingredient Pricing","recipe-requests":"Recipe Requests","recipe-sheets":"Recipe Sheets","npd-categories":"NPD Category","ingredient-groups":"Ingredient Group","sample-tracking":"Sample Tracking"}
+ "ingredients":"Ingredients Master","ingredient-prices":"Ingredient Pricing","recipe-requests":"Recipe Requests","recipe-sheets":"Recipe Sheets","npd-categories":"NPD Category","ingredient-groups":"Ingredient Group","sample-tracking":"Sample Tracking","overview":"Overview"}
 ADMIN_EDIT_ONLY = {"containers"}
 SCOPES = {"Admin","Customer","Product","Opportunity","Packaging","PackagingManager","RawMaterial","NPD","NPDManager"}
 DEFAULTS = {
  "Customer":{"customers":"edit","ports":"display"},
  "Product":{"products":"edit","categories":"display","loss-processes":"display","loss-defaults":"display"},
- "Opportunity":{"opportunities":"edit","requests":"display","packaging-configs":"display","recipe-requests":"display","recipe-sheets":"display","sample-tracking":"display","ports":"display","loss-processes":"display","loss-defaults":"display"},
+ "Opportunity":{"opportunities":"edit","overview":"display","requests":"display","packaging-configs":"display","recipe-requests":"display","recipe-sheets":"display","sample-tracking":"display","ports":"display","loss-processes":"display","loss-defaults":"display"},
  "NPD":{**{k:"edit" for k in ("ingredients","ingredient-prices","recipe-sheets","npd-categories","ingredient-groups")},"recipe-requests":"display","vendors":"edit","uoms":"display","sample-tracking":"edit"},
  "NPDManager":{**{k:"edit" for k in ("ingredients","ingredient-prices","recipe-sheets","recipe-requests","npd-categories","ingredient-groups")},"vendors":"edit","uoms":"display","sample-tracking":"edit"},
  "Packaging":{**{k:"edit" for k in ("grade-densities","requests","materials","prices","packaging-types","packaging-dimensions","pallets","containers","vendors","conversions")},"packaging-configs":"display","sample-tracking":"display"},
@@ -31,7 +31,7 @@ def permission_scopes(permissions):
  result=set()
  for page,level in permissions.items():
   if level=="none":continue
-  if page in ("packaging-configs","sample-tracking"):continue # grants no workflow scope
+  if page in ("packaging-configs","sample-tracking","overview"):continue # grants no workflow scope
   if page=="opportunities":result.add("Opportunity")
   elif page in ("customers","ports"):result.add("Customer")
   elif page in ("products","categories"):result.add("Product")
@@ -91,7 +91,7 @@ def route_pages(path):
  "raw-materials":"raw-materials","raw-prices":"raw-prices","raw-grades":"raw-grades","unit-conversions":"conversions",
  "pallets":"pallets","packaging-types":"packaging-types","packaging-dimensions":"packaging-dimensions",
  "categories":"categories","loss-defaults":"loss-defaults","loss-processes":"loss-processes","ports":"ports",
- "packaging-configs":"packaging-configs","sample-tracking":"sample-tracking"}
+ "packaging-configs":"packaging-configs","sample-tracking":"sample-tracking","overview":"overview"}
  if resource in simple:return (simple[resource],)
  if resource=="raw" and len(parts)>2:return ({"material":"raw-materials","price":"raw-prices","grade":"raw-grades"}.get(parts[2],""),)
  if resource=="packaging":

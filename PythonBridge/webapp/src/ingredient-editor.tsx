@@ -51,6 +51,7 @@ const FIELDS = [
   'FlavouringSubstances',
   'PalmOil',
   'Hydrogenation',
+  'AllergenComments',
   'GMO',
   'Irradiation',
   'ETO',
@@ -669,18 +670,28 @@ export function IngredientEditor({
             <>
               <section className="ingredient-section">
                 <h3>Allergens</h3>
-                <div className="grade-view-tabs segmented" role="group" aria-label="Allergen status">
-                  {['Not reviewed', 'None', 'Contains'].map(status => (
-                    <button
-                      key={status}
-                      type="button"
-                      aria-pressed={profile.allergenStatus === status}
-                      disabled={disabled}
-                      onClick={() => setProfile(p => ({...p, allergenStatus: status}))}
-                    >
-                      {status}
-                    </button>
-                  ))}
+                <div className="control-row">
+                  <div className="grade-view-tabs segmented" role="group" aria-label="Allergen status">
+                    {['Not reviewed', 'None', 'Contains'].map(status => (
+                      <button
+                        key={status}
+                        type="button"
+                        aria-pressed={profile.allergenStatus === status}
+                        disabled={disabled}
+                        onClick={() => setProfile(p => ({...p, allergenStatus: status}))}
+                      >
+                        {status}
+                      </button>
+                    ))}
+                  </div>
+                  {grow(
+                    'Allergen comments',
+                    'Comments about the allergens, e.g. may contain traces, source of the information',
+                    2000,
+                    profile.fields.AllergenComments,
+                    value => set('AllergenComments', value),
+                    'Comments (optional), e.g. may contain traces of milk'
+                  )}
                 </div>
                 {profile.allergenStatus === 'Contains' && (
                   <div className="ingredient-allergens">

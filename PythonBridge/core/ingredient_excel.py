@@ -42,6 +42,7 @@ YES_NO = ("PalmOil", "GMO", "Irradiation", "ETO", "Vegan", "Vegetarian")
 LABELS = {
     "IngredientNo": "No (blank = next number)",
     "Allergens": "Allergens (None, Not reviewed, or names: Milk, Egg)",
+    "AllergenComments": "Allergen comments",
     "NewSupplierName": "New vendor name (adds to Vendors)",
     "SupplierCode": "NPD Code (vendor; shared by its ingredients)",
     "Manufacturer": "Manufacturer",

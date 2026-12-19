@@ -111,3 +111,53 @@ test('display access has no stage buttons', async ({page}) => {
   await expect(page.getByRole('button', {name: 'Mark as Proposed'})).toHaveCount(0);
   await expect(page.getByRole('button', {name: 'Close Opportunity', exact: true})).toHaveCount(0);
 });
+
+test('an item is put on hold with a reason, then resumed or abandoned', async ({page}) => {
+  const {sent, state} = await setup(page, [item(1, {ItemStage: 'Proposed'})]);
+  await card(page, '1').getByRole('button', {name: 'Put on hold'}).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', {name: 'Put on hold'})).toBeDisabled();
+  await dialog.getByLabel('Stage reason').fill('Customer budget review');
+  state.rows = [
+    item(1, {ItemStage: 'On hold', StageSummaryJSON: JSON.stringify({ItemReason: 'Customer budget review'})})
+  ];
+  await dialog.getByRole('button', {name: 'Put on hold'}).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent[0]).toMatchObject({path: '/api/opportunity/items/1/stage', body: {Action: 'Hold'}});
+  await expect(card(page, '1')).toContainText('On hold - Customer budget review');
+  await expect(card(page, '1').getByRole('button', {name: 'Awarded', exact: true})).toHaveCount(0);
+  await card(page, '1').getByRole('button', {name: 'Resume'}).click();
+  await expect(dialog.getByRole('button', {name: 'Resume'})).toBeEnabled();
+  await dialog.getByRole('button', {name: 'Go back'}).click();
+  await card(page, '1').getByRole('button', {name: 'Abandon'}).click();
+  await expect(dialog.getByRole('button', {name: 'Abandon'})).toBeDisabled();
+  await dialog.getByLabel('Stage reason').fill('No reply for 6 months');
+  await dialog.getByRole('button', {name: 'Abandon'}).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1].body).toMatchObject({Action: 'Abandon', Reason: 'No reply for 6 months'});
+});
+
+test('the whole Opportunity is put on hold and resumed', async ({page}, info) => {
+  const {sent, state} = await setup(page, [item(1, {ItemStage: 'Proposed'}), item(2)]);
+  await page.getByRole('button', {name: 'Put Opportunity on hold'}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Stage reason').fill('Tender moved to Q3');
+  const held = {HeaderStage: 'On hold', ItemStage: 'On hold'};
+  state.rows = [item(1, held), item(2, held)];
+  await dialog.getByRole('button', {name: 'Put Opportunity on hold'}).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent[0]).toMatchObject({
+    path: '/api/opportunity/5/stage',
+    body: {Action: 'Hold', Reason: 'Tender moved to Q3', RowVersion: 'AAAAAAAAAAU='}
+  });
+  await expect(page.getByText('Opportunity on hold')).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Close Opportunity', exact: true})).toHaveCount(0);
+  await expect(card(page, '1').getByRole('button', {name: 'Resume'})).toHaveCount(0);
+  await expect(card(page, '1').getByRole('button', {name: 'Abandon'})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Abandon Opportunity'})).toBeVisible();
+  await page.screenshot({path: info.outputPath('on-hold.png')});
+  await page.getByRole('button', {name: 'Resume Opportunity'}).click();
+  await dialog.getByRole('button', {name: 'Resume Opportunity'}).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1].body).toMatchObject({Action: 'Resume', Reason: null});
+});

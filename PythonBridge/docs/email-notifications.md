@@ -18,6 +18,9 @@ When a Packaging or Recipe Request needs someone to act, the app sends a message
 | Recipe Sheet returned by Sales | PIC and NPD Managers | Recipe Sheet |
 | Recipe Code submitted | NPD Managers | Recipe Code |
 | Recipe Code approved or returned | The person who submitted it | Recipe Code |
+| Request on hold, because Sales put the Opportunity item on hold | PIC and the managers of that team | Packaging or Recipe Request |
+| Request resumed by Sales | PIC and the managers of that team | Packaging or Recipe Request |
+| Request canceled, because Sales canceled or abandoned the item | PIC and the managers of that team | Packaging or Recipe Request |
 
 - Nobody gets an email about their own action. If that leaves nobody, there is no email.
 - A new request is one email, also with several items. After that there is one email for each product; a Mix product and its children count as one. Recipe Codes submitted or approved together are one email.

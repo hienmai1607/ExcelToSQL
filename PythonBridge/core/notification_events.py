@@ -22,4 +22,7 @@ EVENTS = {
     "RecipeSalesReturned": Event("Recipe Sheet returned by Sales", "PIC and NPD Managers"),
     "RecipeCodeSubmitted": Event("Recipe Code submitted", "NPD Managers"),
     "RecipeCodeReviewed": Event("Recipe Code approved or returned", "The person who submitted it"),
+    "RequestsOnHold": Event("Request on hold because Sales put the item on hold", "PIC and the managers of that team"),
+    "RequestsResumed": Event("Request resumed by Sales", "PIC and the managers of that team"),
+    "RequestsCanceled": Event("Request canceled because Sales canceled or abandoned the item", "PIC and the managers of that team"),
 }

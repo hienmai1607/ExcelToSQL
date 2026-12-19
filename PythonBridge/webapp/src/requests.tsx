@@ -450,7 +450,10 @@ export function Requests({canAssign, user}: {canAssign: boolean; user: string}) 
                         {itemColumns.map(c => (
                           <td key={c}>
                             {c === 'ItemStage' ? (
-                              <Badge value={r[c]} />
+                              <>
+                                <Badge value={r[c]} />
+                                {r.OpportunityItemStage === 'On hold' && <Badge value="On hold" />}
+                              </>
                             ) : c === 'ProductCode' ? (
                               <>
                                 <button

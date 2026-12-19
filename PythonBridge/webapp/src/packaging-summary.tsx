@@ -44,6 +44,7 @@ function Layers({
   title,
   exchange,
   focus = false,
+  wide = false,
   allocated,
   label = 'Total packaging / smallest unit'
 }: {
@@ -51,12 +52,16 @@ function Layers({
   title: string;
   exchange: OpportunityCurrency;
   focus?: boolean;
+  wide?: boolean;
   allocated?: Cost;
   label?: string;
 }) {
   const price = (cost: Cost) => summaryCostDisplay(cost, exchange);
   return (
-    <section className={'summary-product' + (focus ? ' summary-focused' : '')} aria-label={title}>
+    <section
+      className={'summary-product' + (focus ? ' summary-focused' : '') + (wide ? ' summary-wide' : '')}
+      aria-label={title}
+    >
       <h3>{title}</h3>
       {!product.layers.length ? (
         <p className="summary-unavailable">No visible packaging response. Cost is incomplete.</p>
@@ -255,6 +260,33 @@ function Logistics({
     </section>
   );
 }
+/** The figures people look for first, above the tree. */
+function KeyFigures({summary, price}: {summary: Summary; price: (cost: Cost) => string}) {
+  const layers = summary.root.layers,
+    last = layers[layers.length - 1];
+  const figures: [string, string][] = [
+    [
+      summary.mix ? 'Total packaging / mix unit' : 'Total packaging / smallest unit',
+      price(summary.mix ? summary.totalPerMix : summary.root.ownPerUnit)
+    ],
+    ['Packaging layers', layers.length ? layers.map(l => l.order).join(' → ') : '—'],
+    [
+      summary.mix ? 'Mix units in the last layer' : 'Smallest units in the last layer',
+      last ? quantityDisplay(last.units) : '—'
+    ]
+  ];
+  if (summary.mix) figures.splice(1, 0, ['Child products', String(summary.children.length)]);
+  return (
+    <dl className="summary-key-figures" aria-label="Key figures">
+      {figures.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 export function PackagingSummary({
   row,
   rows,
@@ -315,12 +347,15 @@ export function PackagingSummary({
         ) : (
           summary && (
             <>
-              <p className="summary-disclaimer">
-                Read-only summary of saved PCR packaging and Opportunity commercial costs. Packaging subtotals exclude
-                pallet cost, Fobbing and Freight; these are shown separately. Prices are shown in VND / USD when
-                captured VND pricing contributes, otherwise USD only, using Opportunity exchange rates; monetary values
-                are rounded to 2 decimals for display only.
-              </p>
+              <KeyFigures summary={summary} price={price} />
+              <details className="summary-disclaimer">
+                <summary>
+                  Read-only. Packaging costs exclude pallet cost, Fobbing and Freight, which are shown apart.
+                </summary>
+                Saved PCR packaging and Opportunity commercial costs. Prices show VND / USD when a captured VND price is
+                used, otherwise USD only, with the Opportunity exchange rates. Amounts are rounded to 2 decimals for
+                display only.
+              </details>
               {summary.issues.length > 0 && (
                 <div className="summary-warnings" role="status">
                   <strong>Cost summary is incomplete.</strong>
@@ -367,6 +402,7 @@ export function PackagingSummary({
                   product={summary.root}
                   title={(summary.mix ? 'Mix Product: ' : '') + productName(summary.root.row)}
                   allocated={summary.totalPerMix}
+                  wide
                   label={summary.mix ? 'Total packaging / mix unit' : 'Total packaging / smallest unit'}
                 />
                 {summary.root.layers.length > 0 && (

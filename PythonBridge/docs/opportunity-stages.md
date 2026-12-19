@@ -8,12 +8,17 @@ Sales records the result of each item on the **Stage Summary** tab. Click the St
 | Back to Draft | Proposed | The item and its TCB can be edited again |
 | Awarded | Proposed | Cannot be undone |
 | Lost | Proposed | Needs a reason; cannot be undone |
-| Cancel item | Draft or Proposed | Needs a reason; cannot be undone |
-| Close Opportunity | every item Awarded, Lost or Canceled | Cannot be undone |
+| Put on hold | Draft or Proposed | Needs a reason. The item and its TCB become read-only |
+| Resume | On hold | Back to the stage the item had before |
+| Abandon | Draft, Proposed or On hold | Needs a reason; cannot be undone |
+| Cancel item | Draft, Proposed or On hold | Needs a reason; cannot be undone |
+| Close Opportunity | every item Awarded, Lost, Canceled or Abandoned | Cannot be undone |
+
+The whole Opportunity can also be put on hold, resumed or abandoned: see [On hold and Abandoned](opportunity-on-hold-abandoned.md).
 
 - The Opportunity stays in Draft until it is closed, so items that are not yet proposed can still be edited.
 - The children of a Mix follow their parent.
-- Closing an Opportunity whose items are all Canceled makes it Canceled instead of Closed.
+- Closing an Opportunity whose items are all Canceled makes it Canceled instead of Closed. When they are all Abandoned or Canceled, it becomes Abandoned.
 - Mark as Proposed, Awarded, Lost and Cancel item warn about open Packaging or Recipe Requests. Mark as Proposed also warns when the TCB Review is not complete. The warnings do not block the change.
 
 ## How it works

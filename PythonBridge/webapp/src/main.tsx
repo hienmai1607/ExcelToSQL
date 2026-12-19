@@ -33,6 +33,7 @@ import {goTo, readRoute, useRoute} from './route';
 const NPDWorkspace = lazyComponent(() => import('./npd').then(m => m.NPDWorkspace));
 const NPDMasters = lazyComponent(() => import('./npd-masters').then(m => m.NPDMasters));
 const SampleTracking = lazyComponent(() => import('./sample-tracking').then(m => m.SampleTracking));
+const Overview = lazyComponent(() => import('./overview').then(m => m.Overview));
 const PackagingConfigs = lazyComponent(() => import('./packaging-configs').then(m => m.PackagingConfigs));
 const WebhookEndpoints = lazyComponent(() => import('./webhook-endpoints').then(m => m.WebhookEndpoints));
 const Administrator = lazyComponent(() => import('./administrator').then(m => m.Administrator));
@@ -84,6 +85,7 @@ import {WorkspaceSidebar, navigablePage} from './workspace-sidebar';
 import './professional-workspace.css';
 import './workspace-refinements.css';
 import './editor-typography.css';
+import {LATE, STATUS_HELP, WORK_STATUSES, WorkStatus} from './work-status';
 import {AttachmentQueue, ItemAttachments, stageFiles, bindFiles, discardStaged, type PickedFile} from './attachments';
 
 const empty: Page = {rows: [], page: 1, total: 0};
@@ -153,6 +155,7 @@ function App() {
               'recipe-sheets',
               'recipe-codes',
               'sample-tracking',
+              'overview',
               'npd-categories',
               'ingredient-groups',
               'grade-densities',
@@ -224,6 +227,8 @@ function App() {
                 <NPDMasters key={tab} entity={tab} canWrite={pageAccess(session, tab, true)} />
               ) : tab === 'sample-tracking' ? (
                 <SampleTracking />
+              ) : tab === 'overview' && canSales ? (
+                <Overview />
               ) : tab === 'packaging-configs' ? (
                 <PackagingConfigs />
               ) : tab === 'containers' && session.is_admin ? (
@@ -373,18 +378,31 @@ function Opportunities({session}: {session: Session}) {
   }
   const groups = Array.from(grouped.values());
   const salesReviews = useSalesReviews(selected?.[0] ? Number(selected[0].OpportunityID) : undefined);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  // Reload the list and the open Opportunity. A change can move the open Opportunity out of the list's
+  // filter (for example Propose under the "Ready to propose" status filter); it is then read on its own, so
+  // its details stay open with fresh values.
+  const refreshList = () =>
+    api
+      .opportunities(page, size, {...filters, sort: headerSort})
+      .then(async fresh => {
+        setData(fresh);
+        const current = selectedRef.current?.[0];
+        if (!current) return;
+        const id = Number(current.OpportunityID),
+          mine = (rows: Row[]) => rows.filter(row => Number(row.OpportunityID) === id);
+        let rows = mine(fresh.rows);
+        if (!rows.length)
+          rows = mine(
+            (await api.opportunities(1, 25, {opportunity_number: String(current.OpportunityNumber ?? '')})).rows
+          );
+        if (rows.length) setSelected(rows);
+      })
+      .catch(e => setError(e.message));
   const refreshSales = () => {
     salesReviews.refresh();
-    if (selected)
-      void api
-        .opportunities(page, size, {...filters, sort: headerSort})
-        .then(fresh => {
-          setData(fresh);
-          setSelected(current =>
-            current ? fresh.rows.filter(row => Number(row.OpportunityID) === Number(current[0].OpportunityID)) : null
-          );
-        })
-        .catch(e => setError(e.message));
+    if (selected) void refreshList();
   };
   const header = selected?.[0];
   const items = mixItemTree(
@@ -572,19 +590,7 @@ function Opportunities({session}: {session: Session}) {
             setAllLossRows(null);
             if (itemSettingsSaved.current) {
               itemSettingsSaved.current = false;
-              api
-                .opportunities(page, size, {...filters, sort: headerSort})
-                .then(fresh => {
-                  setData(fresh);
-                  setSelected(current => {
-                    if (!current) return null;
-                    const matching = fresh.rows.filter(
-                      r => Number(r.OpportunityID) === Number(current[0]?.OpportunityID)
-                    );
-                    return matching.length ? matching : current;
-                  });
-                })
-                .catch(e => setError(e.message));
+              void refreshList();
             }
           }}
           onSaved={(id, version) => {
@@ -683,14 +689,21 @@ function Opportunities({session}: {session: Session}) {
               {opportunityFilters[f]}
               {f === 'stage' ? (
                 <select
-                  aria-label="Stage"
+                  aria-label="Status"
                   value={headerView.view.values?.[f] || ''}
                   onChange={e => headerView.setView(v => ({...v, values: {...v.values, [f]: e.target.value}}))}
                 >
-                  <option value="">All stages</option>
-                  {['Draft', 'In progress', 'Closed', 'Canceled'].map(x => (
-                    <option key={x}>{x}</option>
+                  <option value="">All statuses</option>
+                  {[...WORK_STATUSES, LATE].map(x => (
+                    <option key={x} title={STATUS_HELP[x]}>
+                      {x}
+                    </option>
                   ))}
+                  {/* A stage saved in a layout before the work status existed still filters on the stored stage. */}
+                  {!!headerView.view.values?.[f] &&
+                    ![...WORK_STATUSES, LATE].includes(headerView.view.values[f] as never) && (
+                      <option value={headerView.view.values[f]}>Stage: {headerView.view.values[f]}</option>
+                    )}
                 </select>
               ) : f.startsWith('bid_open_') ? (
                 <DateInput
@@ -791,9 +804,13 @@ function Opportunities({session}: {session: Session}) {
                           ) : c === 'HeaderStage' ? (
                             <button
                               type="button"
-                              className="link"
-                              aria-label={'Stage ' + text(r[c]) + ', open Stage Summary'}
-                              title="Open Stage Summary"
+                              className="link work-status-link"
+                              aria-label={
+                                'Status ' +
+                                text(r.HeaderStatus ?? r[c]) +
+                                (r.HeaderLate ? ', late' : '') +
+                                ', open Stage Summary'
+                              }
                               disabled={saving}
                               onClick={() => {
                                 open(rows);
@@ -801,7 +818,15 @@ function Opportunities({session}: {session: Session}) {
                                 setStageSummary(true);
                               }}
                             >
-                              <Badge value={r[c]} />
+                              <WorkStatus
+                                value={r.HeaderStatus ?? r[c]}
+                                late={r.HeaderLate}
+                                note={r.HeaderStatusNote}
+                                title={
+                                  (r.HeaderProgress != null ? r.HeaderProgress + '% of the steps done. ' : '') +
+                                  'Open Stage Summary'
+                                }
+                              />
                             </button>
                           ) : c === 'ItemCount' ? (
                             <button
@@ -832,6 +857,12 @@ function Opportunities({session}: {session: Session}) {
             hint={filtered ? 'Change or clear the filters to see more.' : undefined}
             onClear={filtered ? clearFilters : undefined}
           />
+        )}
+        {!!(data as Page & {truncated?: boolean}).truncated && (
+          <p className="notice" role="status">
+            The status filter and the Status sort read the newest 300 matching Opportunities. Add filters to narrow the
+            list.
+          </p>
         )}
         <Pager
           page={page}
@@ -931,21 +962,7 @@ function Opportunities({session}: {session: Session}) {
               items={items}
               reviews={salesReviews.recipe}
               onReviewed={refreshSales}
-              onSaved={() => {
-                api
-                  .opportunities(page, size, {...filters, sort: headerSort})
-                  .then(fresh => {
-                    setData(fresh);
-                    setSelected(current => {
-                      if (!current) return null;
-                      const matching = fresh.rows.filter(
-                        r => Number(r.OpportunityID) === Number(current[0]?.OpportunityID)
-                      );
-                      return matching.length ? matching : current;
-                    });
-                  })
-                  .catch(e => setError(e.message));
-              }}
+              onSaved={() => void refreshList()}
             />
           ) : stageSummary ? (
             <ItemStageSummary items={items} header={header} canEdit={canEdit} onChanged={refreshSales} />
@@ -1067,7 +1084,11 @@ function Opportunities({session}: {session: Session}) {
                           {itemColumns.map(c => (
                             <td key={c}>
                               {c === 'ItemStage' ? (
-                                <Badge value={item[c]} />
+                                <WorkStatus
+                                  value={item.ItemStatus ?? item[c]}
+                                  late={item.ItemLate}
+                                  title={item.ItemWaitingOn ? 'Waiting on ' + text(item.ItemWaitingOn) : undefined}
+                                />
                               ) : c === 'PackagingSampleRequired' ? (
                                 <SampleMark kind="Packaging" show={item[c]} />
                               ) : c === 'PackagingRequestNumber' &&

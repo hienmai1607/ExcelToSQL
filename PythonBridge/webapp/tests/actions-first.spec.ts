@@ -8,7 +8,7 @@ const view = (columns: string[]) => ({
   field_version: 3,
   column_widths: {...Object.fromEntries(columns.map(c => [c, 500])), _Actions: 140, _Documents: 180}
 });
-async function setup(page: Page) {
+async function setup(page: Page, itemStage = 'Draft') {
   const writes: string[] = [];
   const settings = {
     columns: ['CustomerName', 'MarketCode', 'CurrencyCode', 'Status'],
@@ -103,6 +103,7 @@ async function setup(page: Page) {
               ProductCode: 'PRD-2',
               ItemDescription: 'Pack',
               ItemStage: 'Assigned',
+              OpportunityItemStage: itemStage,
               ItemRowVersion: rv
             }
           ],
@@ -227,4 +228,13 @@ test('request Review controls are first and selected-row backgrounds remain opaq
   expect(await cell.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(250, 243, 248)');
   await page.getByLabel('Colour theme', {exact: true}).selectOption('dark');
   expect(await cell.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(46, 29, 41)');
+});
+
+test('a request of an Opportunity item on hold shows On hold and offers no actions', async ({page}) => {
+  await setup(page, 'On hold');
+  await page.getByRole('button', {name: 'Packaging Requests', exact: true}).click();
+  await page.getByRole('button', {name: 'View request', exact: true}).click();
+  const items = page.getByRole('table', {name: 'Packaging request items', exact: true});
+  await expect(items.getByText('On hold').first()).toBeVisible();
+  await expect(items.getByLabel('PIC for item 1', {exact: true})).toHaveCount(0);
 });

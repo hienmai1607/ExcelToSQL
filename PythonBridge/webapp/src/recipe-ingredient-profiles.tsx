@@ -225,7 +225,16 @@ export function RecipeIngredientProfiles({
                 cell(p?.AllergenStatus && p.AllergenStatus !== 'Not reviewed' ? 'N' : '')
               );
             }
-          }))
+          })),
+          ...(rows.some(r => r.profile?.AllergenComments)
+            ? [
+                {
+                  key: 'comments',
+                  label: 'Allergen comments',
+                  show: (p?: SavedProfile | null) => cell(p?.AllergenComments)
+                }
+              ]
+            : [])
         ]
       : view === 'Certificates'
         ? options.certificates.map(c => ({

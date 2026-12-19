@@ -16,6 +16,7 @@ LABELS = {
  "ports": {"PortName":"Port name","CustomerName":"Customer","MarketCode":"Market code","MarketName":"Market","Status":"Status"}
 }
 # Filters beyond Search and Status.
+# allergen and certificate are no longer on the page; saved layouts may still name them.
 EXTRA_FILTERS={"ingredients":("group","qualification","allergen","certificate")}
 # Columns no longer offered. Saved layouts and downloaded workbooks may still name them.
 RETIRED={"ingredients":("IngredientCode","SAPCode"),"ingredient-prices":("IngredientCode",)}

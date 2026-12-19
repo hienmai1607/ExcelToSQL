@@ -890,25 +890,7 @@ function IngredientsPage({
         hiddenByDefault={['GradeNature', 'Origin', 'BaseUoM']}
         extraFilters={{
           group: {label: 'Group', options: (options?.groups ?? []).map(g => [g.Code, g.Name])},
-          qualification: {label: 'Qualification', options: (options?.qualifications ?? []).map(q => [q, q])},
-          certificate: {
-            label: 'Certificates',
-            options: [
-              ['Expired', 'Any expired'],
-              ['Expiring soon', 'Any expiring soon'],
-              ['Valid', 'Any valid'],
-              ['None', 'No expiry dates']
-            ]
-          },
-          allergen: {
-            label: 'Allergen',
-            options: [
-              ['Not reviewed', 'Not reviewed'],
-              ['None', 'None'],
-              ['Contains', 'Any allergen'],
-              ...(options?.allergens ?? []).map((a): [string, string] => [a.AllergenKey, 'Contains ' + a.AllergenName])
-            ]
-          }
+          qualification: {label: 'Qualification', options: (options?.qualifications ?? []).map(q => [q, q])}
         }}
         initialSort="InternalCode"
         revision={revision}

@@ -49,7 +49,7 @@ class ViewContracts(unittest.TestCase):
         import opportunity_excel_api as excel
         from auth import AccessContext
         body=excel.View(views={"header":{"columns":["OpportunityNumber"],"values":{"created_by":"Sales"}}})
-        with patch.object(excel,"sorted_grid",return_value={"rows":[],"total":0}) as read,patch.object(excel,"transaction_choices",return_value={}):
+        with patch.object(excel,"status_grid",return_value={"rows":[],"total":0}) as read,patch.object(excel,"transaction_choices",return_value={}):
             excel.read_page(body,AccessContext(1,"Admin",frozenset({"Admin"})))
             self.assertEqual(read.call_args.kwargs["created_by"],"Sales")
 

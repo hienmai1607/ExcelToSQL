@@ -19,24 +19,6 @@ opportunity-pcr-link.spec.ts | missing linked ID never opens a different PCR wit
 opportunity-pcr-link.spec.ts | request access failures remain closable and do not fetch or expose items
 opportunity-pcr-link.spec.ts | request number without a valid linked ID remains plain text
 packaging-copy-reference.spec.ts | non-Admin manager may edit submitted response, note and confirm completion
-packaging-summary.spec.ts | Opportunity summary shares only checked alternatives even outside the requested type
-packaging-summary.spec.ts | USD customer prices appear once without a duplicate USD equivalent
-packaging-summary.spec.ts | USD sourced pricing stays USD only even for an AUD customer
-packaging-summary.spec.ts | all tree and logistics currency fields use Opportunity master FX and two decimals
-packaging-summary.spec.ts | captured VND pallet cost uses Opportunity USD exchange rate without requiring load quantities
-packaging-summary.spec.ts | captured VND prices show VND / USD for layer, allocated, pallet and container costs
-packaging-summary.spec.ts | child summary uses the parent Opportunity currency for the entire mix
-packaging-summary.spec.ts | container tree respects Dry family and floor-only configuration
-packaging-summary.spec.ts | container tree respects Reefer family and floor-only configuration
-packaging-summary.spec.ts | each container shows separate Fobbing and Freight fees with USD equivalents even before loading is configured
-packaging-summary.spec.ts | hidden responses and denied access show incomplete data, never a fabricated zero cost
-packaging-summary.spec.ts | missing Opportunity exchange rate warns without assuming a rate
-packaging-summary.spec.ts | mix tree loads every parent-PCR child and splits shared cost equally down to smallest units
-packaging-summary.spec.ts | normal packaging tree shows layers, dimensions, price flow and one unified container branch without writes
-packaging-summary.spec.ts | packaging summary remains usable on narrow screens
-packaging-summary.spec.ts | read failures retain a working Close control and the Opportunity view
-packaging-summary.spec.ts | saved container plan is configured even without legacy profiles
-packaging-summary.spec.ts | summary displays gross below net for every parent and child layer without writes
 packing-way.spec.ts | PCR-30293 saved mix dimensions survive 2 to 1 to 2 without saving
 packing-way.spec.ts | PCR-33168 decimal Shipping captures calculate pallet totals before saving
 packing-way.spec.ts | editing a mix child density updates the parent total and persists after reload

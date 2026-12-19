@@ -133,6 +133,133 @@ class Stages(unittest.TestCase):
         self.change(parent, 'Award')
         self.assertEqual(self.stage(parent), {'Awarded'})
 
+    def whole(self, opportunity, action, reason=None, key=None):
+        version = self.rows('SELECT RowVersion FROM dbo.Opportunity WHERE ID=?', opportunity['ID'])[0]['RowVersion']
+        body = stages.OpportunityStageChange(RequestID=key or uuid4(), Action=action, Reason=reason, RowVersion=version)
+        return stages.change_opportunity(opportunity['ID'], body, self.admin)
+
+    def test_item_on_hold_resumes_to_its_stage_and_can_be_abandoned(self):
+        opportunity = self.opportunity()
+        roots = self.roots(opportunity)
+        self.change(roots[0], 'Propose')
+        self.refused(422, 'reason', self.change, roots[0], 'Hold')
+        self.assertEqual(self.change(roots[0], 'Hold', 'Customer budget review'), {'stage': 'On hold'})
+        self.assertEqual((self.stage(roots[0]), self.header(opportunity)), ({'On hold'}, 'Draft'))
+        rows = sorted_grid(self.admin.username, 1, 200, '[]', opportunity_number=opportunity['OpportunityNumber'])['rows']
+        self.assertEqual(json.loads(next(r for r in rows if r['ItemID'] == roots[0])['StageSummaryJSON'])['ItemReason'], 'Customer budget review')
+        self.refused(409, 'not possible while the item is On hold', self.change, roots[0], 'Award')
+        key = uuid4()
+        self.assertEqual(self.change(roots[0], 'Resume', key=key), {'stage': 'Proposed'})
+        self.assertEqual(self.change(roots[0], 'Resume', key=key)['replayed'], True)
+        self.change(roots[0], 'Hold', 'Again')
+        self.refused(422, 'reason', self.change, roots[0], 'Abandon')
+        self.assertEqual(self.change(roots[0], 'Abandon', 'No reply for 6 months'), {'stage': 'Abandoned'})
+        self.refused(409, 'not possible while the item is Abandoned', self.change, roots[0], 'Resume')
+        for item in roots[1:]: self.change(item, 'Cancel', 'Not needed')
+        self.assertEqual(self.close(opportunity), {'stage': 'Abandoned'})
+        self.assertEqual(self.header(opportunity), 'Abandoned')
+
+    def test_whole_opportunity_on_hold_and_resumed(self):
+        opportunity = self.opportunity(mix=True)
+        roots = self.roots(opportunity)
+        self.change(roots[0], 'Propose')
+        self.refused(422, 'reason', self.whole, opportunity, 'Hold')
+        key = uuid4()
+        self.assertEqual(self.whole(opportunity, 'Hold', 'Customer moved the tender', key), {'stage': 'On hold'})
+        self.assertEqual(self.whole(opportunity, 'Hold', 'Customer moved the tender', key)['replayed'], True)
+        items = self.rows('SELECT Stage FROM dbo.OpportunityItem WHERE OpportunityID=?', opportunity['ID'])
+        self.assertEqual(({r['Stage'] for r in items}, self.header(opportunity)), ({'On hold'}, 'On hold'))
+        self.refused(409, 'Resume it first', self.change, roots[0], 'Resume')
+        self.refused(409, 'not possible while the Opportunity is On hold', self.whole, opportunity, 'Hold', 'x')
+        self.assertEqual(self.whole(opportunity, 'Resume'), {'stage': 'Draft'})
+        self.assertEqual(self.header(opportunity), 'Draft')
+        self.assertEqual(self.stage(roots[0]), {'Proposed'})
+        for item in roots[1:]: self.assertEqual(self.stage(item), {'Draft'})
+        self.refused(409, 'not on hold', self.whole, opportunity, 'Resume')
+
+    def test_whole_opportunity_abandoned(self):
+        opportunity = self.opportunity(mix=True)
+        roots = self.roots(opportunity)
+        self.whole(opportunity, 'Hold', 'Waiting')
+        self.assertEqual(self.whole(opportunity, 'Abandon', 'Customer stopped answering'), {'stage': 'Abandoned'})
+        items = self.rows('SELECT Stage FROM dbo.OpportunityItem WHERE OpportunityID=?', opportunity['ID'])
+        self.assertEqual(({r['Stage'] for r in items}, self.header(opportunity)), ({'Abandoned'}, 'Abandoned'))
+        self.refused(409, 'already closed', self.whole, opportunity, 'Resume')
+        self.refused(409, 'The Opportunity is closed', self.change, roots[0], 'Resume')
+
+    def test_abandoning_the_rest_closes_an_opportunity_with_a_result(self):
+        found = self.rows('''SELECT TOP(1) o.ID,o.OpportunityNumber FROM dbo.Opportunity o WHERE o.Stage='Draft'
+            AND NOT EXISTS(SELECT 1 FROM dbo.OpportunityItem i WHERE i.OpportunityID=o.ID AND i.Stage<>'Draft')
+            AND (SELECT COUNT(*) FROM dbo.OpportunityItem i WHERE i.OpportunityID=o.ID AND i.ParentItemID IS NULL)>1 ORDER BY o.ID DESC''')
+        if not found: self.skipTest('No Draft Opportunity with two items in the test DB.')
+        opportunity = found[0]
+        roots = self.roots(opportunity)
+        self.change(roots[0], 'Propose'); self.change(roots[0], 'Award')
+        self.assertEqual(self.whole(opportunity, 'Abandon', 'Rest dropped'), {'stage': 'Closed'})
+        self.assertEqual([self.stage(i) for i in roots], [{'Awarded'}] + [{'Abandoned'}] * (len(roots) - 1))
+
+    def requested_item(self):
+        """A Draft root item with an open Packaging Request and an open Recipe Request item."""
+        found = self.rows("""SELECT TOP(1) oi.ID,o.ID OpportunityID,o.OpportunityNumber FROM dbo.OpportunityItem oi JOIN dbo.Opportunity o ON o.ID=oi.OpportunityID
+            WHERE oi.ParentItemID IS NULL AND oi.Stage='Draft' AND o.Stage='Draft'
+            AND EXISTS(SELECT 1 FROM dbo.PackagingConfigurationRequestItem p WHERE p.OpportunityItemID=oi.ID AND p.IsOpen=1)
+            AND EXISTS(SELECT 1 FROM dbo.NPDRecipeRequestItem r WHERE r.OpportunityItemID=oi.ID AND r.IsOpen=1) ORDER BY oi.ID DESC""")
+        if not found: self.skipTest('No Draft item with open Packaging and Recipe requests in the test DB.')
+        return found[0]
+
+    def open_requests(self, item):
+        return (self.rows('SELECT ID,Stage FROM dbo.PackagingConfigurationRequestItem WHERE OpportunityItemID=? AND IsOpen=1', item),
+                self.rows('SELECT ID FROM dbo.NPDRecipeRequestItem WHERE OpportunityItemID=? AND IsOpen=1', item))
+
+    def test_requests_are_held_resumed_and_canceled_with_the_item(self):
+        item = self.requested_item()['ID']
+        packaging, recipe = self.open_requests(item)
+        expected = {'packaging': [r['ID'] for r in packaging], 'recipe': [r['ID'] for r in recipe]}
+        with mock.patch.object(stages.notifications, 'notify') as notify:
+            self.change(item, 'Hold', 'Budget review')
+            notify.assert_called_once_with('RequestsOnHold', self.admin.username, expected, 'Budget review')
+            self.assertEqual(self.open_requests(item), (packaging, recipe))  # held, not changed
+            notify.reset_mock()
+            self.change(item, 'Resume')
+            notify.assert_called_once_with('RequestsResumed', self.admin.username, expected, None)
+            notify.reset_mock()
+            self.change(item, 'Abandon', 'No reply')
+            notify.assert_called_once_with('RequestsCanceled', self.admin.username, expected, 'No reply')
+        self.assertEqual(self.open_requests(item), ([], []))
+        canceled = self.rows('SELECT Stage,ManagerComment FROM dbo.PackagingConfigurationRequestItem WHERE ID=?', expected['packaging'][0])[0]
+        self.assertEqual(canceled['Stage'], 'Canceled')
+        self.assertIn('abandoned', canceled['ManagerComment'])
+        self.assertFalse(self.rows("SELECT 1 x FROM dbo.NPDRecipeSheet WHERE RequestItemID=? AND (ApprovalStatus='Pending' OR SalesReviewStatus='Pending')", expected['recipe'][0]))
+
+    def test_no_work_on_requests_of_an_item_on_hold(self):
+        item = self.requested_item()['ID']
+        packaging, recipe = self.open_requests(item)
+        with mock.patch.object(stages.notifications, 'notify'):
+            self.change(item, 'Hold', 'Budget review')
+        # A refused change ends the test transaction, so it is the last statement of this test.
+        with self.assertRaises(Exception) as refused:
+            self.cur.execute('UPDATE dbo.PackagingConfigurationRequestItem SET UpdatedAt=SYSUTCDATETIME() WHERE ID=?', packaging[0]['ID'])
+        self.assertIn('53187', str(refused.exception))
+        self.assertEqual(self.cur.execute('SELECT @@TRANCOUNT').fetchval(), 0)
+
+    def test_a_shared_recipe_code_still_follows_into_a_held_sheet(self):
+        """Approving or renaming a shared Recipe Code copies it into every sheet that reuses it; a sheet of an item
+        on hold must take that copy. Work on the sheet stays blocked."""
+        found = self.rows("""SELECT TOP(1) s.ID,s.SalesReviewStatus FROM dbo.NPDRecipeSheet s JOIN dbo.NPDRecipeRequestItem r ON r.ID=s.RequestItemID
+            JOIN dbo.OpportunityItem oi ON oi.ID=r.OpportunityItemID WHERE oi.Stage='Draft' AND oi.ParentItemID IS NULL AND r.IsOpen=1
+            AND oi.OpportunityID IN(SELECT ID FROM dbo.Opportunity WHERE Stage='Draft') ORDER BY s.ID DESC""")
+        if not found: self.skipTest('No Recipe Sheet of an open request in the test DB.')
+        sheet = found[0]
+        item = self.rows('SELECT r.OpportunityItemID FROM dbo.NPDRecipeSheet s JOIN dbo.NPDRecipeRequestItem r ON r.ID=s.RequestItemID WHERE s.ID=?', sheet['ID'])[0]['OpportunityItemID']
+        with mock.patch.object(stages.notifications, 'notify'):
+            self.change(item, 'Hold', 'Budget review')
+        self.cur.execute("UPDATE dbo.NPDRecipeSheet SET CodeComment=N'Code approved',CodeStatus=CodeStatus WHERE ID=?", sheet['ID'])
+        # A refused change ends the test transaction, so it is the last statement of this test.
+        with self.assertRaises(Exception) as refused:
+            self.cur.execute("UPDATE dbo.NPDRecipeSheet SET SalesReviewStatus=? WHERE ID=?",
+                             'Not submitted' if sheet['SalesReviewStatus'] == 'Returned' else 'Returned', sheet['ID'])
+        self.assertIn('53187', str(refused.exception))
+
     def test_needs_opportunity_edit(self):
         item = self.roots(self.opportunity())[0]
         for scopes, pages in ((('Packaging',), None), (('Opportunity',), {'opportunities': 'display'})):

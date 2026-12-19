@@ -1,0 +1,86 @@
+/* Overview report (overview.tsx). */
+.overview-page .customer-heading{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.overview-filters{flex-wrap:wrap;gap:10px 12px;margin-bottom:10px}
+.overview-filters label{flex:1 1 150px;min-width:130px}
+.overview-filters label:has(input[type=date]){flex:0 1 150px}
+.overview-refine{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;margin:0 0 14px}
+.overview-refine label{flex:0 1 190px;min-width:150px}
+.overview-legend{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;margin-left:auto;padding-bottom:9px;font-size:var(--fs-xs);color:var(--text-muted)}
+.overview-legend span{display:inline-flex;align-items:center;gap:6px}
+.overview-legend span:before{content:'';width:12px;height:12px;border-radius:50%;box-sizing:border-box;border:3px solid var(--legend)}
+.legend-done{--legend:var(--success-solid)}.legend-open{--legend:var(--danger-solid)}.legend-na{--legend:var(--border-strong)}
+
+.overview-kpis{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px;margin:0 0 14px}
+.overview-kpis section{border:1px solid var(--border);border-radius:var(--radius-md,8px);background:var(--surface);padding:12px 14px;min-width:0}
+.overview-kpis h2{font-size:var(--fs-sm);margin:0 0 10px;color:var(--text)}
+.overview-kpis h2 small{display:inline;font-weight:400;color:var(--text-muted);margin-left:6px}
+.overview-chips{display:flex;flex-wrap:wrap;gap:6px}
+.overview-page .overview-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:var(--fs-xs);font-weight:600;background:var(--surface-alt);border:1px solid var(--border);color:var(--text)}
+.overview-page .overview-chip b{font-size:var(--fs-sm)}
+.overview-page .overview-chip[aria-pressed=true]{border-color:var(--primary);background:var(--primary-soft);color:var(--primary-text)}
+
+/* Opportunity status: the same colours in the chips and the table. */
+
+/* The table: details on the left, one column per step on the right, grouped by lane. */
+.overview-wrap{overflow:auto;max-height:calc(100vh - 330px);min-height:240px}
+.overview-page table.overview-table{border-collapse:separate;border-spacing:0;width:100%;min-width:1380px}
+.overview-table thead th{position:sticky;z-index:2;background:var(--surface-alt);text-transform:none;letter-spacing:0;font-size:var(--fs-xs);padding:6px 8px;white-space:nowrap}
+.overview-table thead tr:first-child th{top:0;height:28px}
+.overview-table thead tr:nth-child(2) th{top:28px}
+.overview-table thead tr.overview-totals>*{top:62px;vertical-align:middle;background:var(--surface);border-bottom:2px solid var(--border-strong);font-weight:600;color:var(--text-muted);text-align:left}
+.overview-table td{padding:8px;font-size:var(--fs-sm);vertical-align:middle;border-bottom:1px solid var(--border)}
+.overview-table tbody tr:hover>td{background:var(--surface-alt)}
+.overview-table tbody tr.selected>td{background:var(--primary-soft)}
+.overview-table th.lane{text-align:center;color:var(--text);font-weight:700;border-left:2px solid var(--surface)}
+.overview-table .lane-product{--lane:color-mix(in srgb,var(--info-solid) 12%,var(--surface))}
+.overview-table .lane-packaging{--lane:color-mix(in srgb,var(--primary) 10%,var(--surface))}
+.overview-table .lane-recipe{--lane:color-mix(in srgb,var(--warning-solid) 14%,var(--surface))}
+.overview-table .lane-tcb{--lane:color-mix(in srgb,var(--success-solid) 12%,var(--surface))}
+.overview-table .lane-customer{--lane:color-mix(in srgb,var(--danger-solid) 9%,var(--surface))}
+.overview-table th.lane,.overview-table th.overview-step-head{background:var(--lane)}
+.overview-table th.overview-step-head{text-align:center;width:54px;min-width:54px;max-width:60px;white-space:normal;line-height:1.2;padding-inline:2px}
+.overview-toggle-column{width:40px;padding-inline:6px 0!important}
+.overview-opportunity{min-width:130px;max-width:200px}
+.overview-table td.overview-customer{min-width:110px;max-width:170px}
+.overview-table td.overview-nowrap{white-space:nowrap}
+.overview-opportunity small,.overview-status small{display:block;margin-top:2px;font-size:var(--fs-xs);color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.overview-status{white-space:nowrap}
+.overview-progress{white-space:nowrap}
+.overview-progress b{display:inline-block;min-width:36px;margin-left:8px;font-variant-numeric:tabular-nums;font-size:var(--fs-xs)}
+.overview-bar{display:inline-block;vertical-align:middle;width:56px;height:7px;border-radius:999px;background:var(--surface-sunken);overflow:hidden}
+.overview-bar span{display:block;height:100%;background:var(--success-solid);border-radius:999px}
+.overview-waiting{min-width:120px;max-width:170px}
+.overview-owner{display:inline-block;margin:2px 4px 2px 0;padding:1px 7px;border-radius:5px;background:var(--surface-sunken);font-size:var(--fs-xs);font-weight:600;white-space:nowrap}
+.overview-owner.held{background:var(--warning-soft);color:var(--warning)}
+
+/* Step rings: one part per item. */
+.overview-step{text-align:center;padding:4px 2px!important}
+.overview-totals .overview-step small{display:block;margin-top:2px;font-size:10px;font-weight:700;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.overview-totals .step-ring{margin:0 auto}
+.overview-step-target{position:relative;display:inline-flex;border-radius:50%;cursor:default}
+.overview-step-target:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.step-ring{display:block;overflow:visible}
+.step-ring :is(circle,path){fill:none;stroke-width:5}
+.step-ring path{stroke-linecap:butt}
+.step-ring .ring-track{stroke:var(--surface-sunken);stroke-width:5}
+.step-ring .ring-done{stroke:var(--success-solid)}
+.step-ring .ring-open{stroke:var(--danger-solid)}
+.step-ring .ring-na{stroke:var(--border-strong)}
+.step-ring .ring-blocked{stroke-dasharray:3 2}
+.step-ring text{font-size:9.5px;font-weight:700;fill:var(--text)}
+.overview-step-pop{position:fixed;z-index:60;width:340px;pointer-events:none;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);box-shadow:var(--shadow-lg,0 6px 18px #0002);text-align:left;font-size:var(--fs-xs);white-space:normal}
+.overview-step-pop strong{display:block;font-size:var(--fs-sm)}
+.overview-step-pop ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.overview-step-pop li{display:flex;gap:8px;align-items:flex-start}
+.overview-step-pop li i{flex:none;margin-top:3px;width:10px;height:10px;border-radius:50%;background:var(--border-strong)}
+.overview-step-pop li.pop-done i{background:var(--success-solid)}
+.overview-step-pop li.pop-open i{background:var(--danger-solid)}
+.overview-step-pop li b{display:block;color:var(--text)}
+
+/* The workflow of one Opportunity, opened from its row. */
+.overview-detail>td{background:var(--surface-alt);padding:12px 16px 16px!important}
+.overview-items{display:flex;flex-wrap:wrap;gap:6px 18px;margin-bottom:10px;font-size:var(--fs-xs)}
+.overview-items .badge{margin-left:4px}
+.overview-detail .item-stage-summary{max-width:calc(100vw - 340px)}
+@media(max-width:1100px){.overview-kpis{grid-template-columns:1fr}.overview-legend{margin-left:0}}
+.overview-table :is(th,td).lane-start{border-left:1px solid var(--border-strong)}

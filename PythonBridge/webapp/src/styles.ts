@@ -14,6 +14,8 @@ import './warehouse-cost.css';
 import './pkg-pricing.css';
 import './npd.css';
 import './sample-tracking.css';
+import './work-status.css';
+import './overview.css';
 import './view-trail.css';
 import './load-planning.css';
 import './item-stage-summary.css';

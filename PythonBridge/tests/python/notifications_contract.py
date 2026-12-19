@@ -103,6 +103,22 @@ class Queue(unittest.TestCase):
   for event,(record,expected,link) in cases.items():
    with self.subTest(event):
     [(row,to,content)]=self.queue(event,record);self.assertEqual(set(to),set(expected));self.assertIn(link,content['link'])
+ def test_requests_follow_the_item(self):
+  pkg=self.one("""SELECT TOP(1) i.ID,h.RequestNumber,i.PICUserID FROM dbo.PackagingConfigurationRequestItem i JOIN dbo.PackagingConfigurationRequest h ON h.ID=i.RequestID
+   JOIN dbo.Users a ON a.ID=i.PICUserID AND a.IsActive=1 ORDER BY i.ID DESC""")
+  rcp=self.one("""SELECT TOP(1) i.ID,h.RequestNumber,i.PICUserID FROM dbo.NPDRecipeRequestItem i JOIN dbo.NPDRecipeRequest h ON h.ID=i.RequestID
+   JOIN dbo.Users a ON a.ID=i.PICUserID AND a.IsActive=1 ORDER BY i.ID DESC""")
+  if not pkg or not rcp:self.skipTest('Needs an assigned packaging and recipe request item.')
+  for event,word in {'RequestsOnHold':'on hold','RequestsResumed':'resumed','RequestsCanceled':'canceled'}.items():
+   with self.subTest(event):
+    sent=self.queue(event,{'packaging':[pkg.ID],'recipe':[rcp.ID]},comment='Customer paused')
+    self.assertEqual(len(sent),2)
+    (p,pto,pc),(r,rto,rc)=sorted(sent,key=lambda x:not x[0].Subject.startswith('Packaging'))
+    self.assertIn(f'Packaging Request {pkg.RequestNumber}: {word} by Sales',p.Subject);self.assertIn(f'Recipe Request {rcp.RequestNumber}: {word} by Sales',r.Subject)
+    self.assertEqual(set(pto),set(n.user_names(self.cur,pkg.PICUserID)+n.packaging_managers(self.cur)))
+    self.assertEqual(set(rto),set(n.user_names(self.cur,rcp.PICUserID)+n.npd_managers(self.cur)))
+    self.assertEqual(pc['facts']['Reason'],'Customer paused');self.assertIn('/requests/'+pkg.RequestNumber,pc['link']);self.assertIn('/recipe-requests/'+rcp.RequestNumber,rc['link'])
+  self.assertEqual(self.queue('RequestsOnHold',{'packaging':[],'recipe':[]}),[])
  def test_recipe_codes_of_one_action_share_one_email(self):
   ids=[r[0] for r in self.cur.execute('SELECT TOP(2) ID FROM dbo.NPDRecipeSheet WHERE RecipeCode IS NOT NULL ORDER BY ID').fetchall()]
   users=[r[0] for r in self.cur.execute('SELECT TOP(2) ID FROM dbo.Users WHERE IsActive=1 ORDER BY ID').fetchall()]
@@ -301,7 +317,7 @@ class Settings(unittest.TestCase):
   a=self.a
   if not n.installed(self.cur):self.skipTest('Apply sql/184.')
   a.save('email',self.body(url=self.URL,EmailDomain='example.com',Off=['RecipeAssigned']),self.ctx);self.refused(422,self.body(EmailDomain='example.com',Off=['Other']))
-  shown=self.shown();self.assertEqual(shown['Settings']['Off'],['RecipeAssigned']);self.assertEqual(len(shown['Events']),14);self.assertIsNone(shown['Missing'])
+  shown=self.shown();self.assertEqual(shown['Settings']['Off'],['RecipeAssigned']);self.assertEqual(len(shown['Events']),17);self.assertIsNone(shown['Missing'])
   self.cur.execute('DELETE dbo.EmailQueue')
   self.cur.execute("INSERT dbo.EmailQueue(Event,Recipients,Subject,ContentJSON,Status,Attempts,LastError) VALUES('RecipeAssigned','[\"a\",\"b\"]','S','{}','Failed',8,'x')")
   [row]=a.messages('Failed',1,25,self.ctx)['rows'];self.assertEqual((row['Event'],row['To'],row['Error']),('Recipe PIC assigned','a, b','x'));self.assertEqual(a.messages('Sent',1,25,self.ctx)['total'],0)

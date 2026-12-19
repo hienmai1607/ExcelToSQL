@@ -1,0 +1,19 @@
+/* Work status pills (work-status.tsx): the same colours on the Opportunity list, item grid and Overview. */
+.work-status-line{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px;max-width:100%}
+.work-status-pills{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.work-status{display:inline-block;padding:2px 9px;border-radius:999px;font-size:var(--fs-xs);font-weight:700;line-height:1.5;white-space:nowrap;border:1px solid transparent;background:var(--surface-sunken);color:var(--text-muted)}
+.work-status.status-in-work{background:var(--info-soft);color:var(--info)}
+.work-status.status-ready-to-propose{background:var(--primary-soft);color:var(--primary-text);border-color:var(--primary-soft-strong)}
+.work-status.status-proposed{background:var(--warning-soft);color:var(--warning)}
+.work-status.status-on-hold{background:transparent;color:var(--warning);border:1px dashed var(--warning)}
+.work-status.status-awarded{background:var(--success-soft);color:var(--success)}
+.work-status.status-lost{background:var(--danger-soft);color:var(--danger)}
+.work-status.status-abandoned,.work-status.status-canceled{background:var(--surface-sunken);color:var(--danger)}
+.work-status-late{display:inline-block;padding:1px 7px;border-radius:999px;font-size:var(--fs-xs);font-weight:700;line-height:1.5;color:#fff;background:var(--danger)}
+.work-status-note{display:block;margin:0;color:var(--text-muted);font-size:var(--fs-xs);white-space:nowrap}
+/* Chip counts in the Overview take the pill colour. */
+.overview-chip.status-in-work b{color:var(--info)}
+.overview-chip.status-ready-to-propose b{color:var(--primary-text)}
+.overview-chip.status-proposed b,.overview-chip.status-on-hold b{color:var(--warning)}
+.overview-chip.status-awarded b{color:var(--success)}
+.overview-chip.status-lost b,.overview-chip.status-late b{color:var(--danger)}

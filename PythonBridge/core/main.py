@@ -36,12 +36,15 @@ from tcb_versions_api import router as tcb_versions_router
 from loss_process_api import router as loss_process_router
 from customer_sort import parse_sort
 from ports_api import router as ports_router, opportunity_shipment_lookups; from category_api import router as category_router
-from opportunity_views import sorted_grid, slim_web_rows
+from opportunity_views import sorted_grid, slim_web_rows, status_grid
 from packaging_fields import enriched_batch
 from preferences_api import router as preferences_router
 from attachments_api import router as attachments_router
 
 from fastapi import FastAPI, Depends, Query, HTTPException, Request
+import pyodbc
+from fastapi.responses import JSONResponse
+from packaging_fields import ON_HOLD
 
 from auth import get_current_username, get_is_admin, get_user_scopes
 from db import (
@@ -77,6 +80,14 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="Opportunity/Product Bridge API", lifespan=lifespan)
+
+
+@app.exception_handler(pyodbc.Error)
+async def request_on_hold(request: Request, exc: pyodbc.Error):
+    """A request of an Opportunity item that Sales put on hold cannot be changed (migration 186, error 53187)."""
+    if "(53187)" in str(exc):
+        return JSONResponse(status_code=409, content={"detail": ON_HOLD})
+    raise exc
 from inline_master_api import router as inline_master_router
 app.include_router(inline_master_router)
 from pallet_capacity_api import router as pallet_capacity_router
@@ -113,6 +124,8 @@ app.include_router(opportunity_stage_router)
 from sample_tracking_api import router as sample_tracking_router, request_router as sample_ready_router
 app.include_router(sample_tracking_router)
 app.include_router(sample_ready_router)
+from overview_api import router as overview_router
+app.include_router(overview_router)
 from packaging_config_api import router as packaging_config_router
 app.include_router(packaging_config_router)
 app.include_router(recipe_component_router)
@@ -486,7 +499,7 @@ def _run_opportunity_transition(
             raise HTTPException(status_code=403, detail="Opportunity access is required for this action.") from exc
         if "52721" in message or "52731" in message:
             raise HTTPException(status_code=409, detail="Concurrency conflict or row not found; refresh and retry.") from exc
-        if any(code in message for code in ("52722", "52723", "52732", "52733")):
+        if any(code in message for code in ("52722", "52723", "52724", "52732", "52733", "52734")):
             detail = message.split("[Microsoft][ODBC Driver", 1)[0].strip() or "Invalid workflow transition."
             raise HTTPException(status_code=422, detail=detail) from exc
         raise
@@ -741,8 +754,9 @@ def opportunity_grid_read(
     scopes: frozenset[str] = Depends(get_user_scopes),
 ):
     _require_scope(is_admin, scopes, "Opportunity")
-    result = sorted_grid(username, page, page_size, sort or "[]", opportunity_number,
-                       customer_name, stage, bid_open_from, bid_open_to, created_by if isinstance(created_by,str) else None, can_read_recipe_drafts=is_admin or bool(scopes & {'NPD','NPDManager'}))
+    result = status_grid(username, page, page_size, sort or "[]", stage=stage, opportunity_number=opportunity_number,
+                         customer_name=customer_name, bid_open_from=bid_open_from, bid_open_to=bid_open_to,
+                         created_by=created_by if isinstance(created_by,str) else None, can_read_recipe_drafts=is_admin or bool(scopes & {'NPD','NPDManager'}))
     slim_web_rows(result["rows"])
     return result
 

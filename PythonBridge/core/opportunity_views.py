@@ -83,7 +83,7 @@ def parse_header_sort(value):
         raise HTTPException(422, "Invalid Opportunity sort columns or directions.")
 
 def sorted_grid(username, page, page_size, sort, opportunity_number=None, customer_name=None,
-                stage=None, bid_open_from=None, bid_open_to=None, created_by=None, can_read_recipe_drafts=False):
+                stage=None, bid_open_from=None, bid_open_to=None, created_by=None, can_read_recipe_drafts=False, market=None):
     rules = parse_header_sort(sort)
     order = ", ".join(f"[{r.column}] {r.direction.upper()}" for r in rules)
     order = (order + ", " if order else "") + "OpportunityID DESC"
@@ -92,10 +92,11 @@ def sorted_grid(username, page, page_size, sort, opportunity_number=None, custom
         AND (? IS NULL OR o.Stage = ?)
         AND (? IS NULL OR o.BidOpen >= ?)
         AND (? IS NULL OR o.BidOpen <= ?)
-        AND (? IS NULL OR EXISTS(SELECT 1 FROM dbo.Users creator WHERE creator.ID=o.CreatedBy AND creator.UserName LIKE ?))"""
+        AND (? IS NULL OR EXISTS(SELECT 1 FROM dbo.Users creator WHERE creator.ID=o.CreatedBy AND creator.UserName LIKE ?))
+        AND (? IS NULL OR EXISTS(SELECT 1 FROM dbo.Market market WHERE market.ID=c.MarketID AND market.MarketCode=?))"""
     params = [opportunity_number, opportunity_number+"%" if opportunity_number else None,
               customer_name, customer_name+"%" if customer_name else None,
-              stage, stage, bid_open_from, bid_open_from, bid_open_to, bid_open_to, created_by, created_by+"%" if created_by else None]
+              stage, stage, bid_open_from, bid_open_from, bid_open_to, bid_open_to, created_by, created_by+"%" if created_by else None, market, market]
     result = execute(f"""
         IF NOT EXISTS (SELECT 1 FROM dbo.Users u JOIN dbo.UserAccess a ON a.UserID=u.ID
             WHERE u.UserName=? AND u.IsActive=1 AND a.Scope IN(N'Admin',N'Opportunity'))
@@ -313,3 +314,60 @@ def slim_web_rows(rows):
             data = [_slim_plan(p) for p in data] if isinstance(data, list) else _slim_plan(data)
             row[key] = json.dumps(data, separators=(",", ":")) if isinstance(value, str) else data
     return rows
+
+
+# The work status (work_status.py) is worked out in Python, so a status filter or a sort on the Status column
+# reads up to STATUS_WINDOW Opportunities, then filters, sorts and pages them here. Without either, the list
+# pages in SQL as before and only adds the status to the page it returns.
+STATUS_WINDOW = 300
+STATUS_CHUNK = 50
+
+
+def _status_key(rule):
+    from decimal import Decimal
+    from work_status import STATUSES
+    def key(row):
+        value = STATUSES.index(row["HeaderStatus"]) if rule.column == "HeaderStage" else row.get(rule.column)
+        if isinstance(value, str):
+            value = value.casefold()
+        elif isinstance(value, Decimal):
+            value = float(value)
+        # SQL Server puts NULL first when ascending and last when descending.
+        return (value is not None, value if value is not None else 0)
+    return key
+
+
+def status_grid(username, page, page_size, sort, stage=None, status_sort=True, **filters):
+    """The Opportunity list with work status. `stage` is a work status, "Late", or a stored header stage (Draft,
+    In progress, Closed) from layouts saved before the status existed. With status_sort=False a sort on the
+    HeaderStage column stays a sort on the stored stage (the Excel workbook shows that column)."""
+    from work_status import LATE, STATUSES, add_status
+    status = stage if stage in STATUSES or stage == LATE else None
+    rules = parse_header_sort(sort or "[]")
+    by_status = status_sort and any(r.column == "HeaderStage" for r in rules)
+    if not status and not by_status:
+        result = sorted_grid(username, page, page_size, sort, stage=stage, **filters)
+        add_status(result["rows"])
+        return result
+    sql_sort = json.dumps([r.model_dump() for r in rules if r.column != "HeaderStage" or not by_status])
+    rows, total, chunk = [], 0, 1
+    while True:
+        part = sorted_grid(username, chunk, STATUS_CHUNK, sql_sort, **filters)
+        total = part["total"]
+        rows.extend(part["rows"])
+        if chunk * STATUS_CHUNK >= min(total, STATUS_WINDOW):
+            break
+        chunk += 1
+    add_status(rows)
+    groups = {}
+    for row in rows:
+        groups.setdefault(row["OpportunityID"], []).append(row)
+    headers = [g for g in groups.values()
+               if not status or (g[0]["HeaderLate"] if status == LATE else g[0]["HeaderStatus"] == status)]
+    if by_status:
+        for rule in reversed(rules):
+            key = _status_key(rule)
+            headers.sort(key=lambda g: key(g[0]), reverse=rule.direction == "desc")
+    start = (page - 1) * page_size
+    return {"rows": [r for g in headers[start:start + page_size] for r in g], "total": len(headers), "page": page,
+            "page_size": page_size, "truncated": total > STATUS_WINDOW, "window": STATUS_WINDOW}

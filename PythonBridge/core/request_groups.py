@@ -2,6 +2,7 @@
 from fastapi import HTTPException
 from contextlib import nullcontext
 from db import bytes_to_b64
+from packaging_fields import ON_HOLD
 
 def perform_group(item_id,payload,ctx,assignment=False,cursor=None):
     from packaging_api import get_raw_cursor,rv
@@ -81,6 +82,7 @@ def perform_group(item_id,payload,ctx,assignment=False,cursor=None):
                     results.append(result)
                 except Exception as exc:
                     if isinstance(exc,HTTPException):raise
+                    if '(53187)' in str(exc):raise HTTPException(409,ON_HOLD) from exc
                     raise HTTPException(422,'Group action failed at request item '+str(row[0])+'. No group changes were saved. '+str(exc)) from exc
             if owns:cur.execute('COMMIT')
             return dict(result=next(r for r in results if r['ID']==root[0]),results=results,GroupItemIDs=[r[0] for r in group],

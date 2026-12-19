@@ -22,6 +22,7 @@ Rules:
 - A new ingredient starts with Base UoM KG, and a new price with price unit KG.
 - NPD Code is the same field here and in [Vendors](vendor-master.md#npd-code).
 - Allergens are **Not reviewed**, **None** or **Contains**. Blank never means "none". Peanut is included, and the workbook's shared columns (Crustaceans/Fish, Beef/Tomato/Mango, Tree nut/Coconut) are separate allergens. The list is `dbo.IngredientAllergenType`.
+- **Allergen comments** (up to 2,000 characters) sit next to the allergen status, for anything the ticks cannot say, e.g. "may contain traces of milk" or where the information came from. They can be written whatever the status is. The Recipe Code ingredient check shows them in its Allergens view, and the Excel workbook has an "Allergen comments" column.
 - **Internal code** is calculated with the workbook formula: `RM.` + group code + `-` + No (4 digits) + `-` + the vendor's NPD Code, e.g. `RM.FLV-0446-SLA`. It is blank until all three are entered and follows later changes to them. No is automatic (highest + 1) unless NPD types a free number.
 - Group comes from the Ingredient Group master (migration 170).
 - Internal code replaces the generated `ING-…` code on this master, in Ingredient Pricing and in recipes. See [Recipe Codes](recipe-codes.md).
@@ -35,7 +36,7 @@ Rules:
 - A certificate is Expired after its expiry date and Expiring soon in the last 60 days (Vietnam time). Suitable, Not certified, Asking suppliers and Out of scope are not checked. The list shows and filters by this.
 - Qualification, allergens, certificates and markets are information in this master only. They do not block or change pricing, Recipe Codes or TCB.
 
-The list searches anywhere in the name, Internal code, factory SAP codes, supplier and origin, and filters by group, qualification, certificates and allergen. Missing information lists what is still blank. Users with a saved layout see the new columns and filters after Reset layout, or by ticking them in Layout options.
+The list searches anywhere in the name, Internal code, factory SAP codes, supplier and origin, and filters by status, group and qualification. Missing information lists what is still blank. Users with a saved layout see the new columns and filters after Reset layout, or by ticking them in Layout options.
 
 Excel Local Update maintains the same fields; see [Ingredients Master and Ingredient Pricing Excel](npd-master-excel-workbench.md#ingredient-profile-columns).
 
@@ -55,13 +56,17 @@ It converts the recorded values and deletes nothing:
 
 The columns `SAPCode`, `ShelfLifeMonths` and `ShelfLifeNote` keep their values in `dbo.NPDIngredientProfile` but are not used. To list single SAP codes that still need a factory: `SELECT IngredientID,SAPCode FROM dbo.NPDIngredientProfile WHERE SAPCode IS NOT NULL`.
 
+## Allergen comments (migration 187)
+
+`sql/187_ingredient_allergen_comments.sql` adds `AllergenComments NVARCHAR(2000) NULL` to `dbo.NPDIngredientProfile`. It needs 186, is rerunnable and changes no data. The API reports 503 on Ingredients Master until it is applied. Workbooks downloaded before it still save: they leave the comments as they are.
+
 ## Salt and oil
 
 Salt and oil are ordinary ingredients in the Recipe Code, costed in Seasoning. Process Types therefore have one "Seasoning process" option instead of Salt, Oil and Seasoning. The migration removes the Salt and Oil mappings, which had no effect on cost (see [Fixed Seasoning in Recipe Info](fixed-seasoning-recipe-info.md)). `dbo.RecipeComponent` keeps its three rows for saved history.
 
 ## Deployment and checks
 
-Apply migrations 167 to 171 after 166 (on the VM with the [combined file](vm-upgrade-167-to-171.md)), 176 after 175 and 179 after 178. On the VM, run the [179-183 file](vm-upgrade-179-to-183.md) after the [175-178 file](vm-upgrade-175-to-178.md). Do not rerun the 167-171 file after it: that would bring back the rule of one description per ingredient. Deploy `core/`, `templates/Packaging_Master_Local_Update.xlsm` and `webapp/dist/` together, restart the API and hard-refresh the browser. The new API reports 503 on Ingredients Master until they are applied.
+Apply migrations 167 to 171 after 166 (on the VM with the [combined file](vm-upgrade-167-to-171.md)), 176 after 175, 179 after 178 and 187 after 186. On the VM, run the [179-183 file](vm-upgrade-179-to-183.md) after the [175-178 file](vm-upgrade-175-to-178.md). Do not rerun the 167-171 file after it: that would bring back the rule of one description per ingredient. Deploy `core/`, `templates/Packaging_Master_Local_Update.xlsm` and `webapp/dist/` together, restart the API and hard-refresh the browser. The new API reports 503 on Ingredients Master until they are applied.
 
 ```powershell
 python tests/python/npd_master_excel_contract.py

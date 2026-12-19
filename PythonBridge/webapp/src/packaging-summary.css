@@ -8,7 +8,22 @@
 .packaging-summary-dialog>.customer-editor-heading{padding:20px 24px;margin:0;border-bottom:1px solid var(--border,var(--border))}
 .packaging-summary-dialog .customer-editor-heading p{margin:6px 0 0;color:var(--muted,var(--text-muted))}
 .packaging-summary-body{padding:20px 24px;overflow:auto;max-height:calc(90vh - 110px)}
-.summary-disclaimer{margin:0 0 20px;color:var(--muted,var(--text-muted));font-size:13px}
+.summary-disclaimer{margin:0 0 16px;color:var(--muted,var(--text-muted));font-size:13px}
+.summary-disclaimer>summary{cursor:pointer;width:max-content;max-width:100%}
+.summary-disclaimer[open]>summary{margin-bottom:6px}
+.summary-key-figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:0 0 14px}
+.summary-key-figures>div{border:1px solid var(--border);border-left:4px solid var(--primary);border-radius:8px;padding:10px 14px;background:var(--surface);min-width:0}
+.summary-key-figures dt{font-size:12px;color:var(--muted,var(--text-muted));font-weight:600}
+.summary-key-figures dd{margin:4px 0 0;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+/* The final product's layers read left to right when there is room. */
+.summary-product.summary-wide{width:100%}
+.summary-wide .summary-layer-chain{display:flex;justify-content:center;align-items:stretch;overflow-x:auto;padding-bottom:4px}
+.summary-wide .summary-layer-chain>li{display:flex;align-items:stretch;flex:0 1 380px;min-width:270px}
+.summary-wide .summary-layer-chain>li:not(:first-child){flex-basis:500px;min-width:390px}
+.summary-wide .summary-node{flex:1}
+.summary-wide .summary-edge{flex:0 0 110px;align-self:center;padding:0 6px 26px}
+.summary-wide .summary-edge::before{top:auto;bottom:10px;left:6px;right:16px;width:auto;height:3px}
+.summary-wide .summary-edge::after{top:auto;bottom:4px;left:auto;right:4px;width:14px;height:15px;clip-path:polygon(0 0,100% 50%,0 100%)}
 .summary-tree{padding:8px 0 24px}
 .summary-product{width:min(460px,100%);margin:0 auto;min-width:0}
 .summary-product>h3{text-align:center;margin:0 0 14px;overflow-wrap:anywhere;font-size:15px}
@@ -57,5 +72,6 @@
 .summary-warnings,.summary-unavailable{padding:12px;border:1px solid var(--border,var(--border));border-radius:8px;background:var(--surface-alt,var(--surface-alt));font-size:13px}
 .summary-warnings{margin-bottom:20px}
 .summary-warnings ul{margin:8px 0 0;padding-left:20px}
+@media(max-width:1100px){.summary-wide .summary-layer-chain{display:grid}.summary-wide .summary-layer-chain>li{display:block}.summary-product.summary-wide{width:min(460px,100%)}.summary-wide .summary-edge{padding:30px 8px 34px}.summary-wide .summary-edge::before{top:0;bottom:auto;left:calc(50% - 1.5px);right:auto;width:3px;height:23px}.summary-wide .summary-edge::after{top:auto;bottom:0;right:auto;left:calc(50% - 6.5px);width:13px;height:23px;clip-path:polygon(38% 0,62% 0,62% 62%,100% 62%,50% 100%,0 62%,38% 62%)}}
 @media(max-width:900px){.summary-both-loads{grid-template-columns:1fr}.summary-mix-children{gap:12px}.summary-child-branch{min-width:220px}.packaging-summary-body{padding:16px}}
 @media(max-width:650px){.summary-mix-children{flex-direction:column;align-items:center}.summary-child-branch{width:100%;max-width:none;min-width:0}.summary-details th,.summary-details td{padding:8px 5px}.packaging-summary-dialog>.customer-editor-heading{padding:16px}.summary-unit-costs .table-scroll{overflow-x:auto}.summary-unit-costs table{min-width:550px}}

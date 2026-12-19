@@ -86,16 +86,20 @@ export function SharedMasterView({
     if (ready) {
       const next = profile.settings.shared_masters?.[entity] ?? defaults();
       const visible = next.columns.filter(c => c in columns && c !== recordField),
-        sort = next.sort.filter(r => r.column in columns);
+        sort = next.sort.filter(r => r.column in columns),
+        // A saved layout can name filters that the page no longer offers: they are not shown or sent.
+        values = Object.fromEntries(Object.entries(next.values ?? {}).filter(([key]) => filterKeys.includes(key)));
       setView({
         ...next,
+        filters: next.filters.filter(key => filterKeys.includes(key)),
+        values,
         columns: visible.length ? visible : defaults().columns,
         sort: sort.length ? sort : defaults().sort,
         column_widths: Object.fromEntries(
           Object.entries(next.column_widths ?? {}).filter(([key]) => key === '_Actions' || key in columns)
         )
       });
-      setFilters(next.values);
+      setFilters(values);
       setPage(1);
     }
   }, [ready, saved, entity]);

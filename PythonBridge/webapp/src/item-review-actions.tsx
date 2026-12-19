@@ -52,19 +52,24 @@ export function ItemReviewActions({
   const assigned = members.every(r => Number(r.PICUserID) > 0);
   const samePic = members.every(r => String(r.PICUserID ?? '') === pic);
   const canRespond = members.every(r => canRespondPackaging(session, r));
-  const canSetPic = canAssign && members.every(r => editableStages.has(String(r.ItemStage)));
+  // Sales put the Opportunity item on hold: nothing can be done on the request until Sales resumes it.
+  const held = members.some(r => r.OpportunityItemStage === 'On hold');
+  const canSetPic = !held && canAssign && members.every(r => editableStages.has(String(r.ItemStage)));
   const pending = canAssign && members.every(r => r.ItemStage === 'Pending Review');
   const approve = pending && (session.is_admin || members.every(r => Number(r.PICUserID) !== session.user_id));
   // Submit needs an assigned PIC and an item still being worked on (never one already Pending Review).
-  const actions = (
-    canRespond && assigned && members.every(r => editableStages.has(String(r.ItemStage))) ? ['Pending Review'] : []
-  ).concat(
-    approve ? ['Approved'] : [],
-    pending ? ['Returned'] : [],
-    assigned && canAssign && members.every(r => !['Approved', 'Canceled'].includes(String(r.ItemStage)))
-      ? ['Canceled']
-      : []
-  );
+  const actions = held
+    ? []
+    : (canRespond && assigned && members.every(r => editableStages.has(String(r.ItemStage)))
+        ? ['Pending Review']
+        : []
+      ).concat(
+        approve ? ['Approved'] : [],
+        pending ? ['Returned'] : [],
+        assigned && canAssign && members.every(r => !['Approved', 'Canceled'].includes(String(r.ItemStage)))
+          ? ['Canceled']
+          : []
+      );
   async function perform(assign = false) {
     if (!assign && !assigned && ['Pending Review', 'Canceled'].includes(String(target))) {
       setError('Assign PIC before submitting or canceling this item.');
@@ -103,6 +108,7 @@ export function ItemReviewActions({
     <div className="item-review" aria-label={'Review item ' + item.ItemID}>
       <div className="item-review-top">
         <Badge value={item.ItemStage} />
+        {held && <Badge value="On hold" />}
         <InfoTip text="Assign PIC and review the parent together with all its children. Every member is validated and updated atomically. Save response edits before submitting." />
       </div>
       {canSetPic ? (

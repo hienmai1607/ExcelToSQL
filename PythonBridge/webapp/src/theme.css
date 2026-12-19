@@ -751,20 +751,22 @@ label:has(> input:is([type='checkbox'], [type='radio'])) {
   list-style: none;
 }
 .select-search li {
+  /* Name on the first line, code and vendor below it: long names and long vendors both stay readable. */
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  flex-direction: column;
+  gap: 1px;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   cursor: pointer;
   font-size: var(--fs-sm);
 }
 .select-search li > span {
-  flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .select-search li > small {
-  flex-shrink: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--text-subtle);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
@@ -2046,6 +2048,11 @@ dialog.pkg-pricing-dialog:not(.record-dialog) {
   max-height: 160px;
   field-sizing: content;
 }
+/* It grows with its text, so it needs no resize handle and looks like the one-line boxes beside it. */
+.dialog.npd-dialog .ingredient-section textarea.ingredient-grow,
+.control-row > textarea.ingredient-grow {
+  resize: none;
+}
 @media (max-width: 640px) {
   .ingredient-documents > div {
     grid-template-columns: 1fr 1fr;
@@ -2172,4 +2179,35 @@ dialog.pkg-pricing-dialog:not(.record-dialog) {
 .date-field.is-past > input:first-child {
   border-color: var(--danger);
   color: var(--danger);
+}
+
+/* A button group beside a text box on one line: same top, and as tall as one line of the box in Comfortable
+   (9px padding) and Compact (5px) density. Both use the 16px line of the other boxes (36px, Compact 28px); the box keeps the rest of the row. */
+.control-row {
+  --control-line: 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.control-row > .grade-view-tabs.segmented {
+  flex: none;
+  margin: 0;
+  height: calc(var(--control-line) + 20px);
+}
+:root[data-density='compact'] .control-row > .grade-view-tabs.segmented {
+  height: calc(var(--control-line) + 12px);
+}
+.control-row > .grade-view-tabs.segmented button {
+  min-height: 0;
+  padding-block: 0;
+}
+.control-row > :is(input, select, textarea) {
+  flex: 1 1 320px;
+  width: auto;
+  min-width: 0;
+  line-height: var(--control-line);
+}
+.control-row > textarea.ingredient-grow {
+  min-height: 0;
 }

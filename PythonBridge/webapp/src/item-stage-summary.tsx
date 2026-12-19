@@ -130,15 +130,17 @@ export function ItemStageSummary({
         <h2>Stage Summary</h2>
         {canEdit && header && <OpportunityClose header={header} items={items} onDone={onChanged} />}
       </div>
-      <p className="muted">
-        Current saved progress for every item, including children. Packaging, Recipe and TCB Entries run in parallel
-        from Product Review to TCB Review. Required recipes show their request, assignment, submission and review
-        progress.
-      </p>
-      <div className="stage-legend">
-        <span>Completed / reached</span>
-        <span>Current</span>
-        <span>Not reached</span>
+      <div className="stage-summary-intro">
+        <p className="muted">
+          Saved progress of every item. Packaging, Recipe and TCB Entries run side by side from Product Review to TCB
+          Review. Click a milestone for details.
+        </p>
+        <div className="stage-legend">
+          <span>Completed</span>
+          <span>Current</span>
+          <span>Not reached</span>
+          <span>Returned / rejected</span>
+        </div>
       </div>
       {items.map(row => {
         const e = evidence(row),
@@ -204,7 +206,13 @@ export function ItemStageSummary({
               <p>
                 {String(row.ProductCode ?? '')} &middot; {String(row.ProductName ?? '')}
               </p>
+              {['On hold', 'Abandoned'].includes(String(row.ItemStage)) && (
+                <span className={'badge ' + (row.ItemStage === 'On hold' ? 'on-hold' : 'abandoned')}>
+                  {[row.ItemStage, e.ItemReason].filter(Boolean).join(' - ')}
+                </span>
+              )}
               <span className="stage-current-label">
+                <small>Now</small>
                 {itemCanceled
                   ? 'Item canceled'
                   : position === 7 && row.ItemStage !== 'Proposed'
@@ -216,6 +224,16 @@ export function ItemStageSummary({
             </header>
             <div className="stage-flow-scroll" tabIndex={0} aria-label={'Workflow for Item ' + row.ItemNumber}>
               <div className={'stage-workflow' + (recipeRequired ? ' has-recipe-branch' : '')}>
+                {recipeRequired && (
+                  <>
+                    <span className="stage-lane-label" style={{gridRow: 2}} aria-hidden="true">
+                      Recipe
+                    </span>
+                    <span className="stage-lane-label" style={{gridRow: 3}} aria-hidden="true">
+                      TCB
+                    </span>
+                  </>
+                )}
                 <svg
                   className="stage-branch-connectors"
                   viewBox={recipeRequired ? '0 0 1000 280' : '0 0 1000 140'}
@@ -541,10 +559,9 @@ export function ItemStageSummary({
         );
       })}
       {!items.length && <p>No items to track.</p>}
-      <p className="muted">
-        Product Review completes when required Product Info and Packaging requirements are saved. Optional blanks do not
-        block completion; click the milestone to see missing required fields. Customer results use Awarded/Lost.
-        Rejected uses the existing Canceled action.
+      <p className="muted stage-footnote">
+        Product Review is complete when the required Product Info and Packaging requirements are saved. Click it to see
+        what is missing.
       </p>
     </section>
   );

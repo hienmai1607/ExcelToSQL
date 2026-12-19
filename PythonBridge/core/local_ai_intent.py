@@ -15,7 +15,7 @@ class Intent(BaseModel):
  source:ai.Source|None=None
  search:str=Field("",max_length=80)
  mine:bool=Field(False,strict=True)
- stage:Literal["Draft","In progress","Closed","Canceled"]|None=None
+ stage:Literal["Draft","In progress","On hold","Closed","Canceled","Abandoned"]|None=None
  clarification:str|None=Field(None,max_length=350)
  detail:Literal["headers","items"]="headers"
  selection:Literal["matching","listed"]="matching"
@@ -39,7 +39,7 @@ lookup = actually show/find/list/count existing database records.
 extract = explicit request to extract or parse requirement text into fields.
 clarify = unclear dataset or unsupported action/filter; ask a short question/explain limit.
 Datasets: customers, products, opportunities (headers), materials.
-Opportunity filters: stage exactly Draft/In progress/Closed/Canceled, mine boolean (created by signed-in user), search literal starts-with prefix of code/customer/description.
+Opportunity filters: stage exactly Draft/In progress/On hold/Closed/Canceled/Abandoned, mine boolean (created by signed-in user), search literal starts-with prefix of code/customer/description.
 Processing means stage In progress. Created by me/my opportunities/mine means mine=true.
 For other datasets only a name/code prefix lookup is supported; no exact counts or other filters.
 detail=headers for opportunity lists/counts; detail=items for counts of top-level items linked to Packaging Requests.

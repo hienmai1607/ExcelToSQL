@@ -247,6 +247,37 @@ def recipe_codes(cur, event, actor, sheet_ids, comment):
         yield email(to, title, intro, facts, path, "Open Recipe Code")
 
 
+def requests_held(cur, event, actor, record, comment):
+    """One email per request: put on hold, resumed or canceled with the Opportunity item. `record` holds the request item IDs."""
+    what = {"RequestsOnHold": ("on hold", "put the Opportunity item on hold. Work on this request waits until Sales resumes it."),
+            "RequestsResumed": ("resumed", "resumed the Opportunity item. Work on this request can continue."),
+            "RequestsCanceled": ("canceled", "canceled or abandoned the Opportunity item, so this request was canceled.")}[event]  # fmt: skip
+    packaging = cur.execute(
+        """SELECT h.RequestNumber,h.OpportunityNumber,h.CustomerName,i.PICUserID,p.ProductCode,p.ProductName
+         FROM dbo.PackagingConfigurationRequestItem i JOIN dbo.PackagingConfigurationRequest h ON h.ID=i.RequestID
+         JOIN dbo.OpportunityItem o ON o.ID=i.OpportunityItemID JOIN dbo.Product p ON p.ID=o.ProductID
+         WHERE i.ID IN(SELECT value FROM OPENJSON(?)) ORDER BY h.RequestNumber,CASE WHEN o.ParentItemID IS NULL THEN 0 ELSE 1 END,i.ID""",
+        json.dumps(record.get("packaging") or []),
+    ).fetchall()
+    recipe = cur.execute(
+        """SELECT h.RequestNumber,h.OpportunityNumber,h.CustomerName,i.PICUserID,i.ProductCode,i.ProductName
+         FROM dbo.NPDRecipeRequestItem i JOIN dbo.NPDRecipeRequest h ON h.ID=i.RequestID WHERE i.ID IN(SELECT value FROM OPENJSON(?)) ORDER BY h.RequestNumber,i.ID""",
+        json.dumps(record.get("recipe") or []),
+    ).fetchall()
+    for kind, rows, team, name in (("Packaging", packaging, packaging_managers, "requests"), ("Recipe", recipe, npd_managers, "recipe-requests")):
+        groups = {}
+        for r in rows:
+            groups.setdefault(r.RequestNumber, []).append(r)
+        for number, group in groups.items():
+            r = group[0]
+            to = user_names(cur, *{x.PICUserID for x in group if x.PICUserID}) + team(cur)
+            facts = {"Request": number, "Opportunity": r.OpportunityNumber, "Customer": r.CustomerName, "Product": products(group), "Reason": comment}
+            yield email(
+                to, f"{kind} Request {number}: {what[0]} by Sales - {r.CustomerName}", f"{actor} (Sales) {what[1]}", facts,
+                page(name, number), "Open the request",
+            )  # fmt: skip
+
+
 BUILD = {
     "PackagingRequestCreated": packaging_created,
     **dict.fromkeys(("PackagingAssigned", "PackagingSubmitted", "PackagingReturned", "PackagingApproved", "PackagingSalesReturned"), packaging_changed),
@@ -254,6 +285,7 @@ BUILD = {
     "RecipeAssigned": recipe_assigned,
     **dict.fromkeys(("RecipeSubmitted", "RecipeReturned", "RecipeApproved", "RecipeSalesReturned"), recipe_changed),
     **dict.fromkeys(("RecipeCodeSubmitted", "RecipeCodeReviewed"), recipe_codes),
+    **dict.fromkeys(("RequestsOnHold", "RequestsResumed", "RequestsCanceled"), requests_held),
 }
 assert set(BUILD) == set(EVENTS)
 

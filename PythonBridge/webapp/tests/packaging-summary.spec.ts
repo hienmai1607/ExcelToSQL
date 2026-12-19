@@ -207,7 +207,7 @@ async function setup(
   await page.goto('./');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
   await page.getByRole('button', {name: 'View details', exact: true}).click();
-  await page.getByRole('button', {name: 'Packaging Responses', exact: true}).click();
+  await page.getByRole('button', {name: 'Packaging Request', exact: true}).click();
   return {
     reads,
     writes,
@@ -242,8 +242,11 @@ test('normal packaging tree shows layers, dimensions, price flow and one unified
     await dialog
       .locator('.summary-edge')
       .first()
-      .evaluate(el => getComputedStyle(el, '::before').width)
-  ).toBe('3px');
+      .evaluate(el => {
+        const line = getComputedStyle(el, '::before');
+        return Math.min(parseFloat(line.width), parseFloat(line.height));
+      })
+  ).toBe(3);
   const table = dialog.getByRole('region', {name: 'Smallest unit packaging costs', exact: true});
   await expect(table).toContainText('140.00 VND');
   await expect(dialog.getByRole('region', {name: 'Palletization branch', exact: true})).toBeVisible();

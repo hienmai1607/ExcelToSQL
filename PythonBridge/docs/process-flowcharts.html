@@ -46,7 +46,7 @@ th{color:var(--soft);font-weight:600}
 <body>
 <header>
 <h1>Presales system: process flowcharts</h1>
-<p>How an Opportunity moves from entry to costing and samples, and who does each step. Reflects the application at database migration 185 (December 2026).</p>
+<p>How an Opportunity moves from entry to costing and samples, and who does each step. Reflects the application at database migration 186 (December 2026).</p>
 <div class="key"><span><i></i>Step</span><span><i class="d"></i>Decision</span><span><i class="e"></i>Result</span><span><i class="r"></i>Returned for correction</span><span><b class="mail">&#9993; P1</b>Email sent at this point</span><span>Text in capitals inside a box is the status shown in the application</span></div>
 </header>
 <nav><div id="nav"></div></nav>
@@ -128,14 +128,17 @@ const CHARTS=[
  'For a Mix, product costs are entered on the children, and shipment on the parent.',
  'TCB can be saved only while the Opportunity and the item are in Draft.']},
 {id:'stages',name:'6. Opportunity stages',intro:'Sales records the result of each item on the Stage Summary tab. Click the Stage of an Opportunity in the list to open it.',
- lanes:['Opportunity','Item','Item, lost or not needed'],
+ lanes:['Opportunity','Item','Item, lost or not needed','Item, paused or stopped'],
  nodes:[['h1',0,0,'Draft'],['h3',4,0,'Closed','','e'],
- ['i1',0,1,'Draft'],['i3',2,1,'Proposed'],['i4',4,1,'Awarded','','e'],['i7',2,2,'Canceled','','e'],['i6',4,2,'Lost','','e']],
- edges:[['h1.r','h3.l','Sales closes it when every item is finished'],['i1.r','i3.l','Proposed / Back to Draft','b'],['i3.r','i4.l','Customer accepts'],['i3.r','i6.l'],['i1.b','i7.l','No longer needed'],['i3.b','i7.t']],
+ ['i1',0,1,'Draft'],['i3',2,1,'Proposed'],['i4',4,1,'Awarded','','e'],['i7',2,2,'Canceled','','e'],['i6',4,2,'Lost','','e'],['ih',1,3,'On hold, then Resume'],['ia',3,3,'Abandoned','','e']],
+ edges:[['h1.r','h3.l','Sales closes it when every item is finished'],['i1.r','i3.l','Proposed / Back to Draft','b'],['i3.r','i4.l','Customer accepts'],['i3.r','i6.l'],['i1.b','i7.l','No longer needed'],['i3.b','i7.t'],['i1.b','ih.l','','b'],['ih.r','ia.l','No customer decision']],
  notes:['The Opportunity stays in Draft while its items are Proposed, Awarded or Lost, so the other items can still be edited.',
  'A Proposed item and its TCB are read-only. Back to Draft opens them again.',
  'Lost and Canceled need a reason. Awarded, Lost, Canceled and Closed cannot be undone.',
- 'The children of a Mix follow their parent. If every item is Canceled, the Opportunity becomes Canceled instead of Closed.']},
+ 'The children of a Mix follow their parent. If every item is Canceled, the Opportunity becomes Canceled instead of Closed.',
+ 'On hold (with a reason) pauses a Draft or Proposed item; Resume brings it back to that stage. Abandoned (with a reason) is final, like Lost, and can also be set without putting the item on hold first.',
+ 'Put Opportunity on hold, Resume Opportunity and Abandon Opportunity apply to all its open items. While the Opportunity is on hold nothing can be edited. If every item ends Abandoned or Canceled, the Opportunity becomes Abandoned.',
+ 'Open Packaging and Recipe Requests follow the item: on hold, nobody can work on them until Resume; Cancel or Abandon cancels them (accepted work is kept). The PIC and the managers get an email each time.']},
 {id:'masters',name:'7. Master data',intro:'The same steps apply to every master, on screen or with a Local Update workbook where one is offered.',
  lanes:['User','System'],
  nodes:[['o',0,0,'Open the master page'],['e',1,0,'Edit on screen, or download and edit in Excel'],['s',2,0,'Review and save'],['d',3,1,'Valid and not changed by others?','','d'],['k',4,1,'Saved with audit log'],['u',5,0,'Available for new records','','e']],

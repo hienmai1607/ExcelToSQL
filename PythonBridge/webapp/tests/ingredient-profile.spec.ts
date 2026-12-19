@@ -39,7 +39,7 @@ const profile = {
   Documents: [{DocKey: 'Spec', Received: 'Yes', Comments: 'Rev 2'}],
   Factories: [{Factory: 'CPC', SAPName: 'QA NAME', SAPCode: null}]
 };
-async function setup(page: Page, {access = 'edit', qualification = ''} = {}) {
+async function setup(page: Page, {access = 'edit', qualification = '', settings = {}} = {}) {
   const saves: any[] = [],
     lists: URL[] = [];
   await page.route('**/api/**', route => {
@@ -56,7 +56,7 @@ async function setup(page: Page, {access = 'edit', qualification = ''} = {}) {
           permissions: {ingredients: access, vendors: 'display'}
         }
       });
-    if (path.endsWith('/preferences')) return route.fulfill({json: {settings: {}, version: 0}});
+    if (path.endsWith('/preferences')) return route.fulfill({json: {settings, version: 0}});
     if (path === '/api/npd/lookups')
       return route.fulfill({
         json: {units: [{ID: 1, UoMCode: 'KG'}], vendors: [], currencies: [], ingredients: [], members: []}
@@ -131,6 +131,10 @@ test('allergens are recorded on the ingredient and only the profile is sent with
   await dialog.getByLabel('Peanut', {exact: true}).check();
   await dialog.getByLabel('SO2 > 10ppm', {exact: true}).check();
   await dialog.getByLabel('SO2 > 10ppm detail', {exact: true}).fill('Max 30 ppm');
+  await dialog.getByLabel('Allergen comments', {exact: true}).fill('May contain traces of milk');
+  expect(await dialog.getByLabel('Allergen comments', {exact: true}).evaluate(el => getComputedStyle(el).resize)).toBe(
+    'none'
+  );
   await page.screenshot({path: info.outputPath('ingredient-allergens.png')});
   await dialog.getByRole('button', {name: 'Specification & safety', exact: true}).click();
   await dialog.getByLabel('Shelf-life', {exact: true}).fill('24 months, sealed');
@@ -147,6 +151,7 @@ test('allergens are recorded on the ingredient and only the profile is sent with
         {AllergenKey: 'Peanut', Detail: null},
         {AllergenKey: 'SO2', Detail: 'Max 30 ppm'}
       ],
+      AllergenComments: 'May contain traces of milk',
       ShelfLife: '24 months, sealed',
       IngredientNo: 446,
       SupplierCode: null
@@ -288,18 +293,18 @@ test('an active ingredient needs a vendor; a blocked one does not', async ({page
   await expect.poll(() => saves.length).toBe(1);
 });
 
-test('the list filters by allergen and group', async ({page}) => {
+test('the list filters by group; there are no allergen or certificate filters', async ({page}) => {
   const {lists} = await setup(page);
   await expect(page.getByRole('button', {name: 'Edit ingredient 1', exact: true})).toHaveText('RM.FLV-0001-QAS');
   await expect(page.getByRole('columnheader', {name: /Internal code/})).toHaveCount(1);
   await expect(page.getByText('ING-1')).toHaveCount(0);
   await expect(page.getByRole('columnheader', {name: /Missing information/})).toBeVisible();
   await expect(page.getByRole('columnheader', {name: /Base UoM/})).toHaveCount(0);
-  await page.getByLabel('Allergen', {exact: true}).selectOption('Peanut');
+  await expect(page.getByLabel('Allergen', {exact: true})).toHaveCount(0);
+  await expect(page.getByLabel('Certificates', {exact: true})).toHaveCount(0);
   await page.getByLabel('Group', {exact: true}).selectOption('FLV');
   await page.getByRole('button', {name: 'Search', exact: true}).click();
-  await expect.poll(() => lists.at(-1)!.searchParams.get('allergen')).toBe('Peanut');
-  expect(lists.at(-1)!.searchParams.get('group')).toBe('FLV');
+  await expect.poll(() => lists.at(-1)!.searchParams.get('group')).toBe('FLV');
 });
 
 test('display-only users can open the record but not save', async ({page}) => {
@@ -309,3 +314,45 @@ test('display-only users can open the record but not save', async ({page}) => {
   await expect(dialog.getByRole('button', {name: 'Save master', exact: true})).toHaveCount(0);
   await expect(dialog.getByLabel('Description', {exact: true})).toBeDisabled();
 });
+
+test('a saved layout with the removed filters shows only the current ones', async ({page}) => {
+  const layout = {
+    columns: ['Description', 'GroupName'],
+    sort: [{column: 'InternalCode', direction: 'asc'}],
+    filters: ['search', 'status', 'group', 'qualification', 'certificate', 'allergen'],
+    values: {allergen: 'Peanut', group: 'FLV'},
+    page_size: 25
+  };
+  const {lists} = await setup(page, {settings: {shared_masters: {ingredients: layout}}});
+  await expect(page.getByLabel('Group', {exact: true})).toBeVisible();
+  await expect(page.getByLabel('Status', {exact: true})).toHaveCount(1);
+  await expect(page.getByPlaceholder(/Name, code/)).toHaveCount(1);
+  await expect.poll(() => lists.length).toBeGreaterThan(0);
+  expect(lists.every(url => !url.searchParams.has('allergen'))).toBe(true);
+});
+
+for (const density of ['comfortable', 'compact'])
+  test('allergen status and comments line up in ' + density + ' density', async ({page}) => {
+    await setup(page);
+    await page.evaluate(d => document.documentElement.setAttribute('data-density', d), density);
+    await page.getByRole('button', {name: 'Edit ingredient 1', exact: true}).click();
+    const dialog = page.getByRole('dialog', {name: 'Edit ingredient', exact: true});
+    await dialog.getByRole('button', {name: 'Composition & allergens', exact: true}).click();
+    const status = (await dialog.getByRole('group', {name: 'Allergen status', exact: true}).boundingBox())!,
+      comments = (await dialog.getByLabel('Allergen comments', {exact: true}).boundingBox())!;
+    expect(Math.abs(status.y - comments.y)).toBeLessThan(1);
+    expect(Math.abs(status.height - comments.height)).toBeLessThan(1);
+  });
+
+for (const density of ['comfortable', 'compact'])
+  test('growing boxes are as tall as one-line boxes beside them in ' + density + ' density', async ({page}) => {
+    await setup(page);
+    await page.evaluate(d => document.documentElement.setAttribute('data-density', d), density);
+    await page.getByRole('button', {name: 'Edit ingredient 1', exact: true}).click();
+    const dialog = page.getByRole('dialog', {name: 'Edit ingredient', exact: true});
+    await dialog.getByRole('button', {name: 'Specification & safety', exact: true}).click();
+    const grow = (await dialog.getByLabel('Shelf-life', {exact: true}).boundingBox())!,
+      line = (await dialog.getByLabel('Moisture %', {exact: true}).boundingBox())!;
+    expect(Math.abs(grow.y - line.y)).toBeLessThan(1);
+    expect(Math.abs(grow.height - line.height)).toBeLessThan(1);
+  });

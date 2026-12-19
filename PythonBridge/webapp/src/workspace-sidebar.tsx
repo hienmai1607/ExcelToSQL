@@ -13,6 +13,10 @@ export function navigationGroups(session: Session) {
   const has = (...scopes: string[]) => session.is_admin || scopes.some(scope => session.scopes.includes(scope));
   const groups: {label: string; items: NavItem[]}[] = [
     {
+      label: 'Reports',
+      items: [{key: 'overview', label: 'Overview', icon: 'analysis', allowed: has('Opportunity')}]
+    },
+    {
       label: 'Sales workspace',
       items: [
         {key: 'opportunities', label: 'Opportunities', icon: 'opportunity', allowed: has('Opportunity')},

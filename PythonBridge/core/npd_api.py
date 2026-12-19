@@ -454,7 +454,8 @@ def request_items(request_id:int,ctx:AccessContext=Depends(get_access_context)):
     can_read_drafts=ctx.is_admin or bool(ctx.scopes&{'NPD','NPDManager'})
     with get_raw_cursor() as cur:
         ready(cur);rows=query(cur,"""SELECT i.*,h.RequestNumber,h.RequestDue,pic.UserName PIC,
-          CASE WHEN latest.ApprovalStatus='Pending' THEN 'Submitted'
+          CASE WHEN i.IsOpen=1 AND EXISTS(SELECT 1 FROM dbo.OpportunityItem held WHERE held.ID=i.OpportunityItemID AND held.Stage='On hold') THEN 'On hold'
+               WHEN latest.ApprovalStatus='Pending' THEN 'Submitted'
                WHEN latest.ApprovalStatus='Approved' AND latest.SalesReviewStatus='Pending' THEN 'Awaiting Sales'
                WHEN i.IsOpen=1 AND latest.ApprovalStatus='Returned' THEN 'Returned'
                WHEN i.IsOpen=1 AND i.PICUserID IS NOT NULL THEN 'Assigned'

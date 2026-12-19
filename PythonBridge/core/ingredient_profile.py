@@ -122,6 +122,7 @@ class ProfileFields(BaseModel):
     PalmOil: YesNo | None = None
     Hydrogenation: Literal["Not applicable", "Non", "Partly", "Fully", "Not recorded"] | None = None
     AllergenStatus: Literal["Not reviewed", "None", "Contains"] = "Not reviewed"
+    AllergenComments: str | None = Field(None, max_length=2000)
     GMO: YesNo | None = None
     Irradiation: YesNo | None = None
     ETO: YesNo | None = None
@@ -239,6 +240,8 @@ def require_profile(cur):
         "SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.NPDIngredientProfile') AND name='MoistureMaxPct' AND system_type_id=TYPE_ID('nvarchar')"
     ).fetchval():
         raise HTTPException(503, "Install SQL migration 181 before using Ingredients Master.")
+    if cur.execute("SELECT COL_LENGTH('dbo.NPDIngredientProfile','AllergenComments')").fetchval() is None:
+        raise HTTPException(503, "Install SQL migration 187 before using Ingredients Master.")
 
 
 def read_profile(cur, identity):

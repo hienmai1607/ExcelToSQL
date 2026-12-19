@@ -2,7 +2,7 @@
 // list: type any part of a name or code, move with Up/Down, Enter or click to choose, Esc to close.
 // The real <select> stays in the page and keeps its value, events, validation and accessibility; the
 // panel only sets select.value and fires `change`, exactly as choosing from the native list would.
-// An option's data-code (codes, vendor) is searched too and shown in small text.
+// An option's data-code (codes, vendor) is searched too and shown in small text under the name.
 // Choices shaped "CODE — Name" show the name first and the code in small text.
 // Touch screens keep the native picker, which is better there.
 
@@ -97,7 +97,7 @@ function highlight() {
 function place() {
   if (!open) return;
   const r = open.select.getBoundingClientRect(),
-    width = Math.min(Math.max(r.width, 320), window.innerWidth - 16),
+    width = Math.min(Math.max(r.width, 440), window.innerWidth - 16),
     below = window.innerHeight - r.bottom,
     up = below < 260 && r.top > below;
   const left = Math.min(Math.max(8, r.left), window.innerWidth - width - 8);
@@ -106,7 +106,7 @@ function place() {
     width: width + 'px',
     top: up ? '' : r.bottom + 4 + 'px',
     bottom: up ? window.innerHeight - r.top + 4 + 'px' : '',
-    maxHeight: Math.max(160, Math.min(360, (up ? r.top : below) - 16)) + 'px'
+    maxHeight: Math.max(160, Math.min(420, (up ? r.top : below) - 16)) + 'px'
   });
 }
 

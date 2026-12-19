@@ -220,8 +220,13 @@ def consume(cursor):
         if not more:
             return results
 
+# Migration 186: the requests of an Opportunity item that Sales put on hold cannot be changed.
+ON_HOLD="Sales put this Opportunity item on hold. Its requests wait until Sales resumes it."
+
 def sql_error(exc):
     message=str(exc)
+    if "(53187)" in message:
+        return ON_HOLD
     if any(str(code) in message for code in (*range(52951,52964),52964,52982,52996,52997,52998)):
         match=re.search(r"\[SQL Server\](.*?)(?:\s*\(529\d+\))",message)
         return match.group(1).strip() if match else "Check required fields, exchange rate, ownership and processing locks."
